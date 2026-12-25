@@ -1,7 +1,7 @@
 # Jagoff Simulator — Design
 
 Date: 2026-12-24
-Status: awaiting approval
+Status: approved by the owner on 2026-12-24 (Part A direction and Part B Stage 1)
 
 This document has two parts. Part A is the direction for the whole game. Part B is the full
 specification for Stage 1, the only stage that goes to an implementation plan now. Each later
