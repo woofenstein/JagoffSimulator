@@ -56,6 +56,11 @@ func _log(what: String, value: float) -> void:
 	gut.p("%s: %.3f" % [what, value])
 
 ## Roll about the car's own forward axis, in degrees.
+## Full lock in degrees at `at_speed`, worked out from the steering tunables.
+func _full_lock_deg(at_speed: float) -> float:
+	return lerpf(Tunables.f(&"car", &"steer_max"), Tunables.f(&"car", &"steer_min"),
+		clampf(at_speed / Tunables.f(&"car", &"steer_speed_ref"), 0.0, 1.0))
+
 func _roll_deg() -> float:
 	return rad_to_deg(car.rotation.z)
 
@@ -441,7 +446,7 @@ func test_steering_moves_at_steer_rate_and_gives_less_lock_at_speed() -> void:
 	assert_almost_eq(car.steer_angle(), 0.0, 0.001)
 	_launch(15.0)                                                    # three quarters of steer_speed_ref
 	await _drive(0, 0, 1, false, 0.3)
-	var expected := lerpf(34.0, 7.0, car.speed() / 20.0)
+	var expected := _full_lock_deg(car.speed())
 	assert_almost_eq(rad_to_deg(car.steer_angle()), expected, 0.5)
 
 func test_turning_circle_at_walking_pace_matches_the_wheelbase() -> void:
@@ -460,9 +465,35 @@ func test_turning_circle_at_walking_pace_matches_the_wheelbase() -> void:
 	_log("radius of the path of the centre of mass at full lock", radius)
 	# The lock at 2 m/s is 31.3 degrees, so the rear axle goes round 2.70 / tan(31.3) = 4.44 m
 	# from the centre and the centre of mass, 1.45 m ahead of it, 4.67 m.
-	var lock := deg_to_rad(lerpf(34.0, 7.0, 2.0 / 20.0))
+	var lock := deg_to_rad(_full_lock_deg(2.0))
 	var rear := RaycastCar.WHEELBASE / tan(lock)
 	assert_almost_eq(radius, Vector2(rear, RaycastCar.WHEELBASE * 0.5 + RaycastCar.COM_FORWARD).length(), 0.25)
+
+## A keyboard gives full lock or nothing, so full lock at speed has to be a lock the tyres can
+## answer: a tap must turn the car, not spin it.
+func test_a_full_lock_tap_at_speed_does_not_spin_it() -> void:
+	for speed: float in [30.0, 40.0]:
+		for tap: float in [0.3, 0.6]:
+			_respawn()
+			await _ticks(30)
+			_launch(speed)
+			var widest := 0.0
+			var turned := 0.0
+			var heading := car.rotation.y
+			for i in 3 * HZ:
+				car.intent.throttle = 0.5
+				car.intent.steer = 1.0 if i < roundi(tap * HZ) else 0.0
+				await get_tree().physics_frame
+				widest = maxf(widest, absf(_sideslip_deg()))
+				turned += angle_difference(heading, car.rotation.y)
+				heading = car.rotation.y
+			gut.p("    full lock for %.1f s at %.0f m/s: most sideslip %.1f deg, heading changed %.1f deg, sideslip 3 s on %.1f deg, speed %.1f m/s" % [
+				tap, speed, widest, absf(rad_to_deg(turned)), absf(_sideslip_deg()), car.speed()])
+			var which := "%.1f s at %.0f m/s" % [tap, speed]
+			assert_lt(widest, 20.0, "%s: the tail came round" % which)
+			assert_lt(absf(_sideslip_deg()), 2.0, "%s: it has not settled" % which)
+			assert_gt(absf(rad_to_deg(turned)), 1.0, "%s: the tap has to turn the car" % which)
+			assert_gt(car.speed(), speed * 0.9, "%s" % which)
 
 func test_a_stiffer_anti_roll_bar_leans_less() -> void:
 	Tunables.set_value(&"car", &"anti_roll", 0.0)
@@ -779,7 +810,7 @@ func test_a_pothole_under_one_side_is_felt_and_ridden_out() -> void:
 
 func test_two_wheels_up_the_kerb_and_back_down_is_a_bump_not_a_crash() -> void:
 	# Along the cross street, angling right until the right wheels are on the south sidewalk
-	# (0.15 m up), then steering back to the road.
+	# (0.15 m up), then steering back to the road and straightening up along it.
 	var spawn := area.spawn_point(&"car_cross")
 	_place(Transform3D(spawn.basis.rotated(Vector3.UP, deg_to_rad(-12.0)), Vector3(-25.0, spawn.origin.y, 1.5)))
 	await _ticks(30)
@@ -792,7 +823,14 @@ func test_two_wheels_up_the_kerb_and_back_down_is_a_bump_not_a_crash() -> void:
 	for i in 5 * HZ:
 		mounted = mounted or _roll_deg() > 3.0
 		car.intent.throttle = 0.2
-		car.intent.steer = -0.35 if mounted and car.global_position.z > 1.5 else 0.0
+		if not mounted:
+			car.intent.steer = 0.0
+		elif car.global_position.z > 1.5:
+			car.intent.steer = -0.35
+		else:
+			# Back on the road: steer for the lane it started in, heading along the street.
+			var off_heading := angle_difference(spawn.basis.get_euler().y, car.rotation.y)
+			car.intent.steer = clampf(off_heading * 4.0 + (1.5 - car.global_position.z) * 0.3, -1.0, 1.0)
 		await get_tree().physics_frame
 		leaned = maxf(leaned, _roll_deg())
 		fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
@@ -802,8 +840,9 @@ func test_two_wheels_up_the_kerb_and_back_down_is_a_bump_not_a_crash() -> void:
 	_log("kerb, two wheels: fastest rotation, rad/s", fastest_turn)
 	_log("kerb, two wheels: fastest vertical speed, m/s", steepest)
 	_log("kerb, two wheels: speed at the end", car.speed())
+	_log("kerb, two wheels: ends this far across the street (it started at 1.5), m", car.global_position.z)
 	assert_true(mounted, "the right wheels never got onto the sidewalk")
-	assert_lt(car.global_position.z, 3.5, "it came back to the road")
+	assert_between(car.global_position.z, -3.5, 3.5, "it came back to the road and stayed on it")
 	assert_eq(car.wheels_on_ground(), 4)
 	assert_lt(fastest_turn, 2.5)
 	assert_lt(steepest, 2.0)

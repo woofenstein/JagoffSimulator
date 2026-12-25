@@ -782,8 +782,8 @@
 			"unit": "deg"
 		},
 		"steer_min": {
-			"value": 7.0,
-			"min": 3.0,
+			"value": 3.0,
+			"min": 1.0,
 			"max": 20.0,
 			"step": 0.5,
 			"unit": "deg"

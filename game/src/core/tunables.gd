@@ -136,7 +136,7 @@ const DEFAULTS: Dictionary = {
 		"drag": {"value": 0.46, "min": 0.2, "max": 1.2, "step": 0.02, "unit": "N.s2/m2"},
 		"rolling_resistance": {"value": 220.0, "min": 50.0, "max": 800.0, "step": 10.0, "unit": "N"},
 		"steer_max": {"value": 34.0, "min": 20.0, "max": 45.0, "step": 1.0, "unit": "deg"},
-		"steer_min": {"value": 7.0, "min": 3.0, "max": 20.0, "step": 0.5, "unit": "deg"},
+		"steer_min": {"value": 3.0, "min": 1.0, "max": 20.0, "step": 0.5, "unit": "deg"},
 		"steer_speed_ref": {"value": 20.0, "min": 10.0, "max": 60.0, "step": 1.0, "unit": "m/s"},
 		"steer_rate": {"value": 140.0, "min": 40.0, "max": 400.0, "step": 5.0, "unit": "deg/s"},
 		"exit_max_speed": {"value": 2.0, "min": 0.5, "max": 6.0, "step": 0.1, "unit": "m/s"},
