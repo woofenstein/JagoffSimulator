@@ -425,6 +425,20 @@ func test_getting_out_next_to_a_trash_can_leaves_it_alone() -> void:
 	await _ticks(60)
 	assert_lt(can.global_position.distance_to(from), 0.02)
 
+## However far he is put from the car, he is put there: a body moved in the physics world is swept
+## there and bats away what it meets.
+func test_he_is_not_swept_through_what_lies_between_the_car_and_where_he_is_put() -> void:
+	await _enter()
+	var can := LooseProp.make(&"trash_can")
+	can.position = OPEN + Vector3(-3.0, can.half_height + 0.002, 0)
+	area.add_child(can)
+	await _ticks(60)
+	var from := can.global_position
+	car.release_driver(Transform3D(Basis.IDENTITY, OPEN + Vector3(-6.0, 0, 0)))
+	await _ticks(60)
+	assert_almost_eq(player.global_position, OPEN + Vector3(-6.0, 0, 0), Vector3.ONE * 0.01)
+	assert_lt(can.global_position.distance_to(from), 0.02)
+
 func test_getting_out_lets_go_of_the_controls() -> void:
 	await _enter()
 	car.intent.steer = 1.0
