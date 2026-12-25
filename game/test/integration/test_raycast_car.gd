@@ -1103,22 +1103,32 @@ func test_a_longer_tyre_hold_length_lets_the_car_sag_further_on_the_hill() -> vo
 	assert_almost_eq(sag, 0.0088, 0.004)
 	assert_lt(car.speed(), 0.01)
 
+## Speed the car loses in its first 4 ticks sliding sideways at `slide` m/s.
+func _lost_sliding_sideways(hold_speed: float, slip_speed: float, slide: float) -> float:
+	Tunables.set_value(&"car", &"tire_hold_speed", hold_speed)
+	Tunables.set_value(&"car", &"tire_slip_speed", slip_speed)
+	_respawn()
+	await _ticks(30)
+	car.linear_velocity = car.global_transform.basis.x * slide
+	await _ticks(5)
+	return slide - car.speed()
+
+## Sliding sideways, a tyre that is holding gives its whole grip and one that is slipping the
+## 72 % it has left when it slides; between the two speeds it is a blend. Each speed is moved
+## on its own, with the car sliding at a speed where only that one decides the blend.
 func test_the_speeds_between_which_a_tyre_goes_from_holding_to_slipping_are_tunables() -> void:
-	# Sliding sideways at walking pace: held, a tyre gives its whole grip; slipping, the 72 %
-	# it has left when it slides.
-	var left: Array[float] = []
-	for speeds: Vector2 in [Vector2(0.9, 3.0), Vector2(0.1, 1.0)]:
-		Tunables.set_value(&"car", &"tire_hold_speed", speeds.x)
-		Tunables.set_value(&"car", &"tire_slip_speed", speeds.y)
-		_respawn()
-		await _ticks(30)
-		car.linear_velocity = car.global_transform.basis.x * 1.2
-		await _ticks(5)
-		left.append(car.speed())
-	_log("speed left after 4 ticks sliding sideways from 1.2 m/s, held", left[0])
-	_log("the same, slipping", left[1])
-	assert_lt(left[0], left[1] - 0.04)
-	assert_gt(left[0], 0.6)
+	# At 0.8 m/s: all hold with the hold speed at 0.9, mostly slip with it at 0.1.
+	var held := await _lost_sliding_sideways(0.9, 1.0, 0.8)
+	var mostly_slipping := await _lost_sliding_sideways(0.1, 1.0, 0.8)
+	_log("lost in 4 ticks sliding at 0.8 m/s, tire_hold_speed 0.9", held)
+	_log("the same, tire_hold_speed 0.1", mostly_slipping)
+	assert_gt(held, mostly_slipping * 1.1)
+	# At 1.2 m/s: all slip with the slip speed at 1.0, mostly hold with it at 3.0.
+	var slipping := await _lost_sliding_sideways(0.5, 1.0, 1.2)
+	var mostly_held := await _lost_sliding_sideways(0.5, 3.0, 1.2)
+	_log("lost in 4 ticks sliding at 1.2 m/s, tire_slip_speed 1.0", slipping)
+	_log("the same, tire_slip_speed 3.0", mostly_held)
+	assert_gt(mostly_held, slipping * 1.1)
 
 func test_how_still_and_how_balanced_a_parked_car_must_be_to_be_held_are_tunables() -> void:
 	car.parked = true
