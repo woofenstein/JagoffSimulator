@@ -6,6 +6,7 @@ extends Node
 
 ## `target` is a `CharacterBase` or a prop. Emitted for every blow that lands, also one too
 ## weak to do anything to someone who is down.
+## `impulse` is the attack's own, also for a light prop, which is given less of it.
 signal hit_landed(target: Node, impulse: Vector3)
 
 enum Phase { IDLE, WINDUP, ACTIVE, RECOVERY }
@@ -80,17 +81,24 @@ func _strike() -> void:
 	var lift := Tunables.f(kind, &"lift")
 	var impulse := (forward * (1.0 - lift) + Vector3.UP * lift).normalized() \
 		* Tunables.f(kind, &"impulse") * impulse_scale
-	var height := _body.global_position.y + Tunables.f(kind, &"height")
 	for target: Variant in _targets(forward):
 		if not is_instance_valid(target):
 			continue    # an earlier blow's listener removed it
-		var at := _place_of(target)
-		if not _is_down(target):
-			at.y = height
-		target.receive_hit(impulse, at, _body)
+		target.receive_hit(_share_of(impulse, target), _blow_point(target), _body)
 		hit_landed.emit(target, impulse)
 		if phase != Phase.ACTIVE:
 			return    # he was hit back, and is no longer attacking
+
+
+## What `target` is given of a blow: all of it, unless it is a prop so light that it would
+## leave faster than `combat.prop_speed_scale` times the speed the blow gives a person.
+func _share_of(impulse: Vector3, target: Node3D) -> Vector3:
+	var prop := target as RigidBody3D
+	if prop == null:
+		return impulse
+	var most := prop.mass / Tunables.f(&"ragdoll", &"body_mass") \
+		* Tunables.f(&"combat", &"prop_speed_scale")
+	return impulse * minf(1.0, most)
 
 
 ## Everyone and everything the blow reaches, once each.
@@ -112,7 +120,7 @@ func _targets(forward: Vector3) -> Array[Node3D]:
 		if target == null or target == _body or target in found \
 				or not target.is_in_group(&"hittable"):
 			continue
-		if _is_in_arc(_place_of(target), forward):
+		if _is_in_arc(_place_of(target), forward) and not _is_walled_off(_blow_point(target)):
 			found.append(target)
 	return found
 
@@ -124,6 +132,21 @@ func _is_in_arc(place: Vector3, forward: Vector3) -> bool:
 	if to.length() < CharacterBase.RADIUS:
 		return true
 	return rad_to_deg(forward.angle_to(to)) <= Tunables.f(kind, &"arc") * 0.5
+
+
+## True if the world is between him, at the height of the blow, and `point`.
+func _is_walled_off(point: Vector3) -> bool:
+	var from := _body.global_position + Vector3.UP * Tunables.f(kind, &"height")
+	var ray := PhysicsRayQueryParameters3D.create(from, point, Layers.WORLD)
+	return not _body.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
+
+## Where the blow lands on a target: at the height of the blow, or on the hips of someone down.
+func _blow_point(target: Node3D) -> Vector3:
+	var point := _place_of(target)
+	if not _is_down(target):
+		point.y = _body.global_position.y + Tunables.f(kind, &"height")
+	return point
 
 
 ## Where a target is: for someone who is down, his hips.

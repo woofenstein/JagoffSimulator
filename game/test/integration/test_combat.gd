@@ -294,6 +294,147 @@ func test_someone_standing_in_the_same_spot_is_hit() -> void:
 	assert_eq(get_signal_parameters(a.attacker, "hit_landed")[0], v)
 
 
+## A thin wall of world geometry, 2 m high, turned `yaw` degrees about its middle.
+func _wall(at: Vector3, yaw: float, width: float) -> void:
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Layers.WORLD
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(width, 2.0, 0.04)
+	shape.shape = box
+	wall.add_child(shape)
+	wall.position = at + Vector3.UP
+	wall.rotation_degrees.y = yaw
+	add_child_autofree(wall)
+
+func test_no_blow_lands_on_someone_through_a_wall() -> void:
+	for kind: StringName in Attacker.KINDS:
+		await _reset()
+		watch_signals(v)
+		_wall(Vector3(0, 0, -0.5), 0.0, 2.0)
+		await wait_physics_frames(3)
+		a.attacker.start(kind)
+		await wait_physics_frames(60)
+		assert_signal_not_emitted(a.attacker, "hit_landed", str(kind))
+		assert_signal_not_emitted(v, "staggered", str(kind))
+		assert_eq(v.knockdown.state, Knockdown.State.STANDING, str(kind))
+
+func test_a_wall_beside_them_does_not_stop_the_blow() -> void:
+	_wall(Vector3(0.4, 0, -0.5), 90.0, 2.0)    # along the way he faces, inside the sphere
+	await wait_physics_frames(3)
+	a.attacker.start(&"kick")
+	await wait_physics_frames(60)
+	assert_signal_emit_count(a.attacker, "hit_landed", 1)
+	assert_eq(v.knockdown.state, Knockdown.State.LIMP)
+
+func test_a_prop_behind_a_wall_is_not_hit() -> void:
+	v.queue_free()
+	var can := _prop(&"trash_can", Vector3(0, 0, -1.0))
+	_wall(Vector3(0, 0, -0.5), 0.0, 2.0)
+	await wait_physics_frames(3)
+	var from := can.global_position
+	a.attacker.start(&"kick")
+	await wait_physics_frames(60)
+	assert_signal_not_emitted(a.attacker, "hit_landed")
+	assert_almost_eq(can.global_position, from, Vector3.ONE * 0.02)
+
+func test_people_props_and_vehicles_in_between_do_not_stop_the_blow() -> void:
+	v.global_position = Vector3(0, 0, -1.3)
+	var chair := _prop(&"chair", Vector3(0, 0, -0.65))
+	var vehicle := StaticBody3D.new()
+	vehicle.collision_layer = Layers.VEHICLE
+	vehicle.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.0, 2.0, 0.02)
+	shape.shape = box
+	vehicle.add_child(shape)
+	vehicle.position = Vector3(0, 1, -0.38)
+	add_child_autofree(vehicle)
+	await wait_physics_frames(3)
+	a.attacker.start(&"kick")
+	await wait_physics_frames(60)
+	assert_signal_emit_count(a.attacker, "hit_landed", 2)
+	assert_eq(v.knockdown.state, Knockdown.State.LIMP)
+	assert_gt(chair.linear_velocity.length(), 2.0)
+
+
+# --- How fast props leave
+
+## A prop in front of `a`, hanging just off the floor: with nothing to push off from, it leaves
+## with exactly what the blow gave it.
+func _hanging_prop(kind: StringName) -> LooseProp:
+	var prop := _prop(kind, Vector3(0, 0.15, -0.8))
+	prop.gravity_scale = 0.0
+	return prop
+
+## Kicks `prop` and returns its speed on the first tick it moves.
+func _kicked_speed(prop: LooseProp) -> float:
+	assert_true(a.attacker.start(&"kick"))
+	for i in 60:
+		await get_tree().physics_frame
+		if prop.linear_velocity.length() > 1.0:
+			return prop.linear_velocity.length()
+	fail_test("the kick did not move the prop")
+	return 0.0
+
+func test_a_kick_gives_every_prop_the_ruled_speed() -> void:
+	v.queue_free()
+	for kind: StringName in [&"cone", &"chair", &"trash_can"]:
+		var prop := _hanging_prop(kind)
+		await wait_physics_frames(3)
+		assert_almost_eq(await _kicked_speed(prop), 460.0 / 80.0 * 2.5, 0.1, str(kind))
+		prop.free()
+		await wait_physics_frames(WHOLE_ATTACK)
+
+## Standing on the ground it goes a little faster: the blow lands above its centre, so it tips
+## and its lower edge pushes off from the floor (measured: cone and can 3 % more, chair 13 %).
+func test_props_kicked_off_the_ground_stay_near_that_speed_and_in_the_area() -> void:
+	v.free()
+	var area := TestArea.new()
+	add_child_autofree(area)
+	area.build()
+	var start := area.spawn_point(&"straight_start").origin + Vector3(20, 0, 0)
+	for kind: StringName in [&"cone", &"chair", &"trash_can"]:
+		await _reset()
+		v.free()
+		a.global_position = start
+		await wait_physics_frames(3)
+		var prop := _prop(kind, start + Vector3(0, 0, -0.8))
+		await wait_physics_frames(3)
+		var speed := await _kicked_speed(prop)
+		gut.p("%s left at %.2f m/s" % [kind, speed])
+		var ruled := 460.0 / 80.0 * 2.5
+		assert_between(speed, ruled * 0.95, ruled * 1.2, str(kind))
+		await wait_physics_frames(360)
+		var at := prop.global_position
+		gut.p("%s is at %s" % [kind, at])
+		assert_false(area.get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * 5.0, Layers.WORLD)).is_empty(),
+			"%s has ground under it" % kind)
+		assert_lt(at.distance_to(start), 40.0, str(kind))
+		prop.free()
+
+func test_prop_speed_scale_and_body_mass_apply_from_the_next_attack() -> void:
+	v.queue_free()
+	for spec: Array in [[1.0, 80.0, 5.75], [2.0, 80.0, 11.5], [2.0, 100.0, 9.2]]:
+		Tunables.set_value(&"combat", &"prop_speed_scale", spec[0])
+		Tunables.set_value(&"ragdoll", &"body_mass", spec[1])
+		var chair := _hanging_prop(&"chair")
+		await wait_physics_frames(3)
+		assert_almost_eq(await _kicked_speed(chair), spec[2], 0.1, str(spec))
+		assert_almost_eq((get_signal_parameters(a.attacker, "hit_landed")[1] as Vector3).length(), 460.0, 1.0)
+		chair.free()
+		await wait_physics_frames(WHOLE_ATTACK)
+
+func test_a_heavy_prop_gets_the_plain_impulse() -> void:
+	v.queue_free()
+	var can := _hanging_prop(&"trash_can")
+	can.mass = 60.0
+	await wait_physics_frames(3)
+	assert_almost_eq(await _kicked_speed(can), 460.0 / 60.0, 0.1)
+
+
 # --- A man who is down
 
 func test_kick_pushes_a_limp_man_again_and_he_still_stands_up() -> void:

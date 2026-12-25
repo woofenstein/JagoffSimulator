@@ -63,6 +63,7 @@ const DEFAULTS: Dictionary = {
 	"combat": {
 		"stagger_time": {"value": 0.6, "min": 0.1, "max": 2.0, "step": 0.05, "unit": "s"},
 		"stagger_speed_per_impulse": {"value": 0.012, "min": 0.0, "max": 0.05, "step": 0.001, "unit": "m/s per N.s"},
+		"prop_speed_scale": {"value": 2.5, "min": 1.0, "max": 6.0, "step": 0.1, "unit": "-"},
 	},
 	"ragdoll": {
 		"knockdown_impulse": {"value": 300.0, "min": 50.0, "max": 1500.0, "step": 10.0, "unit": "N.s"},
