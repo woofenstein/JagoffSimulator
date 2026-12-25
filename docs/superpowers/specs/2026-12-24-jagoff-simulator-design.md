@@ -278,7 +278,13 @@ own design and plan.
 ### B1. Purpose
 
 Settle how walking, fighting and driving feel, and record the numbers the map will be built
-around. Nothing here is final art. It is a test street, not part of the real map.
+around. Nothing here is final art. It is a test area, not part of the real map.
+
+**Feel target.** **[Call — awaiting the owner's confirmation]** Arcade and forgiving, with
+exaggerated physics on impact. The car is quick to respond, easy to slide with the handbrake
+and hard to get stuck; the character is responsive rather than momentum-heavy. Weight shows up
+in the collisions and falls, which is where the slapstick lives. This is not a driving
+simulation.
 
 ### B2. What the owner will see and do
 
@@ -292,8 +298,10 @@ of city steps, parked cars and a few loose props. The owner:
 - gets into a parked car, drives it up and down the hill, uses the handbrake, and gets out;
 - rides a bike;
 - hits a pedestrian with the car and sees them tumble, get up and yell;
-- turns a "drunk" slider up and down to feel the wobble;
-- opens a tuning panel and changes speeds and forces while playing.
+- gets knocked down himself by a car or a bike crash, goes limp, and gets back up;
+- turns a "drunk" slider up and down to feel the wobble on foot;
+- opens a tuning panel and changes speeds and forces while playing;
+- drives a long flat straight and a row of ramps at different slopes beside the street.
 
 ### B3. Requirements
 
@@ -303,7 +311,13 @@ of city steps, parked cars and a few loose props. The owner:
 - Walk, run, jump, and handling of slopes, curbs and stairs.
 - Three attacks: shove, punch, kick. Each has a wind-up, a hit moment and a recovery, and
   pushes the target with a different force and direction.
-- A drunkenness value from 0 to 1 that adds sway and stumble to movement.
+- A drunkenness value from 0 to 1 that adds sway and stumble to movement on foot only. It has
+  no effect in or on a vehicle, and Stage 1 has no rule blocking vehicle entry; the "sober
+  before driving" rule in A3 is enforced by the story in a later stage. **[Call]**
+- The Jagoff can be knocked down. A pedestrian's shove-back makes him stagger. Being hit by a
+  vehicle, crashing the bike or a hard fall makes him go limp, come to rest and get up, using
+  the same system as pedestrians, with controls locked and the camera following until he
+  stands. He cannot be hurt or killed. **[Call]**
 
 **Pedestrians**
 - About six pedestrians walking simple routes along the sidewalks.
@@ -312,24 +326,33 @@ of city steps, parked cars and a few loose props. The owner:
   back. They never stay down and have no health that can reach zero.
 
 **Vehicles**
-- One car: enter and exit, accelerate, brake, steer, reverse, handbrake. It must hold on the
-  hill, roll if left out of gear, and react to potholes and curbs.
+- One car: enter and exit, accelerate, brake, steer, reverse, handbrake. There are no gears
+  or park state for the player to manage. A car the player gets out of holds where it is,
+  including on the hill. Runaway cars are a later-stage gag, not part of Stage 1. **[Call]**
+  The car reacts to potholes and curbs.
 - One bike: mount, dismount, pedal, steer, coast downhill.
 - A parked car can be taken. There is no owner reaction yet.
 - A vehicle that hits a pedestrian triggers the same limp-fall-get-up response.
 - A chase camera for vehicles.
 
-**The street**
-- A slope in the range of Pittsburgh's steep streets, a flat cross street, sidewalks and
-  curbs, one flight of city steps, a few potholes, and loose props (cones, trash cans,
-  parking chairs) that react to being hit.
+**The test area** **[Call]**
+- The street: a slope in the range of Pittsburgh's steep streets, a flat cross street,
+  sidewalks and curbs, one flight of city steps, a few potholes, and loose props (cones,
+  trash cans, parking chairs) that react to being hit. This is what the owner judges feel on.
+- A long flat straight beside it, for top speed and for trying a few lane widths.
+- A row of ramps at stepped slopes, for finding the steepest grade the car and the character
+  handle well.
+- The builder uses the straight and the ramps to derive the numbers in B5; the owner is not
+  asked to judge them one by one.
 
 **Controls**
 - Keyboard and mouse, and a gamepad, both working.
 
 **Tuning**
 - Every speed, force, camera distance and timing lives in one settings file.
-- An on-screen panel changes those values while the game runs and can save them.
+- An on-screen panel changes those values while the game runs and can save them. The panel
+  and the drunk slider are operated with the mouse and keyboard; a gamepad button opens and
+  closes the panel. **[Call]**
 
 **Placeholder art and sound**
 - Plain blocks for the street and buildings.
@@ -351,7 +374,8 @@ and by car, the steepest slope the car and the character handle well, and camera
 ### B6. Done when
 
 - The owner plays for ten minutes and says walking, fighting and driving feel good.
-- Every item in B2 works with both keyboard and gamepad.
+- Every gameplay item in B2 works with both keyboard and gamepad. The tuning panel and the
+  drunk slider need only mouse and keyboard.
 - No pedestrian stays down, and nothing in the scene can die.
 - Automated checks pass and a scripted run produces screenshots with no errors in the log.
 - The game holds 60 frames per second on the owner's machine, with frame times logged so the
