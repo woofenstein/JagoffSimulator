@@ -877,13 +877,17 @@ func test_lands_from_a_drop_on_its_wheels_without_bouncing_away() -> void:
 	assert_lt(car.speed(), 0.02)
 	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.01)
 
-func test_loose_props_in_its_way_do_not_launch_it() -> void:
+## Twelve props in a row, 9 m apart: cone, trash can and chair, each standing and lying, each on
+## the centre line and in front of the right wheels. The whole row is shifted sideways by
+## `shift` and the car driven down it at `speed`. Returns [most the car rose above its ride
+## height in m, its fastest vertical speed, its fastest rotation, the least upright it was, the
+## longest run of ticks with a wheel off the ground, props moved over 0.5 m, of how many].
+func _drive_through_props(speed: float, shift: float) -> Array[float]:
 	var surface := area.spawn_point(&"car_straight")
 	var on_side := Basis(Vector3.RIGHT, PI / 2.0)
 	var props: Array[LooseProp] = []
 	var starts: Array[Vector3] = []
 	var ahead := 25.0
-	# Standing and lying, on the centre line and in front of the right wheels.
 	for kind: StringName in [&"cone", &"trash_can", &"chair"]:
 		for lying: bool in [false, true]:
 			for offset: float in [0.0, 0.775]:
@@ -895,41 +899,63 @@ func test_loose_props_in_its_way_do_not_launch_it() -> void:
 				elif kind == &"chair":
 					height = 0.235
 				prop.global_transform = Transform3D(on_side if lying else Basis.IDENTITY,
-					surface.origin + Vector3(ahead, height + 0.01, offset))
+					surface.origin + Vector3(ahead, height + 0.01, offset + shift))
 				props.append(prop)
 				starts.append(prop.global_position)
 				ahead += 9.0
+	_respawn()
 	await _ticks(HZ)
-	_launch(20.0)
+	_launch(speed)
 	var highest := 0.0
 	var steepest := 0.0
 	var fastest_turn := 0.0
-	while car.global_position.x < surface.origin.x + ahead + 10.0 and car.speed() > 1.0:
-		car.intent.throttle = 0.6 if car.forward_speed() < 20.0 else 0.0
+	var least_upright := 1.0
+	var off_ground := 0
+	var longest_off_ground := 0
+	for i in roundi((ahead + 10.0) / speed * HZ):
+		car.intent.throttle = 0.6 if car.forward_speed() < speed else 0.0
 		await get_tree().physics_frame
 		highest = maxf(highest, car.global_position.y - surface.origin.y - car.ride_height())
 		steepest = maxf(steepest, absf(car.linear_velocity.y))
 		fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+		least_upright = minf(least_upright, _upright())
+		off_ground = off_ground + 1 if car.wheels_on_ground() < 4 else 0
+		longest_off_ground = maxi(longest_off_ground, off_ground)
 	var moved := 0
 	for i in props.size():
 		if props[i].global_position.distance_to(starts[i]) > 0.5:
 			moved += 1
-	_log("props: of %d, knocked away" % props.size(), moved)
-	_log("props: highest the car rose, m", highest)
-	_log("props: fastest vertical speed, m/s", steepest)
-	_log("props: fastest rotation, rad/s", fastest_turn)
-	_log("props: speed at the end", car.forward_speed())
-	assert_gte(moved, 6, "it has to have hit them")
-	# What a prop does to the car depends on exactly how it is struck. Over 21 runs of this
-	# course (12, 20 and 28 m/s, the props shifted sideways by up to 6 cm) the worst were a
-	# 0.17 m hop, 0.93 m/s and 1.67 rad/s, from a trash can or chair caught under the nose.
-	# These bounds are for a hop, not a launch.
-	assert_lt(highest, 0.30)
-	assert_lt(steepest, 1.5)
-	assert_lt(fastest_turn, 2.5)
-	assert_gt(car.forward_speed(), 15.0)
-	assert_gt(_upright(), 0.95)
-	assert_gt(_upright(), 0.99)
+		props[i].queue_free()
+	await _ticks(2)
+	return [highest, steepest, fastest_turn, least_upright, longest_off_ground, moved, props.size()]
+
+## OPEN ITEM FOR TASK 12 (cars hitting props): a trash can or chair caught under the nose can
+## hop the car. The hull collides with props and its floor is 0.39 m off the road, so a can
+## 0.6 m across is struck above its middle, driven down against the road and wedged. Worst
+## measured over 21 runs of this row (12, 20 and 28 m/s, shifted by up to 6 cm): the car rose
+## 0.17 m, at 0.93 m/s, turning at 1.67 rad/s, with a wheel off the ground for 0.67 s; 5 of the
+## 21 rose more than 0.08 m. What a run gives moves with anything that changes how a prop is
+## struck, so the bounds here are not near the measurements: they are for a launch, a roll-over
+## or a car stopped by a 9 kg can, and Task 12's cure should bring them down.
+func test_loose_props_in_its_way_do_not_launch_it() -> void:
+	# x: speed in m/s. y: sideways shift of the row in m. The first three were the worst of the
+	# sweep, one at each speed; the last was an ordinary one.
+	var layouts: Array[Vector2] = [Vector2(12.0, -0.01), Vector2(20.0, 0.0), Vector2(28.0, 0.06),
+		Vector2(20.0, 0.03)]
+	for layout in layouts:
+		var run := await _drive_through_props(layout.x, layout.y)
+		gut.p("    props at %.0f m/s, row shifted %+.2f m: car rose %.3f m, %.2f m/s vertical, %.2f rad/s, least upright %.3f, a wheel off the ground for %d ticks, %d of %d props knocked away, leaves at %.1f m/s" % [
+			layout.x, layout.y, run[0], run[1], run[2], run[3], run[4], run[5], run[6], car.forward_speed()])
+		var which := "%.0f m/s, shift %+.2f" % [layout.x, layout.y]
+		assert_gte(run[5], 6.0, "%s: it has to have hit them" % which)
+		assert_lt(run[0], 0.40, "%s: launched" % which)
+		assert_lt(run[1], 2.5, "%s: launched" % which)
+		assert_lt(run[2], 4.0, "%s: thrown round" % which)
+		assert_gt(run[3], 0.9, "%s: tipped more than 25 degrees" % which)
+		assert_lt(run[4], 1.5 * HZ, "%s: in the air too long" % which)
+		assert_gt(car.forward_speed(), layout.x * 0.8, "%s: the props stopped it" % which)
+		assert_gt(_upright(), 0.99, "%s: it ends on its wheels" % which)
+		assert_eq(car.wheels_on_ground(), 4, "%s: it ends on its wheels" % which)
 
 func test_on_its_roof_or_its_side_nothing_blows_up() -> void:
 	var surface := area.spawn_point(&"car_straight")
