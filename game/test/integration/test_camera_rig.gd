@@ -30,8 +30,7 @@ func _static_box(size: Vector3) -> StaticBody3D:
 	area.add_child(body)
 	return body
 
-## Stands in for a vehicle: keeps its velocity and touches nothing. It is tall enough to hold
-## the point the camera orbits, so it blocks the camera unless the rig ignores it.
+## Stands in for a vehicle: keeps its velocity and touches nothing.
 func _moving_body(velocity: Vector3) -> RigidBody3D:
 	var body := RigidBody3D.new()
 	body.collision_layer = Layers.VEHICLE
@@ -39,7 +38,7 @@ func _moving_body(velocity: Vector3) -> RigidBody3D:
 	body.gravity_scale = 0.0
 	body.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	body.can_sleep = false
-	body.add_child(_box_shape(Vector3(2, 6, 4)))
+	body.add_child(_box_shape(Vector3(2, 1.5, 6)))
 	area.add_child(body)
 	body.global_position = target.global_position + Vector3.UP
 	body.linear_velocity = velocity
@@ -135,12 +134,12 @@ func test_collision_margin_applies_live() -> void:
 		await wait_physics_frames(3)
 		assert_almost_eq(rig.current_distance(), 2.0 - margin, 0.01)
 
-func test_widest_margin_does_not_collapse_the_camera_beside_a_wall() -> void:
-	var wall := _static_box(Vector3(0.3, 4, 12))
-	wall.global_position = target.global_position + Vector3(CharacterBase.RADIUS + 0.17, 2, 0)
+func test_widest_margin_does_not_let_the_camera_through_a_wall_he_leans_on() -> void:
+	var wall := _static_box(Vector3(6, 4, 0.3))
+	wall.global_position = target.global_position + Vector3(0, 2, CharacterBase.RADIUS + 0.17)
 	Tunables.set_value(&"camera", &"collision_margin", 0.6)
 	await wait_physics_frames(3)
-	assert_almost_eq(rig.current_distance(), 3.4, 0.1)
+	assert_lt(rig.camera.global_position.z, wall.global_position.z - 0.15)
 
 func test_vehicle_camera_waits_for_the_look_to_rest() -> void:
 	Tunables.set_value(&"camera", &"recenter_delay", 0.5)
@@ -178,15 +177,17 @@ func test_player_still_steers_the_view_from_a_vehicle() -> void:
 	assert_almost_eq(target.camera_yaw, rig.yaw_deg, 0.01)
 	assert_almost_eq(rig.camera.fov, Tunables.f(&"camera", &"car_fov"), 0.01)
 
-func test_another_vehicle_blocks_the_camera_but_not_after_it_is_the_target() -> void:
+func test_a_vehicle_blocks_the_camera_unless_it_is_the_target() -> void:
 	var body := _moving_body(Vector3.ZERO)
-	body.global_position += Vector3(0, 0, 4)    # near face 2 m behind the player
+	body.global_position += Vector3(0, 0, 5)    # near face 2 m behind the player
 	await wait_physics_frames(3)
 	assert_lt(rig.current_distance(), 2.0)
 	rig.target = body
+	rig.apply_look(Vector2(0, 35))    # looking up, the camera sinks through its own vehicle
 	await wait_physics_frames(3)
 	assert_almost_eq(rig.current_distance(), 3.4, 0.1)
 	rig.target = target
+	rig.apply_look(Vector2(0, -35))
 	await wait_physics_frames(3)
 	assert_lt(rig.current_distance(), 2.0)
 

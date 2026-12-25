@@ -8,7 +8,7 @@ extends Node3D
 enum Mode { FOOT, VEHICLE, LIMP }
 
 ## Largest camera clearance. The point it orbits on foot is this close to a wall he leans on,
-## and a wider sphere would start inside that wall and pull the camera into his head.
+## and a wider sphere would start inside that wall, which makes the cast ignore it.
 const MAX_CLEARANCE := CharacterBase.RADIUS * 0.9
 
 ## What the camera follows. The last `Player` put here keeps steering the view, and being told
