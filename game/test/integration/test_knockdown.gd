@@ -823,9 +823,11 @@ const KEPT_APART := 0.01
 ## `after` ticks after it: {"riser", "other", "follow"} are the three tracks, {"who"} the
 ## riser himself. Index `WATCH_BEFORE` is the tick he stood on. `riser_first` says which of
 ## the two is earlier in the scene tree, so moves first in every tick. `wall`, if any, is put
-## `wall_offset` from his spot when `other` is.
+## `wall_offset` from his spot when `other` is. `speed_once_up`, if not 0, is what
+## `ragdoll.stand_part_speed` is set to on the tick he stands.
 func _watch_them_part(at: Vector3, offset: Vector3, riser_first: bool, other: CharacterBase,
-		after: int = WATCH_AFTER, wall: Node3D = null, wall_offset := Vector3.ZERO) -> Dictionary:
+		after: int = WATCH_AFTER, wall: Node3D = null, wall_offset := Vector3.ZERO,
+		speed_once_up: float = 0.0) -> Dictionary:
 	var riser := CharacterBase.new()
 	var aside := at + Vector3(0, 0, 2.5)
 	if riser_first:
@@ -852,6 +854,8 @@ func _watch_them_part(at: Vector3, offset: Vector3, riser_first: bool, other: Ch
 		ticks += 1
 		if stood < 0 and riser.knockdown.state == Knockdown.State.STANDING:
 			stood = his.size()
+			if speed_once_up != 0.0:
+				Tunables.set_value(&"ragdoll", &"stand_part_speed", speed_once_up)
 		his.append(riser.global_position)
 		theirs.append(other.global_position if other != null else Vector3.ZERO)
 		followed.append(follow.global_position)
@@ -951,23 +955,13 @@ func test_the_player_is_parted_the_same_way_at_the_speed_set_live() -> void:
 		var player := Player.new()
 		player.use_input = false
 		# The player is the usual bystander, and usually the earlier of the two in the tree.
-		var seen := await _watch_them_part(flat, Vector3(0.1, 0, 0.1), false, player, 5)
-		Tunables.set_value(&"ragdoll", &"stand_part_speed", speed)    # while they are parting
-		var his: Array[Vector3] = []
-		var theirs: Array[Vector3] = []
-		his.append((seen["who"] as CharacterBase).global_position)
-		theirs.append(player.global_position)
-		for tick in WATCH_AFTER:
-			await get_tree().physics_frame
-			his.append((seen["who"] as CharacterBase).global_position)
-			theirs.append(player.global_position)
-		seen["riser"] = his
-		seen["other"] = theirs
-		seen["follow"] = []
+		# The speed is set on the tick the riser stands, with the two already overlapping.
+		var seen := await _watch_them_part(flat, Vector3(0.1, 0, 0.1), false, player,
+			WATCH_AFTER, null, Vector3.ZERO, speed)
 		var step := speed * TICK
 		var apart := Vector2(0.1, 0.1).length()
 		var reach := (2.0 * CharacterBase.RADIUS + KEPT_APART - apart) * 0.5 + step + STILL
-		_assert_parted("the player, speed set to %.1f m/s as they part" % speed, seen, player,
+		_assert_parted("the player, speed set to %.1f m/s as he stands" % speed, seen, player,
 			step, reach, settling)
 		(seen["who"] as Node).free()
 		player.free()
