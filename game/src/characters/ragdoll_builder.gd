@@ -2,7 +2,11 @@ class_name RagdollBuilder
 extends RefCounted
 ## Builds the physics bodies a limp character is made of, from `ragdoll_profile.json`: one
 ## `PhysicalBone3D` per profile body under a `PhysicalBoneSimulator3D` on the rig's skeleton.
-## Until the simulator is started the bodies are inert (static, on no layer).
+##
+## The bodies are built on `LAYER` with `MASK`, and a simulator that is not simulating still
+## leaves them in the world as kinematic bodies that follow the animation. Whoever owns the
+## ragdoll must call `set_colliding(simulator, false)` whenever it is not simulating, or a
+## walking character shoves props with a second, unseen body. `Knockdown` does.
 
 const PROFILE_PATH := "res://data/ragdoll_profile.json"
 const SIMULATOR_NAME := "Ragdoll"
@@ -35,6 +39,10 @@ const HINGE_LIMITS: Array = [-140.0, 5.0]
 
 const FRACTION_META := &"mass_fraction"
 
+## Where a limp body is, and what it runs into.
+const LAYER := Layers.RAGDOLL
+const MASK := Layers.WORLD | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
+
 
 ## Adds the simulator and its bodies to the rig's skeleton. The rig must be in the tree.
 static func build(rig: CharacterRig, total_mass: float) -> PhysicalBoneSimulator3D:
@@ -56,8 +64,8 @@ static func build(rig: CharacterRig, total_mass: float) -> PhysicalBoneSimulator
 		bone.name = spec["name"]
 		bone.bone_name = spec["bone"]
 		bone.set_meta(FRACTION_META, spec["mass_fraction"])
-		bone.collision_layer = Layers.RAGDOLL
-		bone.collision_mask = Layers.WORLD | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
+		bone.collision_layer = LAYER
+		bone.collision_mask = MASK
 		bone.add_child(shape)
 		simulator.add_child(bone)
 		# The capsule runs along the bone's +Y from the bone's origin, where the joint sits.
@@ -105,3 +113,11 @@ static func bones(simulator: PhysicalBoneSimulator3D) -> Array[PhysicalBone3D]:
 static func set_total_mass(simulator: PhysicalBoneSimulator3D, total_mass: float) -> void:
 	for bone in bones(simulator):
 		bone.mass = total_mass * float(bone.get_meta(FRACTION_META))
+
+
+## Puts the bodies on their layer (`on`) or takes them off every layer. Set on the nodes
+## themselves, so it holds when the character leaves the tree and comes back.
+static func set_colliding(simulator: PhysicalBoneSimulator3D, on: bool) -> void:
+	for bone in bones(simulator):
+		bone.collision_layer = LAYER if on else 0
+		bone.collision_mask = MASK if on else 0

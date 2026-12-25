@@ -176,25 +176,52 @@ func _vehicle(mass: float) -> RigidBody3D:
 	return car
 
 
+## Fails unless every ragdoll body of `who` is on `layer` with `mask`, both as the node says
+## and as the physics server has it.
+func _assert_ragdoll_layers(who: CharacterBase, layer: int, mask: int, when: String) -> void:
+	for bone: PhysicalBone3D in who.rig.find_children("*", "PhysicalBone3D", true, false):
+		assert_eq(bone.collision_layer, layer, "%s: the node's layer, %s" % [when, bone.name])
+		assert_eq(bone.collision_mask, mask, "%s: the node's mask, %s" % [when, bone.name])
+		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), layer,
+			"%s: the layer in the physics world, %s" % [when, bone.name])
+		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), mask,
+			"%s: the mask in the physics world, %s" % [when, bone.name])
+
 func test_ragdoll_bodies_touch_nothing_unless_he_is_limp() -> void:
 	var limp_mask := Layers.WORLD | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
-	var bones := ch.rig.find_children("*", "PhysicalBone3D", true, false)
-	for bone: PhysicalBone3D in bones:
-		assert_eq(bone.collision_layer, Layers.RAGDOLL, "the node's layer, %s" % bone.name)
-		assert_eq(bone.collision_mask, limp_mask, "the node's mask, %s" % bone.name)
-		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), 0, "standing, %s" % bone.name)
-		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), 0, "standing, %s" % bone.name)
+	_assert_ragdoll_layers(ch, 0, 0, "standing")
 	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
-	for bone: PhysicalBone3D in bones:
-		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), Layers.RAGDOLL, "limp, %s" % bone.name)
-		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), limp_mask, "limp, %s" % bone.name)
+	_assert_ragdoll_layers(ch, Layers.RAGDOLL, limp_mask, "limp")
 	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
-	for bone: PhysicalBone3D in bones:
-		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), 0, "getting up, %s" % bone.name)
-		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), 0, "getting up, %s" % bone.name)
+	_assert_ragdoll_layers(ch, 0, 0, "getting up")
 	await _wait_for_standing(2.0)
-	for bone: PhysicalBone3D in bones:
-		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), 0, "up again, %s" % bone.name)
+	_assert_ragdoll_layers(ch, 0, 0, "up again")
+
+func test_ragdoll_bodies_stay_off_their_layers_when_he_leaves_and_re_enters_the_tree() -> void:
+	var limp_mask := Layers.WORLD | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
+	# Standing: as when he is seated in a vehicle or a pedestrian is taken out and put back.
+	area.remove_child(ch)
+	area.add_child(ch)
+	await wait_physics_frames(3)
+	_assert_ragdoll_layers(ch, 0, 0, "standing, back in the tree")
+	# After a knockdown, which is when the bodies used to keep their layers.
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await _wait_for_standing(8.0)
+	area.remove_child(ch)
+	area.add_child(ch)
+	await wait_physics_frames(3)
+	_assert_ragdoll_layers(ch, 0, 0, "stood up, back in the tree")
+	# Limp: he keeps colliding, and still gets up.
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(30)
+	area.remove_child(ch)
+	area.add_child(ch)
+	await wait_physics_frames(3)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	_assert_ragdoll_layers(ch, Layers.RAGDOLL, limp_mask, "limp, back in the tree")
+	await _wait_for_standing(8.0)
+	assert_true(ch.global_position.is_finite())
+	_assert_ragdoll_layers(ch, 0, 0, "up after re-entering limp")
 
 func test_hit_on_flat_ground_ends_by_coming_to_rest_not_by_the_cap() -> void:
 	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)

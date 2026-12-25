@@ -94,7 +94,7 @@ func setup(body: CharacterBase, area: TestArea) -> void:
 	_body_of_bone.resize(_skeleton.get_bone_count())
 	for bone in _bones:
 		_body_of_bone[bone.get_bone_id()] = bone
-	_make_bones_inert()
+	RagdollBuilder.set_colliding(_simulator, false)
 	_blend = PoseBlend.new()
 	_blend.name = "GetUpBlend"
 	_blend.knockdown = self
@@ -176,6 +176,7 @@ func _go_limp() -> void:
 	# shift under them when the character's node follows the hips.
 	rig.top_level = true
 	RagdollBuilder.set_total_mass(_simulator, Tunables.f(&"ragdoll", &"body_mass"))
+	RagdollBuilder.set_colliding(_simulator, true)
 	_simulator.physical_bones_start_simulation()
 	for bone in _bones:
 		bone.global_transform = shown[bone.get_bone_id()] * bone.body_offset
@@ -258,7 +259,9 @@ func _get_up(lost: bool) -> void:
 	if not lost:
 		limp = _limp_pose()
 	_simulator.physical_bones_stop_simulation()
-	_make_bones_inert()
+	# Stopped, the bodies stay in the world following the animation; off every layer they
+	# touch nothing.
+	RagdollBuilder.set_colliding(_simulator, false)
 
 	var spot: Dictionary = {}    # the ground he will stand on, as a ray reports it
 	var key := &"idle"
@@ -309,16 +312,6 @@ func _stand() -> void:
 	_body.rig.play(&"idle")
 	state = State.STANDING
 	got_up.emit()
-
-
-## A simulator that is not simulating leaves its bodies in the world as kinematic bodies on
-## their own layers, following the animation: a walking character would shove cones and cars
-## with a second, invisible body. Off every layer they touch nothing. Starting the simulation
-## puts them back on the layers the nodes themselves hold.
-func _make_bones_inert() -> void:
-	for bone in _bones:
-		PhysicsServer3D.body_set_collision_layer(bone.get_rid(), 0)
-		PhysicsServer3D.body_set_collision_mask(bone.get_rid(), 0)
 
 
 # --- Where to stand ---
