@@ -186,9 +186,19 @@ leaning into the pun.
 
 ### A8. Look
 
-Stylized low-poly with strong lighting, fog over the rivers and a consistent color palette.
-**[Call — not yet confirmed by the owner]** Reason: it is achievable at professional quality
-across a whole city, it hides the limits of free and generated models, and it suits slapstick.
+**Grounded stylized.** **[Owner]** Real materials (worn brick, cracked asphalt, rust), river
+fog, lit windows and strong lighting, on slightly simplified shapes, with a muted palette and
+black-and-gold accents. People are a little caricatured: big torsos, big hands, readable
+silhouettes. It must not look cheap. The reference image is
+`docs/concepts/look/b-grounded-stylized.jpg`; it is a concept painting, not an engine render,
+and the game is expected to start a notch simpler and reach it through lighting and
+consistency.
+
+Rejected: flat low-poly (reads as cheap and fights the realistic handling) and photoreal
+(realistic people and whole-city coverage are beyond free assets).
+
+**Look test.** **[Call]** Before the first finished neighborhood, one street corner is built
+in the engine in this look for the owner to approve.
 
 ### A9. Tools
 
@@ -200,7 +210,7 @@ All free. Versions are pinned in each stage's plan.
 | Language | GDScript **[Call]** | Fastest loop in Godot; no separate build step. |
 | Physics | Godot's built-in Jolt physics **[Call]** | |
 | Model cleanup | Blender | Scripted from the command line; the owner need not learn it. |
-| Base 3D art | CC0 kits (Kenney, Quaternius, Poly Haven) | Consistent style, no usage limits. |
+| Base 3D art | Modular building, street and prop pieces made in Blender, with CC0 realistic materials (Poly Haven, ambientCG) | Flat-colored low-poly kits do not fit the chosen look; CC0 models are used only where they match it. |
 | Character animation | Quaternius Universal Animation Library 1 and 2 (CC0) **[Call]** | Must be checked for shove, punch, kick, fall and get-up clips. |
 | Animation fallback | Mixamo | Needs the owner's Adobe account; raw files may not be redistributed, so they stay out of any public repository. Terms to be read at the source before use. |
 | Generated 2D, audio, voice | Leonardo (owner's account) | Signs, billboards, textures, menus, concept art, music, sound effects, voiced lines. |
@@ -233,8 +243,8 @@ The owner's machine (RTX 4090, 64 GB memory) is far above what players will have
 2. **Whole-map gray version** — a 2D layout the owner marks up, then the full condensed map
    in plain blocks with rivers, hills, bridges, tunnels, parkways and suburbs. The owner
    drives it and corrects it.
-3. **One finished neighborhood** — full art, pedestrians, traffic and the Jagoff Meter. Sets
-   the quality bar.
+3. **One finished neighborhood** — starts with the look test (A8), then full art,
+   pedestrians, traffic and the Jagoff Meter. Sets the quality bar.
 4. **Roll-out** — one neighborhood at a time, plus police, reputation and missions.
 5. **Polish and release** — voices, radio, news broadcasts, distribution.
 
@@ -271,10 +281,10 @@ own design and plan.
 - The Jagoff's name, look and voice are undecided.
 - Calls awaiting the owner's confirmation, most build-changing first: the two levels of detail, which put the in-between neighborhoods at the lighter
   level (A5); the build order, which puts the feel test before any city work (A12); the
-  suburb list (A5); the art style (A8); and the parody name candidates (A7).
-- The art style (A8) is under review: the owner does not want the game to look cheap.
-- Three name candidates (The Stillers, Arn City, Carnegie Melon) are the real names respelled
-  rather than new puns; alternates are being chosen.
+  suburb list (A5); and the parody name candidates (A7).
+- Three name candidates are respellings of the real names. Proposed replacements, not yet
+  chosen by the owner: Pittsburgh Stealers (for The Stillers), Irony City (for Arn City) and
+  Carnegie Felon (for Carnegie Melon). Names live in one data file and do not affect Stage 1.
 - Where the game will be distributed is undecided.
 
 ---
