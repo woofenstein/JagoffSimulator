@@ -6,6 +6,8 @@ extends RigidBody3D
 ## It slides on the road (`props.friction`) rather than gripping it. With the grip of a tyre a
 ## can struck above its middle by the nose of a car, whose floor is 0.39 m up, could not slide
 ## out from under: it wedged between car and road and hopped a 1450 kg car a hand's breadth.
+## Sliding that easily it would go 60 m when struck at 20 m/s, so the air slows it too
+## (`props.drag`, as `linear_damp`): something this light and this big is stopped mostly by air.
 
 const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 
@@ -31,6 +33,7 @@ static func make(kind_name: StringName) -> LooseProp:
 	prop.collision_mask = Layers.WORLD | Layers.CHARACTER | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
 	prop.physics_material_override = PhysicsMaterial.new()
 	prop.physics_material_override.friction = Tunables.f(&"props", &"friction")
+	prop.linear_damp = Tunables.f(&"props", &"drag")
 	prop.add_to_group(&"hittable")
 	prop.add_to_group(StringName("prop_" + kind_name))
 	match kind_name:
@@ -70,6 +73,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var friction := Tunables.f(&"props", &"friction")
 	if not is_equal_approx(physics_material_override.friction, friction):
 		physics_material_override.friction = friction
+	var drag := Tunables.f(&"props", &"drag")
+	if not is_equal_approx(linear_damp, drag):
+		linear_damp = drag
 	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
 			or _linear_before.length() < AT_REST):
 		sent_by = null

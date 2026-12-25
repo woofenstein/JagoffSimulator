@@ -794,3 +794,20 @@ func test_the_camera_stays_with_him_while_he_is_thrown_and_when_he_gets_up() -> 
 	assert_eq(rig.mode, CameraRig.Mode.FOOT)
 	assert_lt(rig.camera.global_position.distance_to(player.global_position), 6.0)
 	assert_lt(biggest_other_step, 0.25, "no jump but the two changes of distance")
+
+
+func test_prop_drag_is_read_live() -> void:
+	var went: Array[float] = []
+	for drag: float in [0.0, 3.0]:
+		Tunables.set_value(&"props", &"drag", drag)
+		var cone := LooseProp.make(&"cone")
+		area.add_child(cone)
+		cone.global_position = _ahead(6.0, 4.0) + Vector3.UP * 3.0
+		var from := cone.global_position
+		await _ticks(2)
+		cone.linear_velocity = car.global_transform.basis.x * 10.0
+		await _ticks(HZ / 2)
+		went.append(car.global_transform.basis.x.dot(cone.global_position - from))
+		cone.free()
+	_log("a cone thrown at 10 m/s goes in half a second, with drag 0 and 3, m", went)
+	assert_gt(went[0], went[1] * 1.5)

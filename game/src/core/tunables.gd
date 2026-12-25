@@ -157,6 +157,7 @@ const DEFAULTS: Dictionary = {
 	},
 	"props": {
 		"friction": {"value": 0.35, "min": 0.05, "max": 1.0, "step": 0.05, "unit": "-"},
+		"drag": {"value": 0.6, "min": 0.0, "max": 3.0, "step": 0.05, "unit": "1/s"},
 	},
 	"bike": {
 		"mass": {"value": 14.0, "min": 8.0, "max": 30.0, "step": 0.5, "unit": "kg"},
