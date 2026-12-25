@@ -53,8 +53,8 @@ These hold in every system and every stage.
 - Nobody dies or is visibly injured. A person hit by a fist, a car or a zoo animal goes limp,
   falls over, gets up and yells.
 - There are no child pedestrians. **[Call]**
-- The Jagoff is sober before he can drive. Drunkenness is a short on-foot tutorial state.
-  **[Call]**
+- Drunkenness is an on-foot state only and never affects a vehicle. In the story the Jagoff
+  has sobered up before he first drives. **[Call]**
 - The player is never killed. The fail state is being fined and sent home.
 
 ### A4. Story
@@ -225,7 +225,7 @@ The owner's machine (RTX 4090, 64 GB memory) is far above what players will have
 - **Only the owner can judge:** whether movement, fighting and driving feel good, and whether
   a place feels like Pittsburgh. Every stage ends with the owner playing it.
 
-### A12. Build order **[Call, owner agreed in conversation]**
+### A12. Build order **[Call — awaiting the owner's confirmation]**
 
 1. **Feel test** — Part B of this document.
 2. **Whole-map gray version** — a 2D layout the owner marks up, then the full condensed map
@@ -267,8 +267,13 @@ own design and plan.
 
 - The opening and the story beats are still to be workshopped.
 - The Jagoff's name, look and voice are undecided.
-- The suburb list, the art style and the parody name candidates await the owner's
-  confirmation.
+- Calls awaiting the owner's confirmation, most build-changing first: the arcade feel target
+  (B1); the two levels of detail, which put the in-between neighborhoods at the lighter
+  level (A5); the build order, which puts the feel test before any city work (A12); the
+  suburb list (A5); the art style (A8); and the parody name candidates (A7).
+- Some name candidates (The Stillers, Arn City, Carnegie Melon, University of Pitsburg) are
+  the real names respelled the yinzer way rather than new puns. They are the closest to the
+  originals and so the weakest against the reason for using parody names.
 - Where the game will be distributed is undecided.
 
 ---
@@ -368,8 +373,10 @@ names in the world, saving the game, menus beyond a pause screen, music and voic
 ### B5. What Stage 1 hands to Stage 2
 
 A short written record of the settled numbers: walking and running speed, car top speed and
-acceleration, lane and street width, sidewalk width, block length that feels right on foot
-and by car, the steepest slope the car and the character handle well, and camera distances.
+acceleration, lane and street width, the steepest slope the car and the character handle
+well, and camera distances. Sidewalk width and block length are not judged by feel in this
+stage; the builder derives recommended values from the settled speeds (for example, how many
+seconds a block should take on foot and by car) and records them as proposals for Stage 2.
 
 ### B6. Done when
 
