@@ -72,6 +72,16 @@ func _enter() -> void:
 	assert_eq(player.vehicle, car, "he got in")
 
 
+## Taps the handbrake: until he touches a pedal the car is held as if parked.
+func _let_the_car_go() -> void:
+	await _ticks(2)
+	car.intent.handbrake = true
+	await _ticks(2)
+	car.intent.handbrake = false
+	await _ticks(1)
+	assert_false(car.is_held())
+
+
 func _spawn_second_player_beside_car(distance: float) -> Player:
 	var other := Player.new()
 	other.use_input = false
@@ -292,6 +302,115 @@ func test_a_brake_held_from_before_he_got_in_does_not_reverse() -> void:
 	await _ticks(120)
 	assert_lt(car.forward_speed(), -0.5)
 
+## Gets in on the hill and leaves the pedals alone for `wait` ticks. Returns where the car stood.
+func _enter_on_the_hill(wait: int) -> Vector3:
+	_place_car(area.spawn_point(&"car_hill"))
+	await _ticks(120)
+	var from := car.global_position
+	await _enter()
+	assert_false(car.parked)
+	await _ticks(wait)
+	return from
+
+func test_on_the_hill_the_car_is_held_until_he_touches_a_pedal() -> void:
+	var from := await _enter_on_the_hill(5 * HZ)
+	gut.p("moved %.4f m in 5 s, hands off" % car.global_position.distance_to(from))
+	assert_lt(car.global_position.distance_to(from), 0.1)
+	assert_true(car.can_exit())
+	await _press_interact()
+	assert_null(player.vehicle)
+	assert_true(car.parked)
+	await _ticks(2 * HZ)
+	assert_lt(car.global_position.distance_to(from), 0.1)
+	assert_true(car.sleeping)
+
+func test_on_the_hill_accelerating_drives_off_without_rolling_back() -> void:
+	var from := await _enter_on_the_hill(HZ)
+	car.intent.throttle = 1.0
+	var uphill := -car.global_basis.z
+	var back := 0.0
+	for i in 3 * HZ:
+		await get_tree().physics_frame
+		back = maxf(back, -(car.global_position - from).dot(uphill))
+	gut.p("rolled back %.4f m, then %.2f m/s after 3 s" % [back, car.forward_speed()])
+	assert_lt(back, 0.02)
+	assert_gt(car.forward_speed(), 4.0)
+	assert_gt(car.global_position.y - from.y, 1.0)
+
+func test_on_the_hill_a_fresh_brake_press_backs_down() -> void:
+	var from := await _enter_on_the_hill(HZ)
+	car.intent.brake = 0.3
+	await _ticks(2 * HZ)
+	gut.p("a third of the pedal: %.2f m/s after 2 s" % car.forward_speed())
+	assert_lt(car.forward_speed(), -1.0)
+	assert_true(car._reversing)
+	car.intent.brake = 0.0
+	car.intent.throttle = 1.0    # backing up, this is the brake
+	var stopped := false
+	for i in 4 * HZ:
+		await get_tree().physics_frame
+		stopped = stopped or car.forward_speed() > -0.1
+	assert_true(stopped, "and he can stop it")
+	car.place(area.spawn_point(&"car_hill"))
+	car.release_driver(car.exit_transform())
+	from = await _enter_on_the_hill(HZ)
+	car.intent.brake = 1.0
+	await _ticks(2 * HZ)
+	gut.p("the whole pedal: %.2f m/s after 2 s" % car.forward_speed())
+	assert_between(car.forward_speed(), -16.0, -4.0)
+
+func test_on_the_hill_a_tap_of_the_handbrake_lets_it_roll() -> void:
+	var from := await _enter_on_the_hill(HZ)
+	car.intent.handbrake = true
+	await _ticks(12)
+	assert_lt(car.global_position.distance_to(from), 0.1)
+	car.intent.handbrake = false
+	await _ticks(2 * HZ)
+	assert_lt(car.forward_speed(), -1.0)
+	assert_gt(car.global_position.distance_to(from), 1.0)
+
+## Nor does letting go of what was down before he got in: only a press of his in the car counts.
+func test_on_the_hill_what_was_held_down_as_he_got_in_does_not_let_it_roll() -> void:
+	for pedal: StringName in [&"brake", &"handbrake"]:
+		_place_car(area.spawn_point(&"car_hill"))
+		await _ticks(120)
+		var from := car.global_position
+		assert_true(car.enter(player))
+		car.intent.set(pedal, 1.0 if pedal == &"brake" else true)
+		await _ticks(HZ)
+		assert_lt(car.global_position.distance_to(from), 0.1, "%s held" % pedal)
+		car.intent.set(pedal, 0.0 if pedal == &"brake" else false)
+		await _ticks(HZ)
+		assert_lt(car.global_position.distance_to(from), 0.1, "%s let go" % pedal)
+		car.intent.set(pedal, 1.0 if pedal == &"brake" else true)
+		await _ticks(12)
+		car.intent.set(pedal, 0.0 if pedal == &"brake" else false)
+		await _ticks(HZ)
+		assert_gt(car.global_position.distance_to(from), 0.5, "%s pressed afresh" % pedal)
+		car.release_driver(car.exit_transform())
+
+func test_a_brake_held_from_before_does_not_reverse_after_a_touch_of_the_throttle() -> void:
+	assert_true(car.enter(player))
+	car.intent.brake = 1.0
+	await _ticks(30)
+	car.intent.throttle = 0.2
+	await _ticks(6)
+	car.intent.throttle = 0.0
+	await _ticks(HZ)
+	assert_false(car._reversing)
+	assert_lt(car.speed(), 0.05)
+
+func test_on_the_flat_it_does_not_creep_and_then_drives_off() -> void:
+	await _ticks(120)
+	var from := car.global_position
+	await _enter()
+	await _ticks(3 * HZ)
+	assert_lt(car.global_position.distance_to(from), 0.001)
+	car.intent.throttle = 1.0
+	await _ticks(2 * HZ)
+	gut.p("%.2f m/s after 2 s" % car.forward_speed())
+	assert_between(car.forward_speed(), 4.0, 14.0)
+
 func test_the_driving_actions_drive_it_and_drink_changes_nothing() -> void:
 	var ended: Array[Transform3D] = []
 	for level: float in [0.0, 1.0]:
@@ -450,6 +569,7 @@ func test_getting_out_lets_go_of_the_controls() -> void:
 
 func test_getting_out_of_a_rolling_car_stops_it() -> void:
 	await _enter()
+	await _let_the_car_go()
 	car.linear_velocity = -car.global_basis.z * 1.8
 	await _press_interact()
 	assert_null(player.vehicle)
@@ -527,6 +647,7 @@ func test_with_people_on_every_side_he_gets_out_and_they_slide_apart() -> void:
 func test_gets_out_of_a_car_on_its_roof_or_its_side() -> void:
 	for roll: float in [PI, PI / 2.0, -PI / 2.0]:
 		assert_true(car.enter(player))
+		await _let_the_car_go()
 		car.global_transform = Transform3D(Basis(Vector3.BACK, roll), OPEN + Vector3(0, 1.2, 0))
 		car.force_update_transform()
 		car.linear_velocity = Vector3.ZERO

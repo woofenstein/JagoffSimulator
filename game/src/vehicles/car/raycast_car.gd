@@ -8,9 +8,10 @@ extends Vehicle
 ## Every [car] tunable is read each tick. `drunk.level` is never read here. Getting in and out
 ## is in `Vehicle`.
 ##
-## A parked car has all four wheels locked and ignores `intent`. Once it is all but still and
+## A parked car, and one whose driver has not touched a pedal yet (`is_held()`), has all four
+## wheels locked and ignores `intent`. Once it is all but still and
 ## nothing is touching it, it is held in place asleep (see _settled) until something hits it
-## or `parked` is set false. Hit, it slides on its locked wheels and is held again where it
+## or it is let go. Hit, it slides on its locked wheels and is held again where it
 ## stops.
 
 const WHEELBASE := 2.70
@@ -214,11 +215,13 @@ static func contact_normal(hit_normal: Vector3, up: Vector3) -> Vector3:
 func _physics_process(delta: float) -> void:
 	_sync_tunables()
 	_read_driver()
-	if parked and sleeping:
+	if intent.brake <= 0.0:
+		_brake_held_from_speed = false    # also while held: the press that lets it go is a fresh one
+	if is_held() and sleeping:
 		return
 	_cast_wheels()
 	_load_wheels()
-	if parked:
+	if is_held():
 		_throttle = 0.0
 		_brake = 0.0
 		_handbrake = false
@@ -234,9 +237,9 @@ func _physics_process(delta: float) -> void:
 	_pose_wheels()
 
 
-func _parked_changed() -> void:
-	can_sleep = parked
-	if not parked:
+func _hold_changed() -> void:
+	can_sleep = is_held()
+	if not can_sleep:
 		sleeping = false
 
 
@@ -361,9 +364,7 @@ func _read_intent(delta: float) -> void:
 	# brake_reverse brakes a moving car, whichever way it is moving (after a spin that can be
 	# backwards or sideways), and holds it once stopped. Pressed afresh on a car that is all but
 	# stopped, it selects reverse and drives it back.
-	if brake <= 0.0:
-		_brake_held_from_speed = false
-	elif not _reversing and speed() >= REVERSE_SELECT_SPEED:
+	if brake > 0.0 and not _reversing and speed() >= REVERSE_SELECT_SPEED:
 		_brake_held_from_speed = true
 	if _reversing:
 		if throttle > 0.0 and along > -REVERSE_SELECT_SPEED:
@@ -399,7 +400,8 @@ func _apply_forces(delta: float) -> void:
 	var peak := deg_to_rad(Tunables.f(&"car", &"tire_peak_slip"))
 	var slide := Tunables.f(&"car", &"tire_slide_grip_fraction")
 	var handbrake_grip := Tunables.f(&"car", &"handbrake_rear_grip")
-	var drive := 0.0 if parked else _drivetrain.drive_force(_throttle, linear_velocity.dot(forward))
+	var held := is_held()
+	var drive := 0.0 if held else _drivetrain.drive_force(_throttle, linear_velocity.dot(forward))
 	var drive_bias := Tunables.f(&"car", &"drive_bias")
 	var front_drive := _axle_drive(drive * (1.0 - drive_bias), FRONT_LEFT, grip)
 	var rear_drive := 0.0 if _handbrake else _axle_drive(drive * drive_bias, REAR_LEFT, grip)
@@ -435,7 +437,7 @@ func _apply_forces(delta: float) -> void:
 			# A locked wheel slides.
 			var engine := 0.0
 			var resist := grip_n * slide
-			if not (parked or hand_braked):
+			if not (held or hand_braked):
 				engine = front_drive if wheel.front else rear_drive
 				resist = brake * (brake_front_bias if wheel.front else 1.0 - brake_front_bias) * 0.5 \
 					+ rolling_resistance
@@ -455,7 +457,7 @@ func _apply_forces(delta: float) -> void:
 
 			var tire := TireMath.clamp_circle(long_n, lat_n, grip_n)
 			push += along * tire.x + across * tire.y
-			if not (parked or hand_braked):
+			if not (held or hand_braked):
 				wheel.spinner.rotation.x = wrapf(
 					wheel.spinner.rotation.x - long_speed / Tunables.f(&"car", &"wheel_radius") * delta, -PI, PI)
 		force += push

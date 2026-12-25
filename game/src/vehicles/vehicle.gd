@@ -5,7 +5,7 @@ extends RigidBody3D
 ## is found when he looks for a vehicle, and where he stands when he gets out.
 ##
 ## Forward is -Z and right is +X. A subclass calls `_build_seat()` once from `_init()` and
-## `_read_driver()` at the start of each physics tick.
+## `_read_driver()` at the start of each physics tick, and holds still while `is_held()`.
 ##
 ## `drunk.level` is never read here, nor by `InputReader.read_drive()`: drink is for feet.
 
@@ -23,13 +23,18 @@ const EXIT_MARGIN := 0.01
 const EXIT_UPRIGHT := 0.5
 
 var intent := DriveIntent.new()
-## Nobody is driving, and it holds where it stands. What that takes is up to `_parked_changed()`.
+## Nobody is driving, and it is held where it stands: see `is_held()`.
 var parked: bool = true:
 	set(value):
 		parked = value
-		_parked_changed()
+		_hold_changed()
 var driver: Player = null
 
+## He has got in and not pressed a pedal yet, so it stands as it did parked: see `is_held()`.
+var _waits_for_pedal := false
+## The brake and the handbrake have been down since before he got in, as far as is known.
+var _brake_from_before := false
+var _handbrake_from_before := false
 ## Where the driver's own origin goes (between his feet, not his hips).
 var _seat := Node3D.new()
 ## The key of the character rig he plays in it.
@@ -47,6 +52,13 @@ func forward_speed() -> float:
 
 func speed() -> float:
 	return linear_velocity.length()
+
+
+## True while it is to stand where it is, whatever `intent` says: parked, or with a driver who
+## has not pressed accelerate, the brake or the handbrake since he got in. So a car on a hill
+## does not roll away under him before he has done anything.
+func is_held() -> bool:
+	return parked or _waits_for_pedal
 
 
 ## Metres from `point` to the doors: what `player.interact_range` is compared with.
@@ -67,6 +79,9 @@ func enter(p: Player) -> bool:
 	driver = p
 	intent = DriveIntent.new()
 	_reset_controls()
+	_waits_for_pedal = true
+	_brake_from_before = true
+	_handbrake_from_before = true
 	parked = false
 	p.sit_in(self, _seat, _seat_pose)
 	return true
@@ -101,6 +116,7 @@ func release_driver(at: Transform3D) -> void:
 	var who := driver
 	driver = null
 	intent = DriveIntent.new()
+	_waits_for_pedal = false
 	parked = true
 	who.stand_up_at(at)
 
@@ -136,13 +152,25 @@ func _build_seat(hips: Vector3, hips_in_pose: Vector3, lean: float, pose: String
 	_exit_query.shape = capsule
 
 
-## Takes `intent` from the real controls while a driver who uses them is aboard.
+## Takes `intent` from the real controls while a driver who uses them is aboard, and lets the
+## vehicle go at his first press of a pedal.
 func _read_driver() -> void:
 	if is_instance_valid(driver) and driver.use_input:
 		intent = InputReader.read_drive()
+	if not _waits_for_pedal:
+		return
+	# A brake that is down already is no press: it was for something he did on foot, and letting
+	# it go would send him down the hill.
+	_brake_from_before = _brake_from_before and intent.brake > 0.0
+	_handbrake_from_before = _handbrake_from_before and intent.handbrake
+	if intent.throttle > 0.0 or (intent.brake > 0.0 and not _brake_from_before) \
+			or (intent.handbrake and not _handbrake_from_before):
+		_waits_for_pedal = false
+		_hold_changed()
 
 
-func _parked_changed() -> void:
+## `is_held()` may have changed.
+func _hold_changed() -> void:
 	pass
 
 
