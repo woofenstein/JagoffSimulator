@@ -12,9 +12,10 @@ extends Area3D
 ## Having run into him, a body cannot do so again until the two have been apart for
 ## `ragdoll.impact_rearm_time`: one meeting is one impact, however many ticks it lasts.
 ##
-## A prop that a vehicle is pushing along into him is the vehicle arriving, if he is in that
-## vehicle's way: it knocks him down or moves him aside as the vehicle would, whatever the prop
-## weighs. Beside its way, where the vehicle itself would miss him, the prop is only a prop.
+## A prop that a vehicle is pushing along, or has just knocked aside, into him is the vehicle
+## arriving, if he is in that vehicle's way: it knocks him down or moves him aside as the
+## vehicle would, whatever the prop weighs, and the two are one meeting. Beside its way, where
+## the vehicle itself would miss him, the prop is only a prop.
 ##
 ## It works while he stands and while he is getting up. While he is limp nothing runs into him:
 ## his ragdoll bodies meet the vehicle or the prop themselves, and an impact on top of that
@@ -114,13 +115,14 @@ func _physics_process(delta: float) -> void:
 ## him, and it is touching him for as long as what it pushes is.
 func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> RigidBody3D:
 	var prop := other as LooseProp
-	var behind: RigidBody3D = prop.pushing_vehicle() if prop != null else null
-	if behind != null and not in_the_way_of(behind):
-		behind = null
+	var behind := _vehicle_behind(prop) if prop != null else null
 	if behind != null:
 		# A prop on the nose of a car does not stand between him and the car. He cannot be
 		# pushed by a prop, so the car would be stopped by him through it; and a chair, too
-		# light to count, would shield him. The car meets him here, a prop's width early.
+		# light to count, would shield him. The car meets him here, a prop's width early,
+		# and the prop has no meeting of its own to come: moved out of the car's way by
+		# this, he is not struck again by the can that it was.
+		_spent[prop.get_instance_id()] = 0.0
 		other = behind
 		prop = null
 	var is_vehicle := other.is_in_group(&"vehicle")
@@ -149,6 +151,15 @@ func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> RigidBody3D:
 	# No faster than the thing itself is going: what he adds by running at it does not count.
 	_body.receive_impact((its - his).limit_length(its.length()), point, other)
 	return behind
+
+
+## The vehicle that `prop` stands for, if it does: one that is pushing it or that knocked it
+## aside and that it is still on its way from, with him in that vehicle's way.
+func _vehicle_behind(prop: LooseProp) -> RigidBody3D:
+	var vehicle := prop.pushing_vehicle()
+	if vehicle == null and is_instance_valid(prop.sent_by) and prop.sent_by.is_in_group(&"vehicle"):
+		vehicle = prop.sent_by as RigidBody3D
+	return vehicle if vehicle != null and in_the_way_of(vehicle) else null
 
 
 ## True if `vehicle`, going on the way it is going, would itself reach him: the sensor, taken

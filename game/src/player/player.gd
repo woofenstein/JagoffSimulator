@@ -178,8 +178,8 @@ func _take_move(lag: float, delta: float) -> void:
 		_current.jump = _current.jump or jump    # a shrinking lag must not swallow a press
 
 
-## Shoves aside the props he ran into, and gives him back the speed the slide took, less what
-## the shove cost him.
+## Pushes the props he ran into, knocks them out of his way, and gives him back the speed the
+## slide took, less what the push cost him.
 func _after_slide(before: Vector3, delta: float) -> void:
 	var pushed: Array[RigidBody3D] = []
 	for i in get_slide_collision_count():
@@ -193,15 +193,20 @@ func _after_slide(before: Vector3, delta: float) -> void:
 				continue
 			pushed.append(prop)
 			# Level: a prop tips as it is pushed, and a tilted normal would cost him speed.
-			_push_prop(prop, -Vector3(normal.x, 0.0, normal.z).normalized(), before, delta)
+			var into := -Vector3(normal.x, 0.0, normal.z).normalized()
+			var gave := _push_prop(prop, into, before, delta)
+			# Out of his way, unless it is stuck and stops him, or he is in the middle of
+			# kicking or shoving it somewhere.
+			if gave and prop is LooseProp and attacker.phase == Attacker.Phase.IDLE:
+				(prop as LooseProp).knock_aside(self, before, into)
 	if not pushed.is_empty():
 		# Props side by side each give speed back along their own normal, which can add up.
 		var flat := Vector2(velocity.x, velocity.z).limit_length(Vector2(before.x, before.z).length())
 		velocity = Vector3(flat.x, velocity.y, flat.y)
 
 
-## `into` points from him into the prop.
-func _push_prop(prop: RigidBody3D, into: Vector3, before: Vector3, delta: float) -> void:
+## `into` points from him into the prop. False if the prop is stuck: it has nowhere to go.
+func _push_prop(prop: RigidBody3D, into: Vector3, before: Vector3, delta: float) -> bool:
 	var his_speed := before.dot(into)
 	var prop_speed := prop.linear_velocity.dot(into)
 	var closing := maxf(his_speed - prop_speed, 0.0)
@@ -209,10 +214,12 @@ func _push_prop(prop: RigidBody3D, into: Vector3, before: Vector3, delta: float)
 	prop.apply_central_impulse(into * impulse)
 	# He may not go on into the prop faster than it moves away, which is not at all if stuck.
 	var room := prop_speed
-	if not _is_stuck(prop, into * closing * delta, []):
+	var gave := not _is_stuck(prop, into * closing * delta, [])
+	if gave:
 		room += impulse / prop.mass
 	var kept := minf(his_speed - impulse / Tunables.f(&"ragdoll", &"body_mass"), room)
 	velocity += into * maxf(kept - velocity.dot(into), 0.0)
+	return gave
 
 
 ## True if something other than a floor or slope stops `prop` from moving by `motion`. A loose

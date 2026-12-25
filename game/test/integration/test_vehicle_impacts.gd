@@ -887,7 +887,8 @@ func test_prop_drag_is_read_live() -> void:
 # --- a prop between the car and a person ---
 
 func test_a_prop_riding_the_nose_neither_shields_him_nor_stops_the_car() -> void:
-	# Cans and chairs slide ahead of the nose. One of them reaches him before the car does.
+	# A prop standing just in front of him is still on the nose when it reaches him: further
+	# off it would have been knocked aside before the car got to him.
 	for kind: StringName in [&"chair", &"trash_can", &"cone"]:
 		for speed: float in [2.0, 5.0, 12.0]:
 			var which := "%s on the nose at %.0f m/s" % [kind, speed]
@@ -895,7 +896,7 @@ func test_a_prop_riding_the_nose_neither_shields_him_nor_stops_the_car() -> void
 			var man := _pedestrian(_ahead(14.0, 0.1))
 			var prop := LooseProp.make(kind)
 			area.add_child(prop)
-			prop.global_position = _ahead(4.0) + Vector3.UP * (prop.half_height + 0.005)
+			prop.global_position = _ahead(13.0) + Vector3.UP * (prop.half_height + 0.005)
 			await _ticks(30)
 			var stood := man.global_position
 			var limps: Array[int] = [0]
@@ -929,10 +930,12 @@ func test_a_prop_is_pushed_by_a_vehicle_only_while_one_drives_into_it() -> void:
 	var can := _can_at(_ahead(RaycastCar.BODY_SIZE.z * 0.5 + 0.31))
 	await _ticks(60)
 	assert_null(can.pushing_vehicle(), "a can leaning on a parked car is only a can")
-	_launch(4.0)
+	# Creeping: any faster and the car knocks it off its nose.
+	var creep := Tunables.f(&"props", &"shed_min_speed") * 0.7
+	_launch(creep)
 	var pushed := 0
 	for i in HZ:
-		await _hold(4.0)
+		await _hold(creep)
 		if can.pushing_vehicle() == car:
 			pushed += 1
 	assert_gt(pushed, HZ / 2, "the car is pushing it along")
@@ -1172,4 +1175,389 @@ func test_a_car_that_keeps_its_speed_does_not_carry_him_on_its_nose() -> void:
 		assert_lt(longest_down * TICK, limit, which)
 		assert_eq(player.knockdown.state, Knockdown.State.STANDING, which)
 		player.knockdown.went_limp.disconnect(counted)
+
+
+# --- what runs into a prop knocks it aside ---
+
+const PROP_REACH := {&"trash_can": 0.3, &"chair": 0.32, &"cone": 0.18}
+
+
+func _prop_ahead(kind: StringName, ahead: float, right: float) -> LooseProp:
+	var prop := LooseProp.make(kind)
+	area.add_child(prop)
+	prop.global_position = _ahead(ahead, right) + Vector3.UP * (prop.half_height + 0.005)
+	return prop
+
+
+## Drives at `speed` for `seconds` and says how the car and `prop` got on:
+## `on_nose`: seconds from the car first touching it until it was out of the car's way for good
+## (not touching, and beside the width the car sweeps or behind its nose and not under it); -1.0
+## if they never touched. `fastest`: the prop's top speed. `slowest`: the car's lowest.
+## `aside`: the prop's speed across the car's path a tenth of a second after they touched.
+func _drive_into_prop(prop: LooseProp, speed: float, seconds: float) -> Dictionary:
+	var half := RaycastCar.BODY_SIZE * 0.5
+	var reach: float = PROP_REACH[prop.kind]
+	var contact := -1
+	var last_in_way := -1
+	var out := {&"on_nose": -1.0, &"fastest": 0.0, &"slowest": speed, &"aside": 0.0, &"rise": 0.0}
+	var level := car.global_position.y
+	_launch(speed)
+	for i in roundi(seconds * HZ):
+		await _hold(speed)
+		var touching := car in prop.get_colliding_bodies()
+		if touching and contact < 0:
+			contact = i
+		if contact < 0:
+			continue
+		var at := car.to_local(prop.global_position)
+		var ahead := absf(at.x) < half.x + reach and at.z < -half.z + reach
+		var under := absf(at.x) < half.x and absf(at.z) < half.z
+		if touching or ahead or under:
+			last_in_way = i
+		if i == contact + 12:
+			out[&"aside"] = absf(prop.linear_velocity.dot(car.global_transform.basis.x))
+		out[&"fastest"] = maxf(out[&"fastest"], prop.linear_velocity.length())
+		out[&"slowest"] = minf(out[&"slowest"], car.forward_speed())
+		out[&"rise"] = maxf(out[&"rise"], car.global_position.y - level)
+	if contact >= 0:
+		out[&"on_nose"] = (last_in_way - contact) * TICK
+	return out
+
+
+func test_a_prop_struck_by_the_car_is_knocked_off_its_nose() -> void:
+	# Sliding on the road it stays upright against the nose, and a car loses nothing to it: left
+	# to the contact alone it rode there for as long as the car kept going.
+	for speed: float in [8.0, 20.0]:
+		for layout: Array in [[&"trash_can", 0.0], [&"trash_can", 0.5], [&"chair", 0.0],
+				[&"chair", -0.5], [&"cone", 0.5]]:
+			var which := "%s %.1f m off centre at %.0f m/s" % [layout[0], layout[1], speed]
+			car.place(area.spawn_point(&"car_straight"))
+			var prop := _prop_ahead(layout[0], 8.0, layout[1])
+			await _ticks(30)
+			var run := await _drive_into_prop(prop, speed, 3.5)
+			var at := car.to_local(prop.global_position)
+			gut.p("    %s: on the nose %.2f s, leaves %.1f m/s across; fastest %.1f m/s; the car's slowest %.2f, rose %.3f m; ends %.1f m to its %s, %s" % [
+				which, run[&"on_nose"], run[&"aside"], run[&"fastest"], run[&"slowest"], run[&"rise"],
+				absf(at.x), "right" if at.x > 0.0 else "left",
+				"standing" if prop.global_transform.basis.y.y > 0.7 else "lying"])
+			assert_gte(run[&"on_nose"], 0.0, "%s: the car has to have struck it" % which)
+			assert_lt(run[&"on_nose"], 1.0, "%s: it rode the nose" % which)
+			assert_lt(run[&"fastest"], speed * 1.5, "%s: fired off" % which)
+			assert_gt(run[&"slowest"], speed * 0.95, "%s: it slowed the car" % which)
+			assert_lt(run[&"rise"], 0.03, "%s: it lifted the car" % which)
+			# Dead ahead it goes to the right; otherwise to the side it was nearer.
+			assert_eq(at.x > 0.0, layout[1] >= 0.0, "%s: the side it went" % which)
+			prop.free()
+
+
+func test_a_slow_car_still_knocks_it_aside_and_a_creeping_one_only_pushes_it() -> void:
+	for kind: StringName in [&"trash_can", &"chair"]:
+		car.place(area.spawn_point(&"car_straight"))
+		var prop := _prop_ahead(kind, 4.0, 0.0)
+		await _ticks(30)
+		var run := await _drive_into_prop(prop, 3.0, 5.0)
+		gut.p("    %s at 3 m/s: on the nose %.2f s, fastest %.1f m/s" % [kind, run[&"on_nose"], run[&"fastest"]])
+		assert_gte(run[&"on_nose"], 0.0)
+		assert_lt(run[&"on_nose"], 2.0, "%s: within a few seconds" % kind)
+		prop.free()
+	# Slower than `props.shed_min_speed` it is pushed along, as anything is.
+	var least := Tunables.f(&"props", &"shed_min_speed")
+	car.place(area.spawn_point(&"car_straight"))
+	var pushed := _prop_ahead(&"trash_can", 3.0, 0.0)
+	await _ticks(30)
+	var slow := await _drive_into_prop(pushed, least * 0.7, 5.0)
+	gut.p("    can at %.1f m/s: on the nose %.2f s, across at %.2f m/s" % [least * 0.7, slow[&"on_nose"], slow[&"aside"]])
+	assert_gt(slow[&"on_nose"], 3.0, "it is still on the nose")
+	assert_lt(slow[&"aside"], 0.2, "nothing sent it aside")
+	assert_true(car in pushed.get_colliding_bodies())
+
+
+func test_a_car_never_sends_a_prop_aside_faster_than_it_came() -> void:
+	# `props.shed_side_speed` is more than this car's own speed.
+	var speed := 1.6
+	assert_gt(Tunables.f(&"props", &"shed_side_speed"), speed)
+	assert_gt(speed, Tunables.f(&"props", &"shed_min_speed"))
+	for kind: StringName in [&"trash_can", &"cone"]:
+		car.place(area.spawn_point(&"car_straight"))
+		var prop := _prop_ahead(kind, 3.0, 0.0)
+		await _ticks(30)
+		var run := await _drive_into_prop(prop, speed, 4.0)
+		gut.p("    %s at %.1f m/s: fastest %.2f m/s, across at %.2f m/s, on the nose %.2f s" % [
+			kind, speed, run[&"fastest"], run[&"aside"], run[&"on_nose"]])
+		assert_gt(run[&"aside"], speed * 0.3, "%s: it is knocked aside" % kind)
+		# Aside no faster than the car came, and ahead a tenth faster: 1.49 of its speed.
+		assert_lt(run[&"aside"], speed * 1.1, "%s: flicked aside" % kind)
+		assert_lt(run[&"fastest"], speed * 1.6, "%s: flicked away" % kind)
+		prop.free()
+
+
+func test_a_fast_car_sends_what_it_strikes_on_ahead_and_how_much_is_read_live() -> void:
+	# At 28 m/s the car covers 0.23 m a tick, so its nose is past the front of a can lying in
+	# the road before the two are seen to touch. Only brought up to the car's speed, the can
+	# stays under the leading edge of the hull, pressed into the road and lifting the car,
+	# until it has slid off the nose, and the next thing in the road meets a car still
+	# rocking from it. How far past depends on where the tick falls: six cans.
+	var speed := 28.0
+	var lying := Basis(Vector3.RIGHT, PI / 2.0)    # its axis across the road
+	var under: Array[int] = []
+	var rose: Array[float] = []
+	var fastest: Array[float] = []
+	for share: float in [Tunables.f(&"props", &"shed_ahead_share"), 0.0, 0.3]:
+		Tunables.set_value(&"props", &"shed_ahead_share", share)
+		under.append(0)
+		rose.append(0.0)
+		fastest.append(0.0)
+		for nth in 6:
+			car.place(area.spawn_point(&"car_straight"))
+			var can := _prop_ahead(&"trash_can", 20.0, 0.0)
+			can.global_transform = Transform3D(lying, _ahead(20.0 + nth * 0.04) + Vector3.UP * 0.33)
+			await _ticks(60)
+			var height := car.global_position.y
+			_launch(speed)
+			for i in HZ:
+				await _hold(speed)
+				var at := car.to_local(can.global_position)
+				# Its middle is less than 0.27 m ahead of the nose (0.32 when they only touch).
+				if absf(at.x) < RaycastCar.BODY_SIZE.x * 0.5 and at.z < 0.0 \
+						and at.z > -RaycastCar.BODY_SIZE.z * 0.5 - 0.27:
+					under[-1] += 1
+				rose[-1] = maxf(rose[-1], car.global_position.y - height)
+				fastest[-1] = maxf(fastest[-1], can.linear_velocity.length())
+			can.free()
+	gut.p("    sent ahead 0.1, 0 and 0.3 faster: under the leading edge for %s ticks in all, the car rose %s m, fastest %s m/s" % [
+		str(under), str(rose), str(fastest)])
+	assert_lt(under[0], under[1] * 0.75, "sent ahead, it parts from the nose")
+	assert_lt(under[2], under[0] * 0.6, "and sooner with three times the share")
+	assert_gt(fastest[2], fastest[0] + speed * 0.1, "three times the share")
+	assert_lt(fastest[0], speed * 1.35, "fired off")
+
+
+func test_how_a_prop_is_knocked_aside_is_read_live() -> void:
+	# The least speed: above the car's, and the can rides the nose as it would without any of this.
+	Tunables.set_value(&"props", &"shed_min_speed", 10.0)
+	var can := _prop_ahead(&"trash_can", 6.0, 0.0)
+	await _ticks(30)
+	var run := await _drive_into_prop(can, 8.0, 3.0)
+	gut.p("    least speed 10 m/s, car at 8: on the nose %.2f s" % run[&"on_nose"])
+	assert_gt(run[&"on_nose"], 2.0)
+	assert_true(car in can.get_colliding_bodies())
+	can.free()
+	# The share of the car's speed and the least speed aside.
+	var across: Array[float] = []
+	for setting: Array in [[0.45, 2.5], [0.9, 2.5], [0.0, 2.5], [0.0, 5.0]]:
+		Tunables.reset_to_defaults()
+		Tunables.set_value(&"props", &"shed_side_share", setting[0])
+		Tunables.set_value(&"props", &"shed_side_speed", setting[1])
+		car.place(area.spawn_point(&"car_straight"))
+		can = _prop_ahead(&"trash_can", 6.0, 0.0)
+		await _ticks(30)
+		run = await _drive_into_prop(can, 8.0, 1.5)
+		across.append(run[&"aside"])
+		can.free()
+	gut.p("    across at share 0.45, 0.9, and at no share with 2.5 and 5.0 m/s least: %s m/s" % str(across))
+	assert_gt(across[1], across[0] * 1.5, "twice the share")
+	assert_lt(across[2], across[0] * 0.8, "no share leaves the least speed")
+	assert_gt(across[3], across[2] * 1.5, "twice the least speed")
+	# The time before it can be knocked again: a can the car is still pushing is knocked once
+	# more after it, so with a long time it is on the nose for longer.
+	var on_nose: Array[float] = []
+	for rearm: float in [0.3, 3.0]:
+		Tunables.reset_to_defaults()
+		Tunables.set_value(&"props", &"shed_rearm_time", rearm)
+		Tunables.set_value(&"props", &"shed_side_speed", 1.5)
+		car.place(area.spawn_point(&"car_straight"))
+		can = _prop_ahead(&"trash_can", 4.0, 0.0)
+		await _ticks(30)
+		run = await _drive_into_prop(can, 2.0, 7.0)
+		on_nose.append(run[&"on_nose"])
+		can.free()
+	gut.p("    on the nose, knocked at 1.5 m/s every 0.3 s and every 3 s: %s s" % str(on_nose))
+	assert_lt(on_nose[0], on_nose[1] - 1.0)
+
+
+func test_walking_or_running_into_a_standing_prop_knocks_it_out_of_his_way() -> void:
+	# His capsule gives nothing: left to the contact alone, a prop that slides stays against his
+	# legs for as far as he goes.
+	# Along the road, 3 m to the left of the car.
+	var from := player.global_position
+	var forward := -car.global_transform.basis.z
+	var right := car.global_transform.basis.x
+	for run: bool in [false, true]:
+		for layout: Array in [[&"trash_can", 0.0], [&"trash_can", 0.1], [&"chair", 0.0],
+				[&"chair", -0.1], [&"cone", 0.0]]:
+			var which := "%s into a %s %.1f m off his line" % ["running" if run else "walking", layout[0], layout[1]]
+			player.global_position = from
+			player.velocity = Vector3.ZERO
+			var prop := LooseProp.make(layout[0])
+			area.add_child(prop)
+			prop.global_position = from + forward * 3.0 + right * layout[1] + Vector3.UP * (prop.half_height + 0.005)
+			await _ticks(30)
+			var stood := prop.global_position
+			# Lying down it is longer than it is wide.
+			var reach: float = CharacterBase.RADIUS + PROP_REACH[layout[0]] + 0.2
+			var staggers: Array[int] = [0]
+			var counted := _count.bind(staggers)
+			player.staggered.connect(counted)
+			var touched := -1
+			var last_in_way := -1
+			var sender: Node3D = null
+			rig.yaw_deg = rad_to_deg(atan2(-forward.x, -forward.z))
+			for i in 5 * HZ:
+				player.intent.move = Vector2(0, 1)
+				player.intent.run = run
+				await get_tree().physics_frame
+				if touched < 0 and prop.global_position.distance_to(stood) > 0.01:
+					touched = i
+					sender = prop.sent_by
+				if touched < 0:
+					continue
+				var apart := prop.global_position - player.global_position
+				# Ahead of him or level with him, and within his width and its own.
+				if apart.dot(forward) > -0.2 and absf(apart.dot(right)) < reach:
+					last_in_way = i
+			player.intent.move = Vector2.ZERO
+			player.intent.run = false
+			var behind := (player.global_position - prop.global_position).dot(forward)
+			gut.p("    %s: in his way %.2f s; it ends %.1f m behind him and %.1f m to the side of his line, %s; he ends %.2f m off his line" % [
+				which, (last_in_way - touched) * TICK, behind, absf((prop.global_position - from).dot(right)),
+				"standing" if prop.global_transform.basis.y.y > 0.7 else "lying",
+				absf((player.global_position - from).dot(right))])
+			assert_gte(touched, 0, "%s: he has to have walked into it" % which)
+			assert_lt((last_in_way - touched) * TICK, 1.0, "%s: it stayed in his way" % which)
+			assert_gt(behind, 2.0, "%s: he left it behind" % which)
+			assert_eq(sender, player, "%s: what it runs into is his doing" % which)
+			assert_eq(staggers[0], 0, "%s: he staggered himself on it" % which)
+			assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+			player.staggered.disconnect(counted)
+			prop.free()
+			await _ticks(30)
+
+
+func test_walking_into_a_prop_he_is_kicking_does_not_knock_it_off_his_aim() -> void:
+	# All but touching it: he walks into it while the kick is still winding up.
+	var can := _can_at(player.global_position + Vector3(0, 0, -0.75))
+	await _ticks(30)
+	rig.yaw_deg = 0.0
+	var started := false
+	var across := 0.0
+	var fastest := 0.0
+	for i in 2 * HZ:
+		player.intent.move = Vector2(0, 1)
+		if not started:
+			started = player.attacker.start(&"kick")
+		await get_tree().physics_frame
+		fastest = maxf(fastest, can.linear_velocity.length())
+		if can.linear_velocity.length() > 6.0:
+			across = maxf(across, absf(can.linear_velocity.x))
+	player.intent.move = Vector2.ZERO
+	_log("kicked on the move: the can's fastest, m/s", fastest)
+	_log("kicked on the move: its speed across his aim, m/s", across)
+	assert_gt(fastest, 8.0, "the kick has to have landed")
+	assert_lt(across, 0.3)
+
+
+func test_a_can_knocked_off_the_nose_into_a_bystander_staggers_him_and_he_blames_the_car() -> void:
+	# Where the can goes, with nobody there.
+	var speed := 12.0
+	var can := _prop_ahead(&"trash_can", 8.0, 0.3)
+	await _ticks(30)
+	_launch(speed)
+	var struck := -1
+	var path: Array[Vector3] = []
+	for i in 2 * HZ:
+		await _hold(speed)
+		if struck < 0 and car in can.get_colliding_bodies():
+			struck = i
+		if struck >= 0:
+			path.append(can.global_position)
+	assert_gte(struck, 0)
+	can.free()
+	# The same again with a man standing where it was 0.6 s after the car struck it.
+	car.place(area.spawn_point(&"car_straight"))
+	var where := path[72]
+	var man := _pedestrian(Vector3(where.x, ped.global_position.y, where.z))
+	man.forced_reaction = Pedestrian.Reaction.BACK_AWAY
+	can = _prop_ahead(&"trash_can", 8.0, 0.3)
+	await _ticks(30)
+	var beside := absf(car.to_local(man.global_position).x) - RaycastCar.BODY_SIZE.x * 0.5 - CharacterBase.RADIUS
+	_log("the bystander stands clear of the side of the car by, m", beside)
+	assert_gt(beside, 0.5, "the car itself has to miss him")
+	var staggers: Array[int] = [0]
+	var limps: Array[int] = [0]
+	man.staggered.connect(_count.bind(staggers))
+	man.knockdown.went_limp.connect(_count.bind(limps))
+	_launch(speed)
+	var sender: Node3D = null
+	var offender: Node3D = null
+	for i in 3 * HZ:
+		await _hold(speed)
+		if can.sent_by != null:
+			sender = can.sent_by
+		if man._offender != null:
+			offender = man._offender
+	_log("the bystander staggered, times", staggers[0])
+	assert_eq(sender, car, "the car sent it")
+	assert_eq(staggers[0], 1, "the can staggers him")
+	assert_eq(limps[0], 0, "a prop never knocks anyone down")
+	assert_eq(offender, car, "and it is the car he blames")
+	assert_eq(man.knockdown.state, Knockdown.State.STANDING)
+
+
+func test_a_prop_knocked_into_him_and_the_car_behind_it_are_one_arrival() -> void:
+	# The prop stands just before a man in the car's way. The car knocks it into him and is
+	# there itself a moment later: he is nudged once or floored once, never both, never twice.
+	var worst_early := 0.0
+	for kind: StringName in [&"trash_can", &"chair"]:
+		for speed: float in [2.0, 5.0, 12.0]:
+			for gap: float in [0.6, 0.7, 1.0, 1.5]:
+				# The player only where he keeps his feet: floored, he is not back where
+				# the next row wants him.
+				for who: String in (["pedestrian", "player"] if speed < 2.5 else ["pedestrian"]):
+					var which := "%s %.1f m before the %s, car at %.0f m/s" % [kind, gap, who, speed]
+					car.place(area.spawn_point(&"car_straight"))
+					var man: CharacterBase = _pedestrian(_ahead(14.0, 0.1)) if who == "pedestrian" else player
+					if who == "player":
+						player.global_position = _ahead(14.0, 0.1)
+						player.velocity = Vector3.ZERO
+					var prop := _prop_ahead(kind, 14.0 - gap, 0.0)
+					await _ticks(30)
+					var stood := man.global_position
+					var limps: Array[int] = [0]
+					var staggers: Array[int] = [0]
+					var limped := _count.bind(limps)
+					var staggered := _count.bind(staggers)
+					man.knockdown.went_limp.connect(limped)
+					man.staggered.connect(staggered)
+					_launch(speed)
+					var slowest := speed
+					var early := -1.0
+					for i in roundi((14.0 / speed + 1.5) * HZ):
+						await _hold(speed)
+						slowest = minf(slowest, car.forward_speed())
+						if early < 0.0 and limps[0] + staggers[0] > 0:
+							# How far the nose still was from him when he was first moved.
+							early = maxf(-car.to_local(stood).z - RaycastCar.BODY_SIZE.z * 0.5 - CharacterBase.RADIUS, 0.0)
+					worst_early = maxf(worst_early, early)
+					gut.p("    %s: staggers %d, limp %d, the nose was %.2f m from him; the car's slowest %.2f" % [
+						which, staggers[0], limps[0], early, slowest])
+					if speed >= Tunables.f(&"ragdoll", &"vehicle_knockdown_speed"):
+						assert_eq(limps[0], 1, "%s: the car floors him once" % which)
+						assert_eq(staggers[0], 0, "%s: and the prop does not stagger him first" % which)
+					else:
+						assert_eq(staggers[0], 1, "%s: nudged once" % which)
+						assert_eq(limps[0], 0, which)
+					# Stopped, not slowed. He falls where the chair was going, the chair ends
+					# on top of him under a corner of the nose, and the car is lifted over
+					# the two (0.05 to 0.07 m, a wheel or two off the road for a quarter of a
+					# second). That has cost it up to a fifth of its speed, 3.99 of 5 m/s,
+					# depending on what ran before; as this script stands, 0.98 or more.
+					assert_gt(slowest, speed * 0.6, "%s: he stopped the car through it" % which)
+					man.knockdown.went_limp.disconnect(limped)
+					man.staggered.disconnect(staggered)
+					if who == "pedestrian":
+						man.free()
+					prop.free()
+					await _ticks(60)
+	_log("the furthest the nose was from him when its prop made it arrive, m", worst_early)
+	assert_lt(worst_early, 1.0)
 

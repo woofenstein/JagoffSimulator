@@ -158,6 +158,11 @@ const DEFAULTS: Dictionary = {
 	"props": {
 		"friction": {"value": 0.35, "min": 0.05, "max": 1.0, "step": 0.05, "unit": "-"},
 		"drag": {"value": 0.6, "min": 0.0, "max": 3.0, "step": 0.05, "unit": "1/s"},
+		"shed_min_speed": {"value": 1.0, "min": 0.2, "max": 10.0, "step": 0.1, "unit": "m/s"},
+		"shed_side_share": {"value": 0.45, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
+		"shed_side_speed": {"value": 2.5, "min": 0.0, "max": 6.0, "step": 0.1, "unit": "m/s"},
+		"shed_ahead_share": {"value": 0.1, "min": 0.0, "max": 0.5, "step": 0.05, "unit": "-"},
+		"shed_rearm_time": {"value": 0.1, "min": 0.05, "max": 3.0, "step": 0.05, "unit": "s"},
 	},
 	"bike": {
 		"mass": {"value": 14.0, "min": 8.0, "max": 30.0, "step": 0.5, "unit": "kg"},

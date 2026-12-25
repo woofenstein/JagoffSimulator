@@ -976,8 +976,19 @@ func _drive_through_props(speed: float, shift: float) -> Array[float]:
 ## Task 12's cure is `props.friction`: at 0.35 (with `props.drag` 0.6) the worst of the same 42
 ## runs is 0.021 m, at 0.16 m/s, turning at 0.15 rad/s, with no wheel off the ground at all. At
 ## 0.5 one run in 28 still rose 0.05 m. A hull that reaches lower cures it too and strikes the
-## foot of the hill. The layouts below give up to 0.005 m, 0.16 m/s and 0.11 rad/s in this
-## script.
+## foot of the hill.
+##
+## Since then a prop is also knocked aside and on ahead by the car (`LooseProp.knock_aside()`),
+## so none rides the nose and sweeps the rest of the row away before the car reaches them: the
+## car now strikes all twelve itself. Over the 42 runs, and the same again with the row moved
+## 0.15 m one way and 0.2 m the other, the worst is 0.017 m, at 0.24 m/s, and no wheel leaves
+## the ground. All of that is at 28 m/s, where the nose is past the front of a lying can
+## before the two are seen to touch; up to 20 m/s it is 0.006 m and 0.18 rad/s.
+##
+## The layouts below give up to 0.015 m, 0.21 m/s and 0.51 rad/s in this script. The last of
+## those is close to its bound: at 28 m/s two lying cans one after the other rock the car, 0.51
+## and 0.52 rad/s in two of the sweeps and 0.64 with the row moved 0.15 m, which is not a
+## layout run here. A test added earlier in this script can move the figure.
 func test_loose_props_in_its_way_do_not_launch_it() -> void:
 	# x: speed in m/s. y: sideways shift of the row in m. Before the cure these were the worst
 	# of the sweep at each speed (0.21, 0.19, 0.16, 0.17 and 0.11 m), and the last was mild.
@@ -990,7 +1001,7 @@ func test_loose_props_in_its_way_do_not_launch_it() -> void:
 			layout.x, layout.y, run[0], run[1], run[2], run[3], run[4], run[5], run[6], car.forward_speed()])
 		var which := "%.0f m/s, shift %+.2f" % [layout.x, layout.y]
 		assert_gte(run[5], 6.0, "%s: it has to have hit them" % which)
-		assert_lt(run[0], 0.05, "%s: hopped" % which)
+		assert_lt(run[0], 0.03, "%s: hopped" % which)
 		assert_lt(run[1], 0.5, "%s: hopped" % which)
 		assert_lt(run[2], 0.6, "%s: thrown round" % which)
 		assert_gt(run[3], 0.995, "%s: tipped" % which)

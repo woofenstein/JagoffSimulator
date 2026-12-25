@@ -8,6 +8,8 @@ extends RigidBody3D
 ## out from under: it wedged between car and road and hopped a 1450 kg car a hand's breadth.
 ## Sliding that easily it would go 60 m when struck at 20 m/s, so the air slows it too
 ## (`props.drag`, as `linear_damp`): something this light and this big is stopped mostly by air.
+## And sliding, it stays upright against whatever pushes it, so what runs into it also knocks it
+## aside: see `knock_aside()`.
 
 const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 
@@ -16,14 +18,17 @@ const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 const AT_REST := 0.2
 ## Points of contact it keeps count of at once. Points, not bodies: the road alone is four of
 ## them under a standing can, and a list that is full drops what does not fit, which can be
-## the vehicle `pushing_vehicle()` looks for. Between a car, a limp body and another prop the
-## most seen is 15.
+## the vehicle `pushing_vehicle()` and `_shed()` look for. Between a car, a limp body and
+## another prop the most seen is 15.
 const MAX_CONTACTS := 32
+## Nearer than this (m) to the line through the middle of what runs into it, it is on neither
+## side of that one's path: see `knock_aside()`.
+const NO_SIDE := 0.001
 
 var kind: StringName
 var half_height: float
-## Whoever last struck it, while it is still moving from that: the one to blame for what it
-## runs into. Null once it has come to rest, and if nobody struck it (a car did).
+## Whoever last struck it or knocked it aside, a person or a vehicle, while it is still moving
+## from that: the one to blame for what it runs into. Null once it has come to rest.
 var sent_by: Node3D
 
 ## How it was moving after the last physics step, and after the one before: the engine calls
@@ -32,6 +37,8 @@ var _linear_now := Vector3.ZERO
 var _angular_now := Vector3.ZERO
 var _linear_before := Vector3.ZERO
 var _angular_before := Vector3.ZERO
+## The physics frame in which it was last knocked aside: see `knock_aside()`.
+var _shed_frame := -1000000
 
 static func make(kind_name: StringName) -> LooseProp:
 	assert(MASSES.has(kind_name), "unknown prop kind %s" % kind_name)
@@ -119,6 +126,60 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
 			or _linear_now.length() < AT_REST):
 		sent_by = null
+	_shed(state)
+
+## Something that it does not slow, a vehicle or a person on foot, has run into it: `coming` is
+## that one's velocity and `into` the level direction from that one into it. Left to the contact
+## alone it would stay on the nose of the car, or against his legs, for as long as they kept
+## going. So it is knocked aside: sent across their path, to the side of it that it is nearer
+## (dead ahead, to the right), at `props.shed_side_share` of the speed they came at and no slower
+## than `props.shed_side_speed`, but never faster than they came: a car creeping into it or a
+## man walking into it does not flick it away. Nothing slower than `props.shed_min_speed` does
+## any of this, and nothing does it again within `props.shed_rearm_time`: one that is still
+## being pushed then is knocked again, which keeps it going aside for as long as it is.
+## `ahead` is for what comes fast: it is also sent on along their way that share faster than
+## they came, so that it parts from them (see `_shed()`).
+func knock_aside(by: Node3D, coming: Vector3, into: Vector3, ahead := 0.0) -> void:
+	var rearm := Tunables.f(&"props", &"shed_rearm_time") * Engine.physics_ticks_per_second
+	if Engine.get_physics_frames() - _shed_frame < rearm:
+		return
+	coming.y = 0.0
+	var closing := coming.dot(into)
+	if closing < Tunables.f(&"props", &"shed_min_speed"):
+		return
+	var heading := coming.normalized()
+	var aside := heading.cross(Vector3.UP)
+	if (global_position - by.global_position).dot(aside) < -NO_SIDE:
+		aside = -aside
+	var want := minf(maxf(closing * Tunables.f(&"props", &"shed_side_share"),
+		Tunables.f(&"props", &"shed_side_speed")), closing)
+	var send := aside * maxf(want - linear_velocity.dot(aside), 0.0)
+	if ahead > 0.0:
+		send += heading * maxf(coming.length() * (1.0 + ahead) - linear_velocity.dot(heading), 0.0)
+	if not send.is_zero_approx():
+		sleeping = false
+		apply_central_impulse(send * mass)
+	sent_by = by
+	_shed_frame = Engine.get_physics_frames()
+
+## A vehicle driving into it knocks it aside: see `knock_aside()`. The level part of the contact
+## normal is the way in, so one that is lying on it, or that it is lying on, does nothing. A
+## person on foot calls `knock_aside()` himself: his capsule is among its contacts only now and
+## then, and by then has lost the speed it came with.
+##
+## A vehicle also sends it on ahead, `props.shed_ahead_share` faster than itself. The contact
+## alone only brings it up to the vehicle's speed, and a fast vehicle (0.23 m a tick at 28 m/s)
+## is first seen touching it with its nose already past the front of it: a can lying in the
+## road then stays under the leading edge of the hull, pressed into the road and lifting the
+## car, for as long as it takes to slide off the nose.
+func _shed(state: PhysicsDirectBodyState3D) -> void:
+	for i in state.get_contact_count():
+		var vehicle := state.get_contact_collider_object(i) as RigidBody3D
+		if vehicle == null or not vehicle.is_in_group(&"vehicle"):
+			continue
+		var normal := state.get_contact_local_normal(i)
+		knock_aside(vehicle, state.get_contact_collider_velocity_at_position(i),
+			Vector3(normal.x, 0.0, normal.z), Tunables.f(&"props", &"shed_ahead_share"))
 
 func _add_cylinder_shape(radius: float, height: float) -> void:
 	var shape := CylinderShape3D.new()
