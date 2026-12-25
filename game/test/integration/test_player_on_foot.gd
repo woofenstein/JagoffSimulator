@@ -146,12 +146,13 @@ func test_pushes_loose_props() -> void:
 
 # Stumbles go either way and can cancel the sway, so one walk proves little: average ten.
 func test_drunk_level_changes_the_path_on_foot() -> void:
-	Tunables.set_value(&"drunk", &"level", 1.0)
 	var total := 0.0
 	for walk in 10:
 		player.free()
+		Tunables.set_value(&"drunk", &"level", 0.0)    # no stumbles before the seed is set
 		await _spawn_player()
 		player.rng.seed = walk + 1
+		Tunables.set_value(&"drunk", &"level", 1.0)
 		var x0 := player.global_position.x
 		var max_dev := 0.0
 		for i in 600:
