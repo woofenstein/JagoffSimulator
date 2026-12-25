@@ -58,6 +58,9 @@ const HILL_POTHOLES: Array[Vector4] = [Vector4(1.5, 45, 1.0, 0.12), Vector4(-1.5
 const AGENT_RADIUS := 0.4
 const NAV_CELL := 0.4
 const NAV_CELL_H := 0.15
+## Recast counts heights up from the bottom of the bake, so pin it: left to the geometry,
+## the depth of the buried slope boxes would decide how high the navmesh floats.
+const NAV_BOTTOM := -NAV_CELL_H * 7.0
 
 # Curb chamfer sides.
 const WEST := 1
@@ -348,6 +351,10 @@ func _build_navmesh() -> void:
 				Vector3(r.end.x, 0, r.end.y), Vector3(r.position.x, 0, r.end.y),
 			])
 			source.add_projected_obstruction(outline, solid[1], solid[2], true)
+		var bounds := source.get_bounds()
+		mesh.filter_baking_aabb = AABB(
+			Vector3(bounds.position.x, NAV_BOTTOM, bounds.position.z),
+			Vector3(bounds.size.x, bounds.end.y - NAV_BOTTOM, bounds.size.z))
 		NavigationServer3D.bake_from_source_geometry_data(mesh, source)
 		_cached_navmesh = mesh
 	nav_region = NavigationRegion3D.new()
@@ -435,7 +442,7 @@ func _outer_ramp(a: Vector2, b: Vector2, outward: Vector2) -> void:
 ## It is thick enough to reach below the ground everywhere, leaving no space under it.
 func _slope(frame: Transform3D, width: float, length: float, color: Color) -> void:
 	var up := -frame.basis.z
-	var thickness := length * up.y * Vector2(up.x, up.z).length() + 1.0
+	var thickness := length * up.y / Vector2(up.x, up.z).length() + 1.0   # length * tan + 1
 	_box(frame.translated_local(Vector3(0, -thickness * 0.5, -length * 0.5)), Vector3(width, thickness, length), color)
 
 ## An upright box over footprint `r` from `bottom` to `top`.

@@ -35,6 +35,17 @@ func test_each_ramp_has_its_grade() -> void:
 		var run := Vector2(b.x - a.x, b.z - a.z).length()
 		assert_almost_eq(rise / run, g / 100.0, 0.01, "ramp %d" % g)
 
+## A low ray from behind must meet the slanted back face, not slip under it into a slot.
+func test_no_space_under_the_back_of_any_ramp() -> void:
+	for g in TestArea.RAMP_GRADES:
+		var base := area.ramp_base(g).origin
+		var from := Vector3(base.x, 0.05, base.z - 50.0)
+		var q := PhysicsRayQueryParameters3D.create(from, Vector3(base.x, 0.05, base.z), Layers.WORLD)
+		var hit := area.get_world_3d().direct_space_state.intersect_ray(q)
+		assert_false(hit.is_empty(), "ramp %d: nothing hit" % g)
+		if not hit.is_empty():
+			assert_gt(hit.normal.y, 0.0, "ramp %d: open space under the back at %s" % [g, hit.position])
+
 func test_steps_climb_six_metres() -> void:
 	assert_true(area.has_node("Steps"))
 	var steps: Node3D = area.get_node("Steps")
