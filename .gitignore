@@ -1,0 +1,5 @@
+tools/godot/
+downloads/
+artifacts/
+game/.godot/
+*.tmp

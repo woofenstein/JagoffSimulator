@@ -1,0 +1,11 @@
+*.gd text=auto eol=lf
+*.tscn text=auto eol=lf
+*.godot text=auto eol=lf
+*.json text=auto eol=lf
+*.md text=auto eol=lf
+*.sh text=auto eol=lf
+
+game/assets/**/*.glb filter=lfs diff=lfs merge=lfs -text
+game/assets/**/*.fbx filter=lfs diff=lfs merge=lfs -text
+game/assets/**/*.png filter=lfs diff=lfs merge=lfs -text
+game/assets/**/*.zip filter=lfs diff=lfs merge=lfs -text
