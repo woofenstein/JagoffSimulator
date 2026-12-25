@@ -561,13 +561,15 @@ func _lay_out(roll_deg: float) -> void:
 ##     began; hands and feet have no body of their own, so toes can lie in the ground already),
 ## [1] the largest move of any joint in one physics tick (a fingertip in the clip reaches 0.036;
 ##     with no blend at all the first frame alone moves a joint 0.29 to 1.8),
-## [2] the largest move of any joint from the last limp frame to the first frame of the get-up.
+## [2] the largest move of any joint from the last limp frame to the first frame of the get-up,
+## [3] how far along the ground he stands from where his hips lay: the clip stands him at its
+##     own origin, towards his feet; the blend into standing leaves him over his hips.
 func _watch_get_up(roll_deg: float) -> Array[float]:
 	await _lay_out(roll_deg)
 	var skeleton := ch.rig.skeleton
 	var floor_y := _ground_y(_flat().x, _flat().z)
-	var result: Array[float] = [INF, 0.0, 0.0]
-	var seen := {"last": [], "lay": [], "tick": 0}    # a lambda keeps its own copy of plain locals
+	var result: Array[float] = [INF, 0.0, 0.0, 0.0]
+	var seen := {"last": [], "lay": [], "tick": 0, "hips": Vector3.ZERO}    # a lambda keeps its own copy of plain locals
 	skeleton.skeleton_updated.connect(func() -> void:
 		var now: Array[Vector3] = []
 		for bone in skeleton.get_bone_count():
@@ -585,10 +587,14 @@ func _watch_get_up(roll_deg: float) -> Array[float]:
 				var before: Vector3 = seen["last"][bone]
 				result[0] = minf(result[0], now[bone].y - minf(lay.y, floor_y))
 				result[1] = maxf(result[1], now[bone].distance_to(before) / ticks)
+		if ch.knockdown.state == Knockdown.State.LIMP:
+			seen["hips"] = ch.knockdown.hips_position()
 		seen["tick"] = Engine.get_physics_frames()
 		seen["last"] = now)
 	await _wait_for_standing(8.0)
 	await wait_physics_frames(40)
+	var lay_at: Vector3 = seen["hips"]
+	result[3] = Vector2(ch.global_position.x - lay_at.x, ch.global_position.z - lay_at.z).length()
 	return result
 
 func test_on_his_back_he_gets_up_with_the_clip_facing_past_his_feet() -> void:
@@ -599,6 +605,8 @@ func test_on_his_back_he_gets_up_with_the_clip_facing_past_his_feet() -> void:
 	assert_gt(seen[0], -0.01, "no joint under the ground")
 	assert_lt(seen[1], 0.08, "no pop")
 	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")
+	_log("on his back: stands this far from where his hips lay (m)", seen[3])
+	assert_gt(seen[3], 0.15, "the clip was used: it stands him where its own feet are")
 	# He lay head to +Z, feet to -Z; the clip sits him up facing his feet.
 	assert_lt(absf(angle_difference(ch.facing_yaw, 0.0)), deg_to_rad(30.0))
 
@@ -610,6 +618,8 @@ func test_face_down_he_is_blended_up_without_passing_through_the_ground() -> voi
 	assert_gt(seen[0], -0.01, "no joint under the ground")
 	assert_lt(seen[1], 0.08, "no pop")
 	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")
+	_log("face down: stands this far from where his hips lay (m)", seen[3])
+	assert_lt(seen[3], 0.05, "blended into standing over his hips, not put through the clip")
 	# Face down he pushes up the way his head points instead of being rolled over.
 	assert_lt(absf(angle_difference(ch.facing_yaw, PI)), deg_to_rad(30.0))
 
