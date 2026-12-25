@@ -35,10 +35,6 @@ const FIT_MARGIN := 0.02
 const ON_BACK_MAX_DEG := 60.0
 ## The ragdoll body that stands for the chest in that comparison.
 const CHEST_BODY := ^"chest"
-## While getting up, no joint that began or ends this close to the ground may dip below the
-## lower of the two. The thickest part of the mannequin, so above it nothing is being pushed
-## into the ground.
-const LIMB_RADIUS := 0.12
 ## Radius of the hurtbox, as a share of his height: from the hips, half-way to the head and
 ## half-way to the feet.
 const HURTBOX_SHARE := 0.25
@@ -54,7 +50,7 @@ var _bones: Array[PhysicalBone3D] = []
 var _body_of_bone: Array[PhysicalBone3D] = []
 var _hips: PhysicalBone3D
 var _capsule: CollisionShape3D
-var _blend: PoseBlend
+var _blend: GetUpBlend
 var _follow: Node3D
 var _hurtbox: Area3D
 
@@ -62,29 +58,8 @@ var _limp_time := 0.0
 var _rest_time := 0.0
 var _last_hips := Vector3.ZERO
 var _up_time := 0.0
-## Each bone's pose relative to its parent when the get-up began. Empty when he was put
-## somewhere else entirely and the get-up clip plays as it is.
-var _from: Array[Transform3D] = []
-## How far above the ground each bone's origin was then.
-var _from_clearance := PackedFloat32Array()
-## This tick's poses, part-way from `_from` to the animation.
-var _blended: Array[Transform3D] = []
-## The ground he is getting up on.
-var _ground_point := Vector3.ZERO
-var _ground_normal := Vector3.UP
 ## The last place he stood on a floor, for when nowhere else can be found.
 var _last_floor := Vector3.ZERO
-
-
-## Applies the blend from the limp pose to the animation on top of what the animation set.
-class PoseBlend extends SkeletonModifier3D:
-	var knockdown: Knockdown
-
-	func _process_modification_with_delta(_delta: float) -> void:
-		var skeleton := get_skeleton()
-		var poses := knockdown._blended
-		for bone in poses.size():
-			skeleton.set_bone_pose(bone, poses[bone])
 
 
 ## Builds the ragdoll on `body`'s rig. `body` must be in the tree. `area` supplies the safe
@@ -104,10 +79,8 @@ func setup(body: CharacterBase, area: TestArea) -> void:
 	for bone in _bones:
 		_body_of_bone[bone.get_bone_id()] = bone
 	RagdollBuilder.set_colliding(_simulator, false)
-	_blend = PoseBlend.new()
+	_blend = GetUpBlend.new()
 	_blend.name = "GetUpBlend"
-	_blend.knockdown = self
-	_blend.active = false
 	_skeleton.add_child(_blend)
 	_follow = Node3D.new()
 	_follow.name = "Follow"
@@ -156,11 +129,8 @@ func hips_position() -> Vector3:
 		return _hips.global_position
 	var bone := _hips.get_bone_id()
 	var pose := _skeleton.get_bone_global_pose(bone)
-	if state == State.GETTING_UP and not _from.is_empty():
-		pose = _blended[bone]
-		while _skeleton.get_bone_parent(bone) >= 0:
-			bone = _skeleton.get_bone_parent(bone)
-			pose = _blended[bone] * pose
+	if state == State.GETTING_UP and _blend.is_carrying():
+		pose = _blend.bone_pose_in_skeleton(bone)
 	return _skeleton.global_transform * pose * _hips.body_offset.origin
 
 
@@ -182,8 +152,8 @@ func _physics_process(delta: float) -> void:
 			_up_time += delta
 			if _up_time >= Tunables.f(&"ragdoll", &"get_up_time"):
 				_stand()
-			elif not _from.is_empty():
-				_update_blend()
+			elif _blend.is_carrying():
+				_blend.advance(_blend_weight())
 	_follow.global_position = hips_position()
 
 
@@ -192,8 +162,7 @@ func _go_limp() -> void:
 	var shown := _shown_pose()
 	var speed := _body.velocity if state == State.STANDING else Vector3.ZERO
 	var rig := _body.rig
-	_blend.active = false
-	_from = []
+	_blend.drop()
 	_capsule.disabled = true
 	_hurtbox.collision_layer = Layers.HURTBOX
 	rig.play(&"lay")
@@ -315,25 +284,16 @@ func _get_up(lost: bool) -> void:
 	rig.top_level = false
 	rig.transform = Transform3D.IDENTITY
 	_body.facing_yaw = yaw
-	_ground_point = spot["position"]
-	_ground_normal = spot["normal"]
 	_up_time = 0.0
 	rig.play(key)
-	_from = []
 	if carried:
-		_from = _as_local_poses(limp)
-		_from_clearance.resize(limp.size())
-		for bone in limp.size():
-			_from_clearance[bone] = _clearance(limp[bone].origin)
-		_blended = _from.duplicate()
-		_blend.active = true
+		_blend.begin(limp, spot["position"], spot["normal"])
 	state = State.GETTING_UP
 
 
 func _stand() -> void:
 	_step_clear()
-	_blend.active = false
-	_from = []
+	_blend.drop()
 	_capsule.disabled = false
 	_hurtbox.collision_layer = 0
 	_body.rig.play(&"idle")
@@ -432,16 +392,13 @@ func _limp_pose_is_finite() -> bool:
 func _shown_pose() -> Array[Transform3D]:
 	if state == State.LIMP:
 		return _limp_pose()
+	if state == State.GETTING_UP and _blend.is_carrying():
+		return _blend.world_poses()
 	var poses: Array[Transform3D] = []
 	poses.resize(_skeleton.get_bone_count())
-	var blended := state == State.GETTING_UP and not _from.is_empty()
 	var skeleton_pose := _skeleton.global_transform
 	for bone in poses.size():
-		if not blended:
-			poses[bone] = skeleton_pose * _skeleton.get_bone_global_pose(bone)
-			continue
-		var parent := _skeleton.get_bone_parent(bone)
-		poses[bone] = (poses[parent] if parent >= 0 else skeleton_pose) * _blended[bone]
+		poses[bone] = skeleton_pose * _skeleton.get_bone_global_pose(bone)
 	return poses
 
 
@@ -461,50 +418,9 @@ func _limp_pose() -> Array[Transform3D]:
 	return poses
 
 
-## Turns world poses into poses relative to each bone's parent, on the skeleton where it is now.
-func _as_local_poses(world: Array[Transform3D]) -> Array[Transform3D]:
-	var locals: Array[Transform3D] = []
-	locals.resize(world.size())
-	var skeleton_pose := _skeleton.global_transform
-	for bone in world.size():
-		var parent := _skeleton.get_bone_parent(bone)
-		locals[bone] = (world[parent] if parent >= 0 else skeleton_pose).affine_inverse() * world[bone]
-	return locals
-
-
 ## How far the get-up has gone from the limp pose (0) to the animation (1).
 func _blend_weight() -> float:
 	return smoothstep(0.0, 1.0, _up_time / maxf(Tunables.f(&"ragdoll", &"get_up_time"), 0.001))
-
-
-## Sets `_blended`: every bone part-way from the limp pose to this tick's animation, the whole
-## body then raised by whatever keeps its joints out of the ground. A joint that lay on the
-## ground or ends on it may not go lower than the lower of those two heights, so nothing is
-## raised at the first moment or the last, and there is no jump at either end.
-func _update_blend() -> void:
-	var weight := _blend_weight()
-	var skeleton_pose := _skeleton.global_transform
-	var world: Array[Transform3D] = []
-	world.resize(_from.size())
-	var lift := 0.0
-	for bone in _from.size():
-		_blended[bone] = _from[bone].interpolate_with(_skeleton.get_bone_pose(bone), weight)
-		var parent := _skeleton.get_bone_parent(bone)
-		world[bone] = (world[parent] if parent >= 0 else skeleton_pose) * _blended[bone]
-		var ends_at := _clearance((skeleton_pose * _skeleton.get_bone_global_pose(bone)).origin)
-		var least := minf(minf(_from_clearance[bone], ends_at), LIMB_RADIUS)
-		lift = maxf(lift, least - _clearance(world[bone].origin))
-	if lift <= 0.0:
-		return
-	var raise := skeleton_pose.basis.inverse() * (_ground_normal * lift)
-	for bone in _from.size():
-		if _skeleton.get_bone_parent(bone) < 0:
-			_blended[bone].origin += raise
-
-
-## Height of a world point above the ground he is getting up on.
-func _clearance(point: Vector3) -> float:
-	return (point - _ground_point).dot(_ground_normal)
 
 
 ## A pose in skeleton space, in the rig's space instead (the rig's forward is -Z, its origin
