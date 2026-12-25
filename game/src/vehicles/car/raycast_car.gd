@@ -30,7 +30,6 @@ const ARCH_TOP := 0.33
 const COM_FORWARD := 0.10
 ## Radii of gyration in m about the car's X (pitch), Y (yaw) and Z (roll): inertia = mass * r^2.
 const GYRATION := Vector3(1.35, 1.40, 0.62)
-const HULL_FRICTION := 0.3
 
 const FRONT_LEFT := 0
 const FRONT_RIGHT := 1
@@ -41,21 +40,12 @@ const REAR_RIGHT := 3
 ## side of a slab, met exactly on a seam between two pieces of road. The height of such a hit is
 ## right, so the wheel keeps it and pushes along the car's up instead.
 const MIN_GROUND_DOT := 0.5
-## Extra spring in N/m once a wheel is pushed past `suspension_travel`, so an overloaded or
-## hard-landing car sits on its bump stops and not on its floor.
-const BUMP_STOP_RATE := 150000.0
-## Below the first contact speed (m/s) a tyre holds sideways like a brake (TireMath.hold); above
-## the second it corners by slip angle, which means nothing at a standstill. Blended between.
-const HOLD_BELOW := 0.5
-const SLIP_ABOVE := 1.5
 ## `brake_reverse` selects reverse only when pressed while the car is slower than this (m/s).
 const REVERSE_SELECT_SPEED := 1.0
-## A parked car is held once it is slower than this (m/s and rad/s), on at least this many
-## wheels, with its springs carrying its weight to within PARK_BALANCE.
+## A parked car is held once it is slower than this (m/s) and than `park_hold_turn`, on at
+## least this many wheels, with its springs carrying its weight to within `park_balance`.
 const PARK_HOLD_SPEED := 0.2
-const PARK_HOLD_TURN := 0.2
 const PARK_MIN_WHEELS := 3
-const PARK_BALANCE := 0.05
 
 const BODY_COLOR := Color(0.52, 0.27, 0.2)
 const CABIN_COLOR := Color(0.2, 0.22, 0.25)
@@ -138,7 +128,6 @@ func _init() -> void:
 	angular_damp = 0.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	physics_material_override = PhysicsMaterial.new()
-	physics_material_override.friction = HULL_FRICTION
 	# Only to know whether anything is touching a parked car (see _settled).
 	contact_monitor = true
 	max_contacts_reported = 1
@@ -249,7 +238,7 @@ func _physics_process(delta: float) -> void:
 	_pose_wheels()
 
 
-## Mass, inertia, centre of mass and wheel size follow the tunables.
+## Mass, inertia, centre of mass, hull friction and wheel size follow the tunables.
 func _sync_tunables() -> void:
 	var tuned_mass := Tunables.f(&"car", &"mass")
 	if not is_equal_approx(mass, tuned_mass):
@@ -258,6 +247,9 @@ func _sync_tunables() -> void:
 	var com := Vector3(0.0, Tunables.f(&"car", &"com_height") - ride_height(), -COM_FORWARD)
 	if not center_of_mass.is_equal_approx(com):
 		center_of_mass = com
+	var friction := Tunables.f(&"car", &"hull_friction")
+	if not is_equal_approx(physics_material_override.friction, friction):
+		physics_material_override.friction = friction
 	var radius := Tunables.f(&"car", &"wheel_radius")
 	if not is_equal_approx(_wheel_mesh.top_radius, radius):
 		_wheel_mesh.top_radius = radius
@@ -276,7 +268,7 @@ func _rest_compression(front: bool) -> float:
 	var travel := Tunables.f(&"car", &"suspension_travel")
 	if carried <= spring * travel:
 		return carried / spring
-	return minf(travel + (carried - spring * travel) / (spring + BUMP_STOP_RATE), _reach())
+	return minf(travel + (carried - spring * travel) / (spring + Tunables.f(&"car", &"bump_stop_rate")), _reach())
 
 
 ## One ray per wheel, straight down the car from the suspension mount. Only the world counts as
@@ -301,11 +293,14 @@ func _cast_wheels() -> void:
 
 
 ## Spring, damper, bump stop and anti-roll bar: the force pressing each tyre on the ground.
+## The bump stop is an extra spring (`bump_stop_rate`) once a wheel is pushed past
+## `suspension_travel`, so an overloaded or hard-landing car sits on it and not on its floor.
 func _load_wheels() -> void:
 	var com := global_transform * center_of_mass
 	var spring := Tunables.f(&"car", &"spring_rate")
 	var damper := Tunables.f(&"car", &"damper")
 	var travel := Tunables.f(&"car", &"suspension_travel")
+	var bump_stop_rate := Tunables.f(&"car", &"bump_stop_rate")
 	for wheel in _wheels:
 		wheel.load_n = 0.0
 		if wheel.grounded:
@@ -313,7 +308,7 @@ func _load_wheels() -> void:
 			# from the change in ray length, so a step in the ground is felt through the spring
 			# and does not read as an instant, enormous damper speed.
 			var closing := -_velocity_at(wheel.point, com).dot(wheel.normal)
-			var bump_stop := SuspensionMath.force(wheel.compression - travel, 0.0, BUMP_STOP_RATE, 0.0)
+			var bump_stop := SuspensionMath.force(wheel.compression - travel, 0.0, bump_stop_rate, 0.0)
 			wheel.spring_n = SuspensionMath.force(wheel.compression, 0.0, spring, 0.0) + bump_stop
 			wheel.load_n = SuspensionMath.force(wheel.compression, closing, spring, damper) + bump_stop
 	var anti_roll := Tunables.f(&"car", &"anti_roll")
@@ -333,14 +328,15 @@ func _load_wheels() -> void:
 func _settled() -> bool:
 	if wheels_on_ground() < PARK_MIN_WHEELS or get_contact_count() > 0:
 		return false
-	if linear_velocity.length() >= PARK_HOLD_SPEED or angular_velocity.length() >= PARK_HOLD_TURN:
+	if linear_velocity.length() >= PARK_HOLD_SPEED \
+			or angular_velocity.length() >= Tunables.f(&"car", &"park_hold_turn"):
 		return false
 	var up := global_transform.basis.y
 	var carried := 0.0
 	for wheel in _wheels:
 		carried += wheel.spring_n * wheel.normal.dot(up)
 	var weight := mass * _gravity * up.dot(Vector3.UP)
-	return absf(carried - weight) < weight * PARK_BALANCE
+	return absf(carried - weight) < weight * Tunables.f(&"car", &"park_balance")
 
 
 ## Steering, reverse selection and gear, from `intent`.
@@ -396,6 +392,11 @@ func _apply_forces(delta: float) -> void:
 	var brake := Tunables.f(&"car", &"brake_force") * _brake
 	var brake_front_bias := Tunables.f(&"car", &"brake_front_bias")
 	var rolling_resistance := Tunables.f(&"car", &"rolling_resistance") / _wheels.size()
+	# Below `tire_hold_speed` at the contact a tyre holds sideways like a brake (TireMath.hold);
+	# above `tire_slip_speed` it corners by slip angle, which means nothing at a standstill.
+	var hold_length := Tunables.f(&"car", &"tire_hold_length")
+	var hold_below := Tunables.f(&"car", &"tire_hold_speed")
+	var slip_above := maxf(Tunables.f(&"car", &"tire_slip_speed"), hold_below + 0.01)
 
 	var force := -linear_velocity * linear_velocity.length() * Tunables.f(&"car", &"drag")
 	var torque := Vector3.ZERO
@@ -424,15 +425,15 @@ func _apply_forces(delta: float) -> void:
 				engine = front_drive if wheel.front else rear_drive
 				resist = brake * (brake_front_bias if wheel.front else 1.0 - brake_front_bias) * 0.5 \
 					+ rolling_resistance
-			wheel.hold_long = TireMath.hold_offset(wheel.hold_long, long_speed, delta, wheel.load_n, resist)
-			var long_n := engine + TireMath.hold(wheel.hold_long, long_speed, wheel.load_n, resist)
+			wheel.hold_long = TireMath.hold_offset(wheel.hold_long, long_speed, delta, wheel.load_n, resist, hold_length)
+			var long_n := engine + TireMath.hold(wheel.hold_long, long_speed, wheel.load_n, resist, hold_length)
 
 			# Across the wheel: cornering force by slip angle, or a hold when all but stopped.
-			var rolling := clampf((Vector2(long_speed, lat_speed).length() - HOLD_BELOW) / (SLIP_ABOVE - HOLD_BELOW), 0.0, 1.0)
+			var rolling := clampf((Vector2(long_speed, lat_speed).length() - hold_below) / (slip_above - hold_below), 0.0, 1.0)
 			wheel.hold_lat = 0.0 if rolling >= 1.0 \
-				else TireMath.hold_offset(wheel.hold_lat, lat_speed, delta, wheel.load_n, grip_n)
+				else TireMath.hold_offset(wheel.hold_lat, lat_speed, delta, wheel.load_n, grip_n, hold_length)
 			var lat_n := lerpf(
-				TireMath.hold(wheel.hold_lat, lat_speed, wheel.load_n, grip_n),
+				TireMath.hold(wheel.hold_lat, lat_speed, wheel.load_n, grip_n, hold_length),
 				TireMath.lateral(TireMath.slip_angle(long_speed, lat_speed), wheel.load_n, grip, peak, slide),
 				rolling)
 			if hand_braked:

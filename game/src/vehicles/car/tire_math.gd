@@ -2,11 +2,6 @@ class_name TireMath
 extends RefCounted
 ## Tyre forces at one contact patch. Forces are in N, along the wheel (long) and across it (lat).
 
-## How far a gripping tyre winds up, in m, when it carries a force equal to its load.
-const HOLD_LENGTH := 0.01
-## Damping of that wind-up, in (N per N of load) per m/s: critical for the mass the load carries.
-const HOLD_DAMPING := 2.0 / sqrt(HOLD_LENGTH * 9.81)
-
 
 ## Angle in radians between where the wheel points and where it is going. Positive when the
 ## contact patch moves toward the wheel's right.
@@ -35,17 +30,24 @@ static func clamp_circle(long_n: float, lat_n: float, max_n: float) -> Vector2:
 ## Friction of a tyre that is gripping or nearly stopped, along one axis: a stiff damped spring
 ## wound up by `offset_m` (see hold_offset), giving at most `max_n`. It brings the car to rest
 ## and keeps it there on a slope, where a force that only opposed the speed would let it creep.
-## At speed it is simply `max_n` against the motion.
-static func hold(offset_m: float, speed: float, load_n: float, max_n: float) -> float:
+## At speed it is simply `max_n` against the motion. `hold_length` is how far, in m, the tyre
+## winds up when it carries a force equal to its load.
+static func hold(offset_m: float, speed: float, load_n: float, max_n: float, hold_length: float) -> float:
 	if load_n <= 0.0 or max_n <= 0.0:
 		return 0.0
-	return -clampf(load_n * (offset_m / HOLD_LENGTH + speed * HOLD_DAMPING), -max_n, max_n)
+	return -clampf(load_n * (offset_m / hold_length + speed * hold_damping(hold_length)), -max_n, max_n)
+
+
+## Damping of the wind-up, in (N per N of load) per m/s: critical for the mass the load carries.
+static func hold_damping(hold_length: float) -> float:
+	return 2.0 / sqrt(hold_length * 9.81)
 
 
 ## The wind-up after one more tick at `speed`. It stops growing where the spring alone would
 ## give `max_n`: beyond that the tyre slips.
-static func hold_offset(offset_m: float, speed: float, delta: float, load_n: float, max_n: float) -> float:
+static func hold_offset(offset_m: float, speed: float, delta: float, load_n: float, max_n: float,
+		hold_length: float) -> float:
 	if load_n <= 0.0 or max_n <= 0.0:
 		return 0.0
-	var limit := HOLD_LENGTH * max_n / load_n
+	var limit := hold_length * max_n / load_n
 	return clampf(offset_m + speed * delta, -limit, limit)

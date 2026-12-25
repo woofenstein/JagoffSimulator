@@ -140,6 +140,13 @@ const DEFAULTS: Dictionary = {
 		"steer_speed_ref": {"value": 20.0, "min": 10.0, "max": 60.0, "step": 1.0, "unit": "m/s"},
 		"steer_rate": {"value": 140.0, "min": 40.0, "max": 400.0, "step": 5.0, "unit": "deg/s"},
 		"exit_max_speed": {"value": 2.0, "min": 0.5, "max": 6.0, "step": 0.1, "unit": "m/s"},
+		"bump_stop_rate": {"value": 150000.0, "min": 50000.0, "max": 400000.0, "step": 5000.0, "unit": "N/m"},
+		"tire_hold_length": {"value": 0.01, "min": 0.004, "max": 0.05, "step": 0.001, "unit": "m"},
+		"tire_hold_speed": {"value": 0.5, "min": 0.1, "max": 0.9, "step": 0.05, "unit": "m/s"},
+		"tire_slip_speed": {"value": 1.5, "min": 1.0, "max": 3.0, "step": 0.1, "unit": "m/s"},
+		"hull_friction": {"value": 0.3, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
+		"park_hold_turn": {"value": 0.2, "min": 0.05, "max": 1.0, "step": 0.05, "unit": "rad/s"},
+		"park_balance": {"value": 0.05, "min": 0.01, "max": 0.3, "step": 0.01, "unit": "-"},
 	},
 	"bike": {
 		"mass": {"value": 14.0, "min": 8.0, "max": 30.0, "step": 0.5, "unit": "kg"},

@@ -65,23 +65,34 @@ func test_slip_angle_is_defined_at_every_speed() -> void:
 
 func test_hold_grips_like_a_spring_up_to_its_limit() -> void:
 	var load_n := 4000.0
-	# A tyre wound up by HOLD_LENGTH pushes back with its whole load.
-	assert_almost_eq(TireMath.hold(TireMath.HOLD_LENGTH * 0.25, 0.0, load_n, 4000.0), -1000.0, 0.01)
-	assert_almost_eq(TireMath.hold(-TireMath.HOLD_LENGTH * 0.25, 0.0, load_n, 4000.0), 1000.0, 0.01)
-	assert_almost_eq(TireMath.hold(TireMath.HOLD_LENGTH * 0.25, 0.0, load_n, 600.0), -600.0, 0.01)
-	assert_almost_eq(TireMath.hold(0.0, 30.0, load_n, 600.0), -600.0, 0.01)   # sliding: opposes motion
-	assert_almost_eq(TireMath.hold(0.0, -30.0, load_n, 600.0), 600.0, 0.01)
-	assert_eq(TireMath.hold(0.0, 0.0, load_n, 600.0), 0.0)
-	assert_eq(TireMath.hold(0.01, 5.0, 0.0, 600.0), 0.0)                      # a wheel in the air
+	var length := 0.01
+	# A tyre wound up by the hold length pushes back with its whole load.
+	assert_almost_eq(TireMath.hold(length * 0.25, 0.0, load_n, 4000.0, length), -1000.0, 0.01)
+	assert_almost_eq(TireMath.hold(-length * 0.25, 0.0, load_n, 4000.0, length), 1000.0, 0.01)
+	assert_almost_eq(TireMath.hold(length * 0.25, 0.0, load_n, 600.0, length), -600.0, 0.01)
+	assert_almost_eq(TireMath.hold(0.0, 30.0, load_n, 600.0, length), -600.0, 0.01)   # sliding: opposes motion
+	assert_almost_eq(TireMath.hold(0.0, -30.0, load_n, 600.0, length), 600.0, 0.01)
+	assert_eq(TireMath.hold(0.0, 0.0, load_n, 600.0, length), 0.0)
+	assert_eq(TireMath.hold(0.01, 5.0, 0.0, 600.0, length), 0.0)                      # a wheel in the air
+
+func test_a_longer_hold_length_is_a_softer_spring() -> void:
+	var load_n := 4000.0
+	assert_almost_eq(TireMath.hold(0.002, 0.0, load_n, 4000.0, 0.01), -800.0, 0.01)
+	assert_almost_eq(TireMath.hold(0.002, 0.0, load_n, 4000.0, 0.04), -200.0, 0.01)
+	# Damping stays critical for the mass the tyre carries: 2 / sqrt(length * g).
+	assert_almost_eq(TireMath.hold_damping(0.01), 2.0 / sqrt(0.01 * 9.81), 0.0001)
+	assert_almost_eq(TireMath.hold(0.0, 0.01, load_n, 4000.0, 0.04), -load_n * 0.01 * 2.0 / sqrt(0.04 * 9.81), 0.01)
+	assert_almost_eq(TireMath.hold_offset(0.0, 30.0, 1.0 / 120.0, load_n, 600.0, 0.04), 0.04 * 600.0 / load_n, 0.000001)
 
 func test_hold_offset_follows_the_wheel_and_stops_at_the_limit() -> void:
 	var load_n := 4000.0
-	assert_almost_eq(TireMath.hold_offset(0.0, 0.12, 1.0 / 120.0, load_n, 4000.0), 0.001, 0.000001)
-	# With 600 N to give, the tyre winds up 600 / 4000 of HOLD_LENGTH and then slips.
-	var limit := TireMath.HOLD_LENGTH * 600.0 / load_n
-	assert_almost_eq(TireMath.hold_offset(0.0, 30.0, 1.0 / 120.0, load_n, 600.0), limit, 0.000001)
-	assert_almost_eq(TireMath.hold_offset(0.0, -30.0, 1.0 / 120.0, load_n, 600.0), -limit, 0.000001)
-	assert_eq(TireMath.hold_offset(0.003, 1.0, 1.0 / 120.0, 0.0, 600.0), 0.0)
+	var length := 0.01
+	assert_almost_eq(TireMath.hold_offset(0.0, 0.12, 1.0 / 120.0, load_n, 4000.0, length), 0.001, 0.000001)
+	# With 600 N to give, the tyre winds up 600 / 4000 of the hold length and then slips.
+	var limit := length * 600.0 / load_n
+	assert_almost_eq(TireMath.hold_offset(0.0, 30.0, 1.0 / 120.0, load_n, 600.0, length), limit, 0.000001)
+	assert_almost_eq(TireMath.hold_offset(0.0, -30.0, 1.0 / 120.0, load_n, 600.0, length), -limit, 0.000001)
+	assert_eq(TireMath.hold_offset(0.003, 1.0, 1.0 / 120.0, 0.0, 600.0, length), 0.0)
 
 func test_a_held_mass_on_a_slope_stops_and_stays() -> void:
 	# A quarter of the car on a 22 % grade, rolling back at 0.5 m/s with the brake on.
@@ -93,13 +104,13 @@ func test_a_held_mass_on_a_slope_stops_and_stays() -> void:
 	var offset := 0.0
 	var dt := 1.0 / 120.0
 	for i in 600:
-		offset = TireMath.hold_offset(offset, v, dt, load_n, 3000.0)
-		v += (pull + TireMath.hold(offset, v, load_n, 3000.0)) / mass * dt
+		offset = TireMath.hold_offset(offset, v, dt, load_n, 3000.0, 0.01)
+		v += (pull + TireMath.hold(offset, v, load_n, 3000.0, 0.01)) / mass * dt
 		x += v * dt
 	var rest := x
 	for i in 1200:
-		offset = TireMath.hold_offset(offset, v, dt, load_n, 3000.0)
-		v += (pull + TireMath.hold(offset, v, load_n, 3000.0)) / mass * dt
+		offset = TireMath.hold_offset(offset, v, dt, load_n, 3000.0, 0.01)
+		v += (pull + TireMath.hold(offset, v, load_n, 3000.0, 0.01)) / mass * dt
 		x += v * dt
 	assert_almost_eq(x, rest, 0.0005, "it creeps")
 	assert_lt(absf(v), 0.0005)

@@ -911,6 +911,13 @@ func test_extreme_slider_values_stay_drivable() -> void:
 		{&"tire_peak_slip": 3.0, &"tire_slide_grip_fraction": 0.3, &"steer_rate": 400.0},
 		{&"engine_peak_torque": 700.0, &"brake_force": 30000.0, &"handbrake_rear_grip": 0.05},
 		{&"com_height": 0.9, &"drag": 1.2, &"rolling_resistance": 800.0},
+		{&"bump_stop_rate": 50000.0, &"mass": 2600.0, &"spring_rate": 10000.0},
+		{&"bump_stop_rate": 400000.0, &"suspension_travel": 0.08, &"hull_friction": 1.0},
+		{&"tire_hold_length": 0.004, &"tire_hold_speed": 0.1, &"tire_slip_speed": 1.0, &"hull_friction": 0.0},
+		{&"tire_hold_length": 0.05, &"tire_hold_speed": 0.9, &"tire_slip_speed": 3.0},
+		{&"tire_hold_length": 0.004, &"mass": 800.0, &"tire_grip": 1.6},
+		{&"park_hold_turn": 0.05, &"park_balance": 0.01},
+		{&"park_hold_turn": 1.0, &"park_balance": 0.3},
 	]
 	for setup in setups:
 		Tunables.reset_to_defaults()
@@ -941,6 +948,96 @@ func test_extreme_slider_values_stay_drivable() -> void:
 			Tunables.f(&"car", &"suspension_travel") + Tunables.f(&"car", &"wheel_radius") * 0.5,
 			"%s: it sits on its bump stops at worst, not on its floor" % setup)
 		assert_lt(car.global_position.distance_to(area.spawn_point(&"car_straight").origin), 120.0, str(setup))
+
+# --- the numbers that were constants: each is a [car] tunable, read as the car runs ---
+
+func test_hull_friction_follows_its_tunable() -> void:
+	await _ticks(2)
+	assert_almost_eq(car.physics_material_override.friction, 0.3, 0.0001)
+	Tunables.set_value(&"car", &"hull_friction", 0.8)
+	await _ticks(2)
+	assert_almost_eq(car.physics_material_override.friction, 0.8, 0.0001)
+
+func test_a_softer_bump_stop_lets_an_overloaded_car_sit_lower() -> void:
+	Tunables.set_value(&"car", &"mass", 2600.0)
+	Tunables.set_value(&"car", &"spring_rate", 10000.0)
+	await _ticks(4 * HZ)
+	var surface := area.spawn_point(&"car_straight").origin.y
+	var firm := car.global_position.y - surface
+	assert_almost_eq(firm, car.ride_height(), 0.01)
+	Tunables.set_value(&"car", &"bump_stop_rate", 50000.0)
+	await _ticks(4 * HZ)
+	var soft := car.global_position.y - surface
+	_log("overloaded car on 150 kN/m bump stops stands at, m", firm)
+	_log("and on 50 kN/m bump stops at, m", soft)
+	assert_almost_eq(soft, car.ride_height(), 0.01)
+	# 2600 kg on 10 kN/m springs is 4570 N a wheel over what the springs give at full travel.
+	assert_lt(soft, firm - 0.04)
+
+func test_a_longer_tyre_hold_length_lets_the_car_sag_further_on_the_hill() -> void:
+	_place(area.spawn_point(&"car_hill"))
+	await _drive(1, 0, 0, false, 2.0)
+	await _drive(0, 1, 0, false, 3.0)
+	var before := car.global_position
+	Tunables.set_value(&"car", &"tire_hold_length", 0.05)
+	await _ticks(3 * HZ)
+	var sag := car.global_position.distance_to(before)
+	_log("sag down the 22 % hill on the brake when the hold length goes from 0.01 to 0.05 m", sag)
+	# The tyres wind up by length * (pull / load): 0.04 m more length on a 22 % grade is 8.8 mm.
+	assert_almost_eq(sag, 0.0088, 0.004)
+	assert_lt(car.speed(), 0.01)
+
+func test_the_speeds_between_which_a_tyre_goes_from_holding_to_slipping_are_tunables() -> void:
+	# Sliding sideways at walking pace: held, a tyre gives its whole grip; slipping, the 72 %
+	# it has left when it slides.
+	var left: Array[float] = []
+	for speeds: Vector2 in [Vector2(0.9, 3.0), Vector2(0.1, 1.0)]:
+		Tunables.set_value(&"car", &"tire_hold_speed", speeds.x)
+		Tunables.set_value(&"car", &"tire_slip_speed", speeds.y)
+		_respawn()
+		await _ticks(30)
+		car.linear_velocity = car.global_transform.basis.x * 1.2
+		await _ticks(5)
+		left.append(car.speed())
+	_log("speed left after 4 ticks sliding sideways from 1.2 m/s, held", left[0])
+	_log("the same, slipping", left[1])
+	assert_lt(left[0], left[1] - 0.04)
+	assert_gt(left[0], 0.6)
+
+func test_how_still_and_how_balanced_a_parked_car_must_be_to_be_held_are_tunables() -> void:
+	car.parked = true
+	await _ticks(HZ)
+	assert_true(car.sleeping)
+	# Set turning at 0.5 rad/s. At the default 0.2 that is too fast to be held: the locked
+	# wheels have to stop it, and it turns a little first. At 1.0 it is held where it stands.
+	var heading := car.rotation.y
+	car.sleeping = false
+	car.angular_velocity = Vector3(0, 0.5, 0)
+	await _ticks(HZ)
+	var turned := absf(angle_difference(heading, car.rotation.y))
+	_log("a parked car set turning at 0.5 rad/s turns this far before it is held, rad", turned)
+	assert_gt(turned, 0.001)
+	assert_true(car.sleeping)
+	Tunables.set_value(&"car", &"park_hold_turn", 1.0)
+	heading = car.rotation.y
+	car.sleeping = false
+	car.angular_velocity = Vector3(0, 0.5, 0)
+	await _ticks(HZ)
+	assert_lt(absf(angle_difference(heading, car.rotation.y)), 0.00001, "held at once at 1.0 rad/s")
+	assert_true(car.sleeping)
+	# 4 mm too high the springs carry 3.6 % less than the weight: inside the default 5 %.
+	var rest := car.global_position.y
+	car.global_position.y = rest + 0.004
+	car.sleeping = false
+	await _ticks(HZ)
+	_log("a parked car put down 4 mm high is held this far up at 5 %, m", car.global_position.y - rest)
+	assert_almost_eq(car.global_position.y - rest, 0.004, 0.001)
+	Tunables.set_value(&"car", &"park_balance", 0.01)
+	car.sleeping = false
+	await _ticks(HZ)
+	_log("and at 1 %, m", car.global_position.y - rest)
+	assert_lt(absf(car.global_position.y - rest), 0.0015)
+	assert_true(car.sleeping)
 
 # --- input ---
 
