@@ -175,7 +175,9 @@ leaning into the pun.
 | Grocery chain | Gigantic Iggle |
 | Amusement park | Kennywouldn't |
 | Hospital system | UPayMC |
-| Universities | University of Pitsburg (no "h"), Carnegie Melon |
+| University (Oakland, the tall one) | University of Picksburg **[Owner]** |
+| University (the tech one) | Carnegie Melon — alternates under review |
+| Bank tower on the skyline | Bony Melon **[Owner]** |
 | Transit agency | Port Atrocity |
 | Diner chain | Eat'n Dash |
 | Convenience chain | Sheesh |
@@ -267,13 +269,12 @@ own design and plan.
 
 - The opening and the story beats are still to be workshopped.
 - The Jagoff's name, look and voice are undecided.
-- Calls awaiting the owner's confirmation, most build-changing first: the arcade feel target
-  (B1); the two levels of detail, which put the in-between neighborhoods at the lighter
+- Calls awaiting the owner's confirmation, most build-changing first: the two levels of detail, which put the in-between neighborhoods at the lighter
   level (A5); the build order, which puts the feel test before any city work (A12); the
   suburb list (A5); the art style (A8); and the parody name candidates (A7).
-- Some name candidates (The Stillers, Arn City, Carnegie Melon, University of Pitsburg) are
-  the real names respelled the yinzer way rather than new puns. They are the closest to the
-  originals and so the weakest against the reason for using parody names.
+- The art style (A8) is under review: the owner does not want the game to look cheap.
+- Three name candidates (The Stillers, Arn City, Carnegie Melon) are the real names respelled
+  rather than new puns; alternates are being chosen.
 - Where the game will be distributed is undecided.
 
 ---
@@ -285,11 +286,12 @@ own design and plan.
 Settle how walking, fighting and driving feel, and record the numbers the map will be built
 around. Nothing here is final art. It is a test area, not part of the real map.
 
-**Feel target.** **[Call — awaiting the owner's confirmation]** Arcade and forgiving, with
-exaggerated physics on impact. The car is quick to respond, easy to slide with the handbrake
-and hard to get stuck; the character is responsive rather than momentum-heavy. Weight shows up
-in the collisions and falls, which is where the slapstick lives. This is not a driving
-simulation.
+**Feel target.** **[Owner]** Weighty and realistic. The car has real mass: it leans in
+corners, takes distance to stop, can lose grip and spin, and reacts to hills and potholes
+through its suspension. The character has momentum: he takes a moment to get up to speed, to
+stop and to turn while running, and his hits land with weight. It is grounded, not a
+simulator: automatic transmission, no damage model that disables the car, and no fuel.
+Collisions and falls stay exaggerated enough to be funny.
 
 ### B2. What the owner will see and do
 
