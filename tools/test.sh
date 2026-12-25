@@ -15,6 +15,13 @@ fi
 godot="${matches[0]}"
 
 "$godot" --headless --path game --import
+
+# GUT hangs instead of exiting when its pre-run hook is missing or does not compile.
+if ! "$godot" --headless --path game --check-only -s res://test/hooks/pre_run.gd; then
+	echo "error: the GUT hook game/test/hooks/pre_run.gd is missing or does not compile" >&2
+	exit 1
+fi
+
 # No -d (debugger): headless, any script error would stop at a "debug>" prompt
 # that loops forever. GUT still reports and fails on errors without it.
 
