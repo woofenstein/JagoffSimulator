@@ -17,5 +17,23 @@ godot="${matches[0]}"
 "$godot" --headless --path game --import
 # No -d (debugger): headless, any script error would stop at a "debug>" prompt
 # that loops forever. GUT still reports and fails on errors without it.
-"$godot" --headless --fixed-fps 120 -s --path game addons/gut/gut_cmdln.gd -gexit "$@"
-exit $?
+
+# -gtest alone adds to the configured dirs; clearing them runs just that script.
+extra=()
+for arg in "$@"; do
+	if [[ "$arg" == -gtest=* ]]; then
+		extra=(-gdir=)
+	fi
+done
+
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+"$godot" --headless --fixed-fps 120 -s --path game addons/gut/gut_cmdln.gd -gexit "$@" "${extra[@]}" 2>&1 | tee "$log"
+status=${PIPESTATUS[0]}
+
+# GUT exits 0 when it skips a script that does not compile, so check for that.
+if [ "$status" -eq 0 ] && grep -qE 'Ignoring script|Nothing was run' "$log"; then
+	echo "error: GUT skipped a test script or ran nothing (see output above)" >&2
+	exit 1
+fi
+exit "$status"
