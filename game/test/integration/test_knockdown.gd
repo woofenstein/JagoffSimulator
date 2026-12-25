@@ -674,3 +674,138 @@ func test_on_his_side_he_is_blended_up_without_passing_through_the_ground() -> v
 	assert_gt(seen[0], -0.01, "no joint under the ground")
 	assert_lt(seen[1], 0.08, "no pop")
 	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")
+
+
+# --- Review round 1 ---
+
+func test_does_not_stand_inside_a_vehicle_that_arrives_while_he_gets_up() -> void:
+	ch.global_position = Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	await wait_physics_frames(10)
+	var box := _static_box(Vector3(2.0, 1.2, 4.5), Layers.VEHICLE)     # a parked car, on his spot
+	box.global_position = ch.global_position + Vector3(0, 0.9, 0)
+	var was_at := ch.global_position
+	var waited := await _wait_for_standing(Tunables.f(&"ragdoll", &"get_up_time"))
+	_log("car on his spot: metres he stood aside", ch.global_position.distance_to(was_at))
+	assert_false(_capsule_overlaps(ch, box), "not inside the car")
+	assert_lt(waited, Tunables.f(&"ragdoll", &"get_up_time"), "and not a tick later for it")
+	assert_lt(ch.velocity.length(), 1.0, "not launched")
+	assert_almost_eq(ch.global_position.y, _ground_y(ch.global_position.x, ch.global_position.z), 0.05)
+
+func test_does_not_stand_inside_a_prop_that_arrives_while_he_gets_up() -> void:
+	ch.global_position = Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	var can := LooseProp.make(&"trash_can")
+	area.add_child(can)
+	# A little to the side the search for a free spot tries first, so he has to get past it.
+	can.global_position = ch.global_position + Vector3(0.1, can.half_height + 0.01, 0)
+	var was_at := ch.global_position
+	await _wait_for_standing(Tunables.f(&"ragdoll", &"get_up_time") + 0.05)
+	var can_at := can.global_position
+	_log("can on his spot: metres he stood aside", ch.global_position.distance_to(was_at))
+	assert_false(_capsule_overlaps(ch, can), "not inside the can")
+	await wait_physics_frames(20)
+	assert_lt(can.global_position.distance_to(can_at), 0.02, "and the can is not shoved away")
+	assert_lt(ch.velocity.length(), 1.0)
+
+## The characters a sphere at `at` finds on `mask`, each once: how an attack or a car's sensor
+## looks for people. Areas count, because a downed character's hurtbox is one.
+func _characters_in_sphere(at: Vector3, radius: float, mask: int) -> Array[CharacterBase]:
+	var sphere := SphereShape3D.new()
+	sphere.radius = radius
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = sphere
+	query.transform = Transform3D(Basis.IDENTITY, at)
+	query.collision_mask = mask
+	query.collide_with_areas = true
+	var found: Array[CharacterBase] = []
+	for hit in area.get_world_3d().direct_space_state.intersect_shape(query, 64):
+		var who := CharacterBase.character_of(hit["collider"])
+		if who != null and not found.has(who):
+			found.append(who)
+	return found
+
+func test_a_downed_character_can_be_found_and_told_from_the_one_beside_him() -> void:
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.global_position = flat
+	var other := await _spawn(CharacterBase.new(), flat + Vector3(0, 0, 1.2))
+	var on_foot := Layers.CHARACTER | Layers.HURTBOX
+	# Standing: the capsule finds him, and nothing of him is on HURTBOX or RAGDOLL.
+	assert_eq(_characters_in_sphere(ch.global_position + Vector3.UP, 0.4, on_foot), [ch])
+	assert_eq(_characters_in_sphere(ch.global_position + Vector3.UP, 3.0, Layers.HURTBOX | Layers.RAGDOLL), [])
+	# `ch` rising, `other` limp beside him.
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	await wait_physics_frames(20)
+	other.knockdown.knock_down(Vector3.ZERO, other.global_position)
+	await wait_physics_frames(60)
+	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
+	assert_eq(other.knockdown.state, Knockdown.State.LIMP)
+	assert_gt(ch.knockdown.hips_position().distance_to(other.knockdown.hips_position()), 0.6,
+		"far enough apart for a small sphere to tell them apart")
+	assert_eq(_characters_in_sphere(ch.knockdown.hips_position(), 0.1, on_foot), [ch], "rising")
+	assert_eq(_characters_in_sphere(other.knockdown.hips_position(), 0.1, on_foot), [other], "limp")
+	assert_eq(_characters_in_sphere(other.knockdown.hips_position(), 0.1, Layers.RAGDOLL), [other],
+		"limp, by his ragdoll bodies")
+	assert_eq(_characters_in_sphere(ch.knockdown.hips_position(), 0.1, Layers.RAGDOLL), [],
+		"a rising character has no ragdoll body in the world")
+	var both := _characters_in_sphere(ch.knockdown.hips_position(), 3.0, on_foot | Layers.RAGDOLL)
+	assert_eq(both.size(), 2, "each found once, however many of his colliders the sphere touches")
+	assert_true(both.has(ch) and both.has(other))
+	# Kicking a man while he is getting up: found by the query, hit through what it found.
+	var found := _characters_in_sphere(ch.knockdown.hips_position(), 0.1, on_foot)
+	found[0].receive_hit(Vector3(460, 0, 0), ch.knockdown.hips_position(), self)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	await _wait_for_standing(8.0)
+	await _wait_for_standing(8.0, other)
+	assert_eq(_characters_in_sphere(ch.global_position + Vector3.UP, 3.0, Layers.HURTBOX | Layers.RAGDOLL), [],
+		"standing again, both")
+
+func test_the_hurtbox_of_a_rising_character_pushes_and_blocks_nothing() -> void:
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.global_position = flat
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	# A cone standing inside the hurtbox, and a walker heading straight through it.
+	var hips := ch.knockdown.hips_position()
+	var cone := LooseProp.make(&"cone")
+	area.add_child(cone)
+	cone.global_position = Vector3(hips.x + 0.25, flat.y + cone.half_height + 0.005, hips.z)
+	var walker := await _spawn(CharacterBase.new(), Vector3(hips.x, flat.y, hips.z + 0.5))
+	var cone_at := cone.global_position
+	var walker_at := walker.global_position
+	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
+	assert_eq(_characters_in_sphere(cone.global_position, 0.05, Layers.HURTBOX), [ch], "the cone is inside it")
+	await wait_physics_frames(40)
+	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
+	assert_lt(cone.global_position.distance_to(cone_at), 0.02, "cone not moved")
+	assert_lt(walker.global_position.distance_to(walker_at), 0.02, "a character beside him not moved")
+	assert_true(walker.is_on_floor())
+
+func test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap() -> void:
+	Tunables.set_value(&"ragdoll", &"max_limp_time", 3.0)
+	ch.global_position = Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.knockdown.knock_down(Vector3(300, 0, 0), ch.global_position + Vector3.UP)
+	var ticks := 0
+	var hits := 0
+	while ch.knockdown.state == Knockdown.State.LIMP and _within(ticks, 4.0):
+		if ticks % 30 == 29:                       # every quarter second, back and forth
+			hits += 1
+			ch.knockdown.knock_down(Vector3(200.0 if hits % 2 == 0 else -200.0, 60, 0),
+				ch.knockdown.hips_position())
+		await get_tree().physics_frame
+		ticks += 1
+	_log("hit every 0.25 s: seconds limp", ticks * TICK)
+	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
+	assert_gt(hits, 9, "he was hit all the way through")
+	assert_almost_eq(ticks * TICK, 3.0, 0.05, "the cap ended it, counted from the first hit")
+	await _wait_for_standing(Tunables.f(&"ragdoll", &"get_up_time") + 0.1)
+
+func test_knock_down_before_setup_says_so() -> void:
+	var alone := Knockdown.new()
+	add_child_autofree(alone)
+	alone.knock_down(Vector3(500, 0, 0), Vector3.ZERO)
+	assert_push_error("before setup")
+	assert_eq(alone.state, Knockdown.State.STANDING)

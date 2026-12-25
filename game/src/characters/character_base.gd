@@ -36,6 +36,16 @@ var _on_vehicle := false
 var _vehicle_query := PhysicsShapeQueryParameters3D.new()
 
 
+## The character a collider belongs to, or null: his standing capsule (the character itself),
+## one of his ragdoll bodies, or the hurtbox he has while he is down. Use it on whatever a
+## physics query or a sensor returns, then hit each character once.
+static func character_of(collider: Object) -> CharacterBase:
+	var node := collider as Node
+	while node != null and not (node is CharacterBase):
+		node = node.get_parent()
+	return node as CharacterBase
+
+
 func _init() -> void:
 	add_to_group(&"hittable")
 	collision_layer = Layers.CHARACTER

@@ -7,6 +7,11 @@ extends Node
 ## While limp the character's own node follows the hips, its capsule is off and its rig stays
 ## where it was (the bones move on their own). Getting up moves the node to a spot a standing
 ## capsule fits in, then blends the limp pose into the animation.
+##
+## From going limp until he stands he has no capsule, so he carries a hurtbox instead: an area
+## on layer `HURTBOX` around the hips that blocks and pushes nothing. A shape query with
+## `collide_with_areas` or a sensor area finds it; `CharacterBase.character_of()` turns it, or
+## one of his ragdoll bodies, back into the character.
 
 signal went_limp
 signal got_up
@@ -34,6 +39,9 @@ const CHEST_BODY := ^"chest"
 ## lower of the two. The thickest part of the mannequin, so above it nothing is being pushed
 ## into the ground.
 const LIMB_RADIUS := 0.12
+## Radius of the hurtbox, as a share of his height: from the hips, half-way to the head and
+## half-way to the feet.
+const HURTBOX_SHARE := 0.25
 
 var state: State = State.STANDING
 
@@ -48,6 +56,7 @@ var _hips: PhysicalBone3D
 var _capsule: CollisionShape3D
 var _blend: PoseBlend
 var _follow: Node3D
+var _hurtbox: Area3D
 
 var _limp_time := 0.0
 var _rest_time := 0.0
@@ -104,12 +113,27 @@ func setup(body: CharacterBase, area: TestArea) -> void:
 	_follow.name = "Follow"
 	add_child(_follow)
 	_follow.global_position = hips_position()
+	var sphere := SphereShape3D.new()
+	sphere.radius = CharacterBase.HEIGHT * HURTBOX_SHARE
+	var shape := CollisionShape3D.new()
+	shape.shape = sphere
+	_hurtbox = Area3D.new()
+	_hurtbox.name = "Hurtbox"
+	_hurtbox.collision_layer = 0    # `HURTBOX` while he is down
+	_hurtbox.collision_mask = 0
+	_hurtbox.monitoring = false     # it is there to be found; it looks for nothing itself
+	_hurtbox.add_child(shape)
+	_follow.add_child(_hurtbox)     # so it stays on the hips
 
 
 ## Sends the character limp, or pushes it again if it already is. `impulse` in N.s, `at` in
 ## world coordinates.
 func knock_down(impulse: Vector3, at: Vector3) -> void:
-	if _simulator == null or not is_inside_tree():
+	if _simulator == null:
+		push_error("Knockdown.knock_down() before setup(): nothing to knock down. "
+			+ "A subclass of CharacterBase that overrides _ready() must call super().")
+		return
+	if not is_inside_tree():
 		return
 	var push := Vector3.ZERO
 	if impulse.is_finite():
@@ -171,6 +195,7 @@ func _go_limp() -> void:
 	_blend.active = false
 	_from = []
 	_capsule.disabled = true
+	_hurtbox.collision_layer = Layers.HURTBOX
 	rig.play(&"lay")
 	# The bones move on their own from here. The rig stays put, so the skeleton does not
 	# shift under them when the character's node follows the hips.
@@ -306,15 +331,41 @@ func _get_up(lost: bool) -> void:
 
 
 func _stand() -> void:
+	_step_clear()
 	_blend.active = false
 	_from = []
 	_capsule.disabled = false
+	_hurtbox.collision_layer = 0
 	_body.rig.play(&"idle")
 	state = State.STANDING
 	got_up.emit()
 
 
 # --- Where to stand ---
+
+## The spot was free when he began to get up, but he has had no capsule since, so a car, a
+## prop or another character may have taken it. Moves him to the nearest free spot, or failing
+## that the safe point, before the capsule comes back on. He stands on this tick either way.
+func _step_clear() -> void:
+	if _fits(_body.global_position):
+		return
+	var spot: Dictionary = {}
+	var ground := _ground_below(_body.global_position)
+	if not ground.is_empty():
+		spot = _free_spot_near(ground)
+	if spot.is_empty():
+		spot = _safe_spot(_body.global_position)
+	# A kinematic body that is moved is not put there: the physics engine sweeps it there on
+	# the next step, at whatever speed that takes, and with his capsule coming back on it
+	# would bat away the very thing he is stepping clear of. Out of the physics world for the
+	# move, he simply appears at the new spot.
+	var rid := _body.get_rid()
+	var space := PhysicsServer3D.body_get_space(rid)
+	PhysicsServer3D.body_set_space(rid, RID())
+	_body.global_position = spot["position"]
+	_body.force_update_transform()
+	PhysicsServer3D.body_set_space(rid, space)
+
 
 ## The first WORLD surface under `from`, as `intersect_ray` reports it. Empty if there is none
 ## within `GROUND_REACH`.
