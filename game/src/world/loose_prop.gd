@@ -2,11 +2,21 @@ class_name LooseProp
 extends RigidBody3D
 ## A light object that can be knocked around: cone, trash can or parking chair.
 ## The origin is the centre of the collision shape, `half_height` above the base.
+##
+## It slides on the road (`props.friction`) rather than gripping it. With the grip of a tyre a
+## can struck above its middle by the nose of a car, whose floor is 0.39 m up, could not slide
+## out from under: it wedged between car and road and hopped a 1450 kg car a hand's breadth.
 
 const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 
+## Slower than this (m/s) it is no longer on its way from whoever struck it.
+const AT_REST := 0.2
+
 var kind: StringName
 var half_height: float
+## Whoever last struck it, while it is still moving from that: the one to blame for what it
+## runs into. Null once it has come to rest, and if nobody struck it (a car did).
+var sent_by: Node3D
 
 ## How it was moving when the last physics step began.
 var _linear_before := Vector3.ZERO
@@ -19,6 +29,8 @@ static func make(kind_name: StringName) -> LooseProp:
 	prop.mass = MASSES[kind_name]
 	prop.collision_layer = Layers.PROP
 	prop.collision_mask = Layers.WORLD | Layers.CHARACTER | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
+	prop.physics_material_override = PhysicsMaterial.new()
+	prop.physics_material_override.friction = Tunables.f(&"props", &"friction")
 	prop.add_to_group(&"hittable")
 	prop.add_to_group(StringName("prop_" + kind_name))
 	match kind_name:
@@ -40,7 +52,8 @@ static func make(kind_name: StringName) -> LooseProp:
 	return prop
 
 ## `impulse` in N.s, `at` in world coordinates.
-func receive_hit(impulse: Vector3, at: Vector3, _source: Node) -> void:
+func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
+	sent_by = source as Node3D
 	sleeping = false
 	apply_impulse(impulse, at - global_position)
 
@@ -53,6 +66,13 @@ func velocity_before_step(point: Vector3) -> Vector3:
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_linear_before = state.linear_velocity
 	_angular_before = state.angular_velocity
+	# Read live. Only a moving prop asks: one lying still takes the new value when it is woken.
+	var friction := Tunables.f(&"props", &"friction")
+	if not is_equal_approx(physics_material_override.friction, friction):
+		physics_material_override.friction = friction
+	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
+			or _linear_before.length() < AT_REST):
+		sent_by = null
 
 func _add_cylinder_shape(radius: float, height: float) -> void:
 	var shape := CylinderShape3D.new()

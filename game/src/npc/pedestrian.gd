@@ -95,8 +95,13 @@ func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
 	_hit_by = null
 
 
+## A prop that someone sent into him is that someone's doing: he reacts to whoever struck it,
+## and to the prop itself only if nobody did.
 func receive_impact(rel_velocity: Vector3, at: Vector3, source: Node) -> void:
 	_hit_by = source as Node3D
+	var prop := source as LooseProp
+	if prop != null and is_instance_valid(prop.sent_by):
+		_hit_by = prop.sent_by
 	super(rel_velocity, at, source)
 	_hit_by = null
 

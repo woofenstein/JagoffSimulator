@@ -968,32 +968,33 @@ func _drive_through_props(speed: float, shift: float) -> Array[float]:
 	await _ticks(2)
 	return [highest, steepest, fastest_turn, least_upright, longest_off_ground, moved, props.size()]
 
-## OPEN ITEM FOR TASK 12 (cars hitting props): a trash can or chair caught under the nose can
-## hop the car. The hull collides with props and its floor is 0.39 m off the road, so a can
-## 0.6 m across is struck above its middle, driven down against the road and wedged. Worst
-## measured over 21 runs of this row (12, 20 and 28 m/s, shifted by up to 6 cm): the car rose
-## 0.17 m, at 0.93 m/s, turning at 1.67 rad/s, with a wheel off the ground for 0.67 s; 5 of the
-## 21 rose more than 0.08 m. What a run gives moves with anything that changes how a prop is
-## struck, so the bounds here are not near the measurements: they are for a launch, a roll-over
-## or a car stopped by a 9 kg can, and Task 12's cure should bring them down.
+## A trash can or chair caught under the nose used to hop the car: the hull floor is 0.39 m off
+## the road, so a can 0.6 m across is struck above its middle and driven down against the road,
+## and with tyre-like friction between prop and road it could not slide out from under and
+## wedged. Over 42 runs of this row (2, 4, 7, 12, 20 and 28 m/s, each shifted by up to 6 cm) the
+## car rose up to 0.21 m with a wheel off the ground for 2 s, and 29 runs rose more than 0.03 m.
+## Task 12's cure is `props.friction`: at 0.35 the worst of the same 42 runs is 0.008 m, at
+## 0.16 m/s, turning at 0.13 rad/s, with no wheel off the ground at all. At 0.5 one run in 28
+## still rose 0.05 m. A hull that reaches lower cures it too and strikes the foot of the hill.
+## The layouts below give up to 0.021 m, 0.18 m/s and 0.23 rad/s in this script.
 func test_loose_props_in_its_way_do_not_launch_it() -> void:
-	# x: speed in m/s. y: sideways shift of the row in m. In the sweep the first three were the
-	# worst at each speed (0.16, 0.17 and 0.11 m) and the last was mild (0.04 m). What each gives
-	# here is different, and changes with what ran before it in the same process.
-	var layouts: Array[Vector2] = [Vector2(12.0, -0.01), Vector2(20.0, 0.0), Vector2(28.0, 0.06),
-		Vector2(20.0, 0.03)]
+	# x: speed in m/s. y: sideways shift of the row in m. Before the cure these were the worst
+	# of the sweep at each speed (0.21, 0.19, 0.16, 0.17 and 0.11 m), and the last was mild.
+	# What each gives here changes with what ran before it in the same process.
+	var layouts: Array[Vector2] = [Vector2(4.0, -0.06), Vector2(7.0, 0.06), Vector2(12.0, -0.01),
+		Vector2(20.0, 0.0), Vector2(28.0, 0.06), Vector2(20.0, 0.03)]
 	for layout in layouts:
 		var run := await _drive_through_props(layout.x, layout.y)
 		gut.p("    props at %.0f m/s, row shifted %+.2f m: car rose %.3f m, %.2f m/s vertical, %.2f rad/s, least upright %.3f, a wheel off the ground for %d ticks, %d of %d props knocked away, leaves at %.1f m/s" % [
 			layout.x, layout.y, run[0], run[1], run[2], run[3], run[4], run[5], run[6], car.forward_speed()])
 		var which := "%.0f m/s, shift %+.2f" % [layout.x, layout.y]
 		assert_gte(run[5], 6.0, "%s: it has to have hit them" % which)
-		assert_lt(run[0], 0.40, "%s: launched" % which)
-		assert_lt(run[1], 2.5, "%s: launched" % which)
-		assert_lt(run[2], 4.0, "%s: thrown round" % which)
-		assert_gt(run[3], 0.9, "%s: tipped more than 25 degrees" % which)
-		assert_lt(run[4], 1.5 * HZ, "%s: in the air too long" % which)
-		assert_gt(car.forward_speed(), layout.x * 0.8, "%s: the props stopped it" % which)
+		assert_lt(run[0], 0.05, "%s: hopped" % which)
+		assert_lt(run[1], 0.5, "%s: hopped" % which)
+		assert_lt(run[2], 0.6, "%s: thrown round" % which)
+		assert_gt(run[3], 0.995, "%s: tipped" % which)
+		assert_lt(run[4], 6.0, "%s: a wheel in the air for more than a few ticks" % which)
+		assert_gt(car.forward_speed(), layout.x * 0.9, "%s: the props slowed it" % which)
 		assert_gt(_upright(), 0.99, "%s: it ends on its wheels" % which)
 		assert_eq(car.wheels_on_ground(), 4, "%s: it ends on its wheels" % which)
 

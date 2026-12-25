@@ -155,6 +155,9 @@ const DEFAULTS: Dictionary = {
 		"park_hold_turn": {"value": 0.2, "min": 0.05, "max": 1.0, "step": 0.05, "unit": "rad/s"},
 		"park_balance": {"value": 0.05, "min": 0.01, "max": 0.3, "step": 0.01, "unit": "-"},
 	},
+	"props": {
+		"friction": {"value": 0.35, "min": 0.05, "max": 1.0, "step": 0.05, "unit": "-"},
+	},
 	"bike": {
 		"mass": {"value": 14.0, "min": 8.0, "max": 30.0, "step": 0.5, "unit": "kg"},
 		"pedal_force": {"value": 320.0, "min": 100.0, "max": 800.0, "step": 10.0, "unit": "N"},

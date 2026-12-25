@@ -199,3 +199,598 @@ func test_rolling_trash_can_staggers_a_pedestrian_without_knockdown() -> void:
 	await wait_physics_frames(120)
 	assert_signal_emitted(ped, "staggered")
 	assert_eq(ped.knockdown.state, Knockdown.State.STANDING)
+
+
+# --- helpers for the rest ---
+
+func _log(what: String, value: Variant) -> void:
+	gut.p("    %s: %s" % [what, value])
+
+
+## Sends the car off at `speed` (m/s, forward) without waiting for it to get there.
+func _launch(speed: float) -> void:
+	car.linear_velocity = -car.global_transform.basis.z * speed
+
+
+## One tick of holding the car at `speed`.
+func _hold(speed: float) -> void:
+	car.intent.throttle = 0.6 if car.forward_speed() < speed else 0.0
+	await get_tree().physics_frame
+
+
+## The fastest any part of `who` is moving, m/s: his limp bodies, or he himself on his feet.
+func _fastest_part(who: CharacterBase) -> float:
+	if who.knockdown.state != Knockdown.State.LIMP:
+		return who.velocity.length()
+	var fastest := 0.0
+	for bone: PhysicalBone3D in who.rig.find_children("*", "PhysicalBone3D", true, false):
+		fastest = maxf(fastest, bone.linear_velocity.length())
+	return fastest
+
+
+## Whether `point` is within the car's outline seen from above, grown by `margin`.
+func _is_under_the_car(point: Vector3, margin: float = 0.0) -> bool:
+	var local := car.to_local(point)
+	return absf(local.x) < RaycastCar.BODY_SIZE.x * 0.5 + margin \
+		and absf(local.z) < RaycastCar.BODY_SIZE.z * 0.5 + margin
+
+
+## A trash can standing with its middle at `at` on the ground.
+func _can_at(at: Vector3) -> LooseProp:
+	var can := LooseProp.make(&"trash_can")
+	area.add_child(can)
+	can.global_position = at + Vector3.UP * (can.half_height + 0.005)
+	return can
+
+
+## Turns the view so that forward is toward `point`, and holds the stick forward for `seconds`.
+func _player_goes_toward(point: Vector3, run: bool, seconds: float) -> void:
+	var way := point - player.global_position
+	rig.yaw_deg = rad_to_deg(atan2(-way.x, -way.z))
+	player.intent.move = Vector2(0, 1)
+	player.intent.run = run
+	await _ticks(roundi(seconds * HZ))
+	player.intent.move = Vector2.ZERO
+	player.intent.run = false
+
+
+func _count(counter: Array[int]) -> void:
+	counter[0] += 1
+
+
+# --- one meeting is one impact ---
+
+func test_a_car_at_speed_launches_a_person_once_and_no_faster_than_it_goes() -> void:
+	_put_pedestrian_ahead(12.0)
+	var limps: Array[int] = [0]
+	ped.knockdown.went_limp.connect(_count.bind(limps))
+	var start := ped.global_position
+	_launch(20.0)
+	var fastest := 0.0
+	var highest := 0.0
+	var slowest_car := 20.0
+	# How high the car rides, at its highest before it reaches him and after.
+	var rode_before := -INF
+	var rode_after := -INF
+	for i in 4 * HZ:
+		await _hold(20.0)
+		if ped.knockdown.state == Knockdown.State.LIMP:
+			fastest = maxf(fastest, _fastest_part(ped))
+			highest = maxf(highest, ped.knockdown.hips_position().y - start.y)
+		slowest_car = minf(slowest_car, car.forward_speed())
+		if limps[0] == 0:
+			rode_before = maxf(rode_before, car.global_position.y)
+		else:
+			rode_after = maxf(rode_after, car.global_position.y)
+	var most_rise := rode_after - rode_before
+	var thrown := car.global_transform.basis.inverse() * (ped.knockdown.hips_position() - start)
+	_log("20 m/s: times he went limp", limps[0])
+	_log("20 m/s: fastest part of him, m/s", fastest)
+	_log("20 m/s: highest his hips went, m", highest)
+	_log("20 m/s: thrown ahead, m", -thrown.z)
+	_log("20 m/s: thrown aside, m", thrown.x)
+	_log("20 m/s: slowest the car went, m/s", slowest_car)
+	_log("20 m/s: most the car rose above how it rode before, m", most_rise)
+	assert_eq(limps[0], 1, "one launch")
+	assert_lt(fastest, 30.0, "not a rocket: the car was doing 20")
+	assert_lt(highest, 2.5)
+	assert_between(-thrown.z, 8.0, 45.0)
+	assert_gt(absf(thrown.x), 1.5, "thrown clear of its path")
+	assert_gt(slowest_car, 19.5, "nobody slows a car")
+	assert_lt(most_rise, 0.03, "or lifts it")
+	# Down for no longer than anyone is.
+	var limit := Tunables.f(&"ragdoll", &"max_limp_time") + Tunables.f(&"ragdoll", &"get_up_time")
+	await _wait_for_standing(ped, limit - 4.0 + 0.1)
+	assert_eq(limps[0], 1)
+	assert_false(_is_under_the_car(ped.global_position))
+
+
+func test_a_can_that_stays_against_him_staggers_him_once() -> void:
+	var staggers: Array[int] = [0]
+	ped.staggered.connect(_count.bind(staggers))
+	var can := _can_at(ped.global_position + Vector3(1.5, 0, 0))
+	# Pushed at him the whole time, as by someone leaning on it.
+	for i in 2 * HZ:
+		can.linear_velocity = Vector3(-3.0, can.linear_velocity.y, 0.0)
+		await get_tree().physics_frame
+	assert_eq(staggers[0], 1)
+	assert_eq(ped.knockdown.state, Knockdown.State.STANDING)
+
+
+func test_a_body_that_came_away_can_hit_him_again_after_the_rearm_time() -> void:
+	var staggers: Array[int] = [0]
+	ped.staggered.connect(_count.bind(staggers))
+	var from := ped.global_position + Vector3(1.5, 0, 0)
+	var can := _can_at(from)
+	for again in 2:
+		can.global_position = from + Vector3.UP * (can.half_height + 0.005)
+		can.global_rotation = Vector3.ZERO
+		can.angular_velocity = Vector3.ZERO
+		can.linear_velocity = (ped.global_position - from).normalized() * 5.0
+		await _ticks(60)
+		# Taken well away for longer than the re-arm time.
+		can.linear_velocity = Vector3.ZERO
+		can.global_position = from + Vector3(6, can.half_height, 0)
+		await _ticks(roundi((Tunables.f(&"ragdoll", &"impact_rearm_time")
+			+ Tunables.f(&"combat", &"stagger_time")) * HZ) + 30)
+	assert_eq(staggers[0], 2)
+
+
+func test_a_body_freed_while_it_touches_him_is_forgotten() -> void:
+	var can := _can_at(ped.global_position + Vector3(1.2, 0, 0))
+	can.linear_velocity = Vector3(-5.0, 0, 0)
+	watch_signals(ped)
+	for i in 60:
+		await get_tree().physics_frame
+		if ped.impact_sensor._spent.size() > 0:
+			break
+	assert_eq(ped.impact_sensor._spent.size(), 1, "it hit him")
+	can.free()
+	await _ticks(roundi(Tunables.f(&"ragdoll", &"impact_rearm_time") * HZ) + 5)
+	assert_eq(ped.impact_sensor._spent.size(), 0)
+	assert_eq(ped.knockdown.state, Knockdown.State.STANDING)
+
+
+# --- only what runs into him counts ---
+
+func test_running_into_a_parked_car_does_not_floor_or_stagger_him() -> void:
+	watch_signals(player)
+	await _player_goes_toward(car.global_position, true, 2.0)
+	assert_lt(absf(car.to_local(player.global_position).x), 1.6, "he reached it")
+	assert_signal_not_emitted(player, "staggered")
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+	assert_true(player.is_controllable())
+
+
+func test_running_into_a_standing_trash_can_does_not_stagger_him() -> void:
+	var can := _can_at(player.global_position + Vector3(0, 0, -3.0))
+	var stood := can.global_position
+	watch_signals(player)
+	await _player_goes_toward(stood, true, 1.5)
+	assert_gt(can.global_position.distance_to(stood), 0.3, "he ran into it")
+	assert_signal_not_emitted(player, "staggered")
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+
+
+func test_a_car_passing_a_hand_away_is_not_a_hit() -> void:
+	# His capsule is 5 cm clear of the side of the car as it goes by: inside the sensor's reach.
+	var beside := RaycastCar.BODY_SIZE.x * 0.5 + CharacterBase.RADIUS + 0.05
+	_put_pedestrian_ahead(15.0, beside)
+	await _ticks(5)
+	var stood := ped.global_position
+	watch_signals(ped)
+	_launch(15.0)
+	for i in 2 * HZ:
+		await _hold(15.0)
+	assert_gt(car.to_local(stood).z, 5.0, "it went by")
+	assert_signal_not_emitted(ped, "staggered")
+	assert_eq(ped.knockdown.state, Knockdown.State.STANDING)
+	assert_lt(ped.global_position.distance_to(stood), 0.05)
+
+
+func test_a_light_prop_does_not_count() -> void:
+	var cone := LooseProp.make(&"cone")
+	area.add_child(cone)
+	cone.global_position = ped.global_position + Vector3(2, 0.8, 0)
+	cone.linear_velocity = Vector3(-10, 0, 0)
+	watch_signals(ped)
+	await _ticks(90)
+	assert_signal_not_emitted(ped, "staggered")
+
+
+# --- props stagger and never knock down ---
+
+func test_no_prop_knocks_anyone_down_however_fast_or_the_sliders_stand() -> void:
+	Tunables.set_value(&"ragdoll", &"vehicle_impulse_scale", 2.0)
+	Tunables.set_value(&"ragdoll", &"knockdown_impulse", 50.0)
+	Tunables.set_value(&"ragdoll", &"vehicle_knockdown_speed", 0.5)
+	for who: CharacterBase in [ped, player]:
+		for speed: float in [14.0, 30.0]:
+			var staggers: Array[int] = [0]
+			var counted := _count.bind(staggers)
+			who.staggered.connect(counted)
+			var can := LooseProp.make(&"trash_can")
+			area.add_child(can)
+			can.global_position = who.global_position + Vector3(4, 0.7, 0)
+			can.linear_velocity = Vector3(-speed, 0, 0)
+			var fastest := 0.0
+			for i in 90:
+				await get_tree().physics_frame
+				fastest = maxf(fastest, who.velocity.length())
+			_log("%s, can at %.0f m/s: fastest he was sent, m/s" % [who.name, speed], fastest)
+			assert_eq(staggers[0], 1, "%s by a can at %.0f m/s" % [who.name, speed])
+			assert_eq(who.knockdown.state, Knockdown.State.STANDING)
+			assert_lt(fastest, 8.0)
+			who.staggered.disconnect(counted)
+			can.free()
+			await _ticks(roundi(Tunables.f(&"combat", &"stagger_time") * HZ) + 30)
+
+
+func test_a_pedestrian_blames_whoever_sent_the_prop() -> void:
+	ped.forced_reaction = Pedestrian.Reaction.BACK_AWAY
+	var can := _can_at(ped.global_position + Vector3(2.0, 0, 0))
+	can.receive_hit(Vector3(-9.0 * 8.0, 0, 0), can.global_position, player)
+	assert_eq(can.sent_by, player)
+	watch_signals(ped)
+	await _ticks(60)
+	assert_signal_emitted(ped, "staggered")
+	assert_eq(ped._offender, player)
+
+
+func test_a_pedestrian_hit_by_a_prop_nobody_sent_reacts_to_the_prop() -> void:
+	var can := _can_at(ped.global_position + Vector3(2.0, 0, 0))
+	can.linear_velocity = Vector3(-8.0, 0, 0)
+	watch_signals(ped)
+	await _ticks(60)
+	assert_signal_emitted(ped, "staggered")
+	assert_eq(ped._offender, can)
+
+
+func test_a_prop_forgets_who_sent_it_once_it_lies_still() -> void:
+	var can := _can_at(ped.global_position + Vector3(8.0, 0, 6.0))
+	can.receive_hit(Vector3(0, 0, 9.0 * 2.0), can.global_position, player)
+	assert_eq(can.sent_by, player)
+	for i in 20 * HZ:
+		await get_tree().physics_frame
+		if can.sent_by == null:
+			break
+	assert_null(can.sent_by)
+
+
+# --- the sliders, read live ---
+
+func test_min_speed_and_min_mass_are_read_live() -> void:
+	for raised: Array in [[&"impact_min_speed", 3.0], [&"impact_min_prop_mass", 10.0]]:
+		Tunables.reset_to_defaults()
+		Tunables.set_value(&"ragdoll", raised[0], raised[1])
+		var can := _can_at(ped.global_position + Vector3(1.5, 0, 0))
+		can.linear_velocity = Vector3(-2.5, 0, 0)
+		watch_signals(ped)
+		await _ticks(90)
+		assert_signal_not_emitted(ped, "staggered", "with %s at %s" % raised)
+		can.free()
+		await _ticks(2)
+
+
+func test_nudge_speed_is_read_live() -> void:
+	var aside: Array[float] = []
+	for nudge: float in [0.5, 3.0]:
+		Tunables.set_value(&"ragdoll", &"vehicle_nudge_speed", nudge)
+		car.place(area.spawn_point(&"car_straight"))
+		_put_pedestrian_ahead(3.0)
+		await _ticks(30)
+		for i in 720:
+			car.intent.throttle = 0.12 if car.forward_speed() < 1.5 else 0.0
+			await get_tree().physics_frame
+			if absf(car.to_local(ped.global_position).x) > 0.9:
+				aside.append(i * TICK)
+				break
+		car.intent.throttle = 0.0
+		assert_eq(ped.knockdown.state, Knockdown.State.STANDING)
+	_log("seconds until he was clear of the car at nudge 0.5 and 3.0 m/s", aside)
+	assert_eq(aside.size(), 2, "he got clear both times")
+	if aside.size() == 2:
+		assert_lt(aside[1], aside[0] * 0.5)
+
+
+func test_a_person_dead_ahead_is_nudged_to_the_cars_right() -> void:
+	_put_pedestrian_ahead(3.0)
+	for i in 480:
+		car.intent.throttle = 0.12 if car.forward_speed() < 1.5 else 0.0
+		await get_tree().physics_frame
+	assert_gt(car.to_local(ped.global_position).x, 0.9)
+
+
+func test_lift_and_side_throw_are_read_live() -> void:
+	var highest: Array[float] = []
+	var aside: Array[float] = []
+	for setting: Array in [[0.0, 0.0], [0.6, 0.8]]:
+		Tunables.set_value(&"ragdoll", &"vehicle_lift", setting[0])
+		Tunables.set_value(&"ragdoll", &"vehicle_side_throw", setting[1])
+		car.place(area.spawn_point(&"car_straight"))
+		var man := _pedestrian(_ahead(8.0, 0.3))
+		await _ticks(30)
+		var start := man.global_position
+		_launch(10.0)
+		var top := 0.0
+		var off := 0.0
+		for i in HZ:
+			await _hold(10.0)
+			top = maxf(top, man.knockdown.hips_position().y - start.y)
+			off = maxf(off, absf(car.to_local(man.knockdown.hips_position()).x))
+		highest.append(top)
+		aside.append(off)
+		man.free()
+	_log("hips highest with no lift, and with 0.6, m", highest)
+	_log("furthest aside with no side throw, and with 0.8, m", aside)
+	assert_gt(highest[1], highest[0] + 0.3)
+	assert_gt(aside[1], aside[0] + 1.0)
+
+
+# --- a limp body and the car ---
+
+## Floors the pedestrian `ahead` metres in front of the car so that he lies in its path:
+## along it, or across it. Returns once he is down and still limp.
+func _floor_pedestrian_ahead(ahead: float, across: bool) -> void:
+	var right := car.global_transform.basis.x
+	var forward := -car.global_transform.basis.z
+	# Across: from the left of its path, falling to the right, to lie over the middle of it.
+	_put_pedestrian_ahead(ahead, -1.0 if across else 0.0)
+	await _ticks(5)
+	ped.knockdown.knock_down((right if across else forward) * 150.0, ped.global_position + Vector3.UP * 1.4)
+	await _ticks(36)
+	assert_eq(ped.knockdown.state, Knockdown.State.LIMP)
+
+
+func test_driving_over_a_limp_body_neither_launches_him_nor_troubles_the_car() -> void:
+	var limit := Tunables.f(&"ragdoll", &"max_limp_time") + Tunables.f(&"ragdoll", &"get_up_time")
+	for speed: float in [5.0, 20.0]:
+		for across: bool in [false, true]:
+			var which := "%.0f m/s, lying %s its path" % [speed, "across" if across else "along"]
+			car.place(area.spawn_point(&"car_straight"))
+			await _ticks(30)
+			var limps: Array[int] = [0]
+			var counted := _count.bind(limps)
+			ped.knockdown.went_limp.connect(counted)
+			await _floor_pedestrian_ahead(5.0 if speed < 10.0 else 8.0, across)
+			var lay := ped.knockdown.hips_position()
+			var rode := car.global_position.y
+			_launch(speed)
+			var fastest := 0.0
+			var most_rise := 0.0
+			var slowest := speed
+			var under := 0
+			var off_ground := 0
+			var down := 36
+			while ped.knockdown.state != Knockdown.State.STANDING and down < (limit + 1.0) * HZ:
+				await _hold(speed)
+				down += 1
+				fastest = maxf(fastest, _fastest_part(ped))
+				most_rise = maxf(most_rise, car.global_position.y - rode)
+				slowest = minf(slowest, car.forward_speed())
+				if _is_under_the_car(ped.knockdown.hips_position()):
+					under += 1
+				if car.wheels_on_ground() < 4:
+					off_ground += 1
+			var moved := ped.global_position - lay
+			gut.p("    %s: went limp %d times, his hips under it for %.2f s, fastest part of him %.1f m/s, ends %.1f m from where he lay, on his feet %.2f s after going down; the car rose %.3f m, slowest %.2f m/s, a wheel off the ground for %d ticks" % [
+				which, limps[0], under * TICK, fastest, Vector2(moved.x, moved.z).length(), down * TICK, most_rise, slowest, off_ground])
+			assert_gt(car.to_local(lay).z, 3.0, "%s: it went over where he lay" % which)
+			assert_eq(limps[0], 1, "%s: the car is not a second blow" % which)
+			assert_lt(fastest, speed * 1.6 + 4.0, "%s: launched" % which)
+			assert_lt(most_rise, 0.03, "%s: he lifted the car" % which)
+			assert_gt(slowest, speed * 0.97, "%s: he slowed the car" % which)
+			assert_lt(off_ground, 6, which)
+			assert_lte(down * TICK, limit, "%s: down too long" % which)
+			assert_eq(ped.knockdown.state, Knockdown.State.STANDING, which)
+			ped.knockdown.went_limp.disconnect(counted)
+
+
+func test_a_car_stopped_on_top_of_him_does_not_keep_him_down() -> void:
+	var limit := Tunables.f(&"ragdoll", &"max_limp_time") + Tunables.f(&"ragdoll", &"get_up_time")
+	await _floor_pedestrian_ahead(5.0, false)
+	var rode := car.global_position.y
+	_launch(3.0)
+	var parked_over := false
+	var most_rise := 0.0
+	var down := 36
+	while ped.knockdown.state != Knockdown.State.STANDING and down < (limit + 1.0) * HZ:
+		# Rolls on until its middle is nearly over his hips, then stops there.
+		car.intent.brake = 1.0 if car.to_local(ped.knockdown.hips_position()).z > -0.6 else 0.0
+		await get_tree().physics_frame
+		down += 1
+		most_rise = maxf(most_rise, car.global_position.y - rode)
+		if car.speed() < 0.05 and _is_under_the_car(ped.knockdown.hips_position()):
+			parked_over = true
+	var spot := car.to_local(ped.global_position)
+	_log("stopped over his hips", parked_over)
+	_log("on his feet after, s", down * TICK)
+	_log("where he stands, from the middle of the car (x right, z back), m", Vector2(spot.x, spot.z))
+	_log("most the car rose, m", most_rise)
+	assert_true(parked_over, "the car has to have stopped over him")
+	assert_lte(down * TICK, limit)
+	assert_eq(ped.knockdown.state, Knockdown.State.STANDING)
+	assert_false(_is_under_the_car(ped.global_position, CharacterBase.RADIUS - 0.05),
+		"he stands clear of the car, not in it")
+	assert_lt(most_rise, 0.03)
+	assert_lt(car.speed(), 0.05, "he did not shift it")
+	await _ticks(60)
+	assert_eq(ped.knockdown.state, Knockdown.State.STANDING, "and the parked car leaves him be")
+
+
+func test_a_car_floors_someone_who_is_getting_up_in_its_way() -> void:
+	var limps: Array[int] = [0]
+	ped.knockdown.went_limp.connect(_count.bind(limps))
+	_put_pedestrian_ahead(40.0)
+	await _ticks(5)
+	ped.knockdown.knock_down(-car.global_transform.basis.z * 150.0, ped.global_position + Vector3.UP * 1.4)
+	for i in 8 * HZ:
+		await get_tree().physics_frame
+		if ped.knockdown.state == Knockdown.State.GETTING_UP:
+			break
+	assert_eq(ped.knockdown.state, Knockdown.State.GETTING_UP)
+	# The car, from 5 m short of him at 10 m/s: there before he is up.
+	var spawn := area.spawn_point(&"car_straight")
+	car.place(Transform3D(spawn.basis, ped.global_position + car.global_transform.basis.z * 5.0))
+	_launch(10.0)
+	for i in HZ:
+		await _hold(10.0)
+	assert_eq(limps[0], 2)
+	var limit := Tunables.f(&"ragdoll", &"max_limp_time") + Tunables.f(&"ragdoll", &"get_up_time")
+	await _wait_for_standing(ped, limit)
+	assert_eq(limps[0], 2)
+
+
+# --- in the air, and in the seat ---
+
+func test_jumping_as_the_car_arrives_he_is_hit_not_carried() -> void:
+	var limps: Array[int] = [0]
+	player.knockdown.went_limp.connect(_count.bind(limps))
+	player.global_position = _ahead(15.0)
+	await _ticks(10)
+	_launch(15.0)
+	var jumped := false
+	var feet_when_hit := -1.0
+	var ground := player.global_position.y
+	var upright_in_the_car := 0
+	for i in 3 * HZ:
+		var gap := -car.to_local(player.global_position).z - RaycastCar.BODY_SIZE.z * 0.5
+		player.intent.jump = not jumped and gap < 15.0 * 0.3
+		jumped = jumped or player.intent.jump
+		var feet := player.global_position.y - ground
+		await _hold(15.0)
+		if feet_when_hit < 0.0 and limps[0] > 0:
+			feet_when_hit = feet
+		if player.knockdown.state != Knockdown.State.LIMP and _is_under_the_car(player.global_position):
+			upright_in_the_car += 1
+	_log("his feet were this far off the ground the tick before he was hit, m", feet_when_hit)
+	assert_true(jumped)
+	assert_gt(feet_when_hit, 0.15, "he was in the air")
+	assert_eq(limps[0], 1)
+	assert_eq(upright_in_the_car, 0, "never standing inside the car or on it")
+
+
+func test_nothing_runs_into_someone_in_the_seat() -> void:
+	await _enter()
+	watch_signals(player)
+	# A can thrown at the driver's door, and one dropped on the roof.
+	var seat := player.global_position
+	var left := -car.global_transform.basis.x
+	var thrown := LooseProp.make(&"trash_can")
+	area.add_child(thrown)
+	thrown.global_position = seat + left * 2.5
+	thrown.linear_velocity = -left * 12.0
+	var dropped := LooseProp.make(&"trash_can")
+	area.add_child(dropped)
+	dropped.global_position = seat + Vector3.UP * 3.0
+	await _ticks(HZ)
+	assert_signal_not_emitted(player, "staggered")
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+	assert_eq(player.vehicle, car)
+	assert_eq(player.impact_sensor._spent.size(), 0)
+
+
+# --- what the car does to props ---
+
+func test_a_prop_struck_by_the_car_is_sent_no_faster_than_a_car_can_send_it() -> void:
+	for kind: StringName in [&"cone", &"trash_can", &"chair"]:
+		for speed: float in [8.0, 20.0]:
+			car.place(area.spawn_point(&"car_straight"))
+			await _ticks(30)
+			var prop := LooseProp.make(kind)
+			area.add_child(prop)
+			var stood := _ahead(10.0, 0.2) + Vector3.UP * (prop.half_height + 0.005)
+			prop.global_position = stood
+			var ground := stood.y - prop.half_height
+			_launch(speed)
+			var fastest := 0.0
+			var highest := 0.0
+			var lowest := INF
+			var slowest := speed
+			for i in 4 * HZ:
+				await _hold(speed)
+				fastest = maxf(fastest, prop.linear_velocity.length())
+				highest = maxf(highest, prop.global_position.y - ground)
+				lowest = minf(lowest, prop.global_position.y - ground)
+				slowest = minf(slowest, car.forward_speed())
+			var flew := prop.global_position.distance_to(stood)
+			gut.p("    %s struck at %.0f m/s: fastest %.1f m/s, highest %.2f m, lowest %.2f m, ends %.1f m away; the car's slowest %.2f m/s" % [
+				kind, speed, fastest, highest, lowest, flew, slowest])
+			var which := "%s at %.0f m/s" % [kind, speed]
+			assert_gt(flew, 3.0, "%s: it was struck" % which)
+			assert_lt(fastest, speed * 1.6 + 2.0, "%s: fired off" % which)
+			assert_lt(highest, 6.0, which)
+			assert_gt(lowest, 0.05, "%s: pressed into the road" % which)
+			assert_false(_is_under_the_car(prop.global_position), which)
+			assert_gt(slowest, speed * 0.97, "%s: it slowed the car" % which)
+			prop.free()
+
+
+func test_prop_friction_is_read_live() -> void:
+	var slid: Array[float] = []
+	for friction: float in [0.1, 1.0]:
+		Tunables.set_value(&"props", &"friction", friction)
+		var chair := LooseProp.make(&"chair")
+		area.add_child(chair)
+		chair.global_position = _ahead(6.0, 4.0) + Vector3.UP * (chair.half_height + 0.005)
+		var from := chair.global_position
+		await _ticks(30)
+		chair.linear_velocity = car.global_transform.basis.x * 3.0
+		await _ticks(3 * HZ)
+		slid.append(chair.global_position.distance_to(from))
+		chair.free()
+	_log("a chair set sliding at 3 m/s goes, with friction 0.1 and 1.0, m", slid)
+	assert_gt(slid[0], slid[1] * 2.0)
+
+
+# --- the camera ---
+
+func test_the_camera_stays_with_him_while_he_is_thrown_and_when_he_gets_up() -> void:
+	player.global_position = _ahead(12.0)
+	await _ticks(10)
+	var stood := player.global_position
+	_launch(20.0)
+	var farthest := 0.0
+	var step_at_hit := 0.0
+	var step_at_get_up := 0.0
+	var biggest_other_step := 0.0
+	var last_camera := rig.camera.global_position
+	var last_him := player.knockdown.hips_position()
+	var last_state := player.knockdown.state
+	var was_limp := false
+	var ticks := 0
+	while ticks < 10 * HZ and not (was_limp and player.knockdown.state == Knockdown.State.STANDING and ticks % HZ == 0):
+		await _hold(20.0)
+		ticks += 1
+		var him := player.knockdown.hips_position()
+		var state := player.knockdown.state
+		# How far the camera moved this tick beyond how far he did.
+		var step := (rig.camera.global_position - last_camera).length() - (him - last_him).length()
+		if state == Knockdown.State.LIMP and last_state == Knockdown.State.STANDING:
+			step_at_hit = step
+			was_limp = true
+		elif state == Knockdown.State.STANDING and last_state != Knockdown.State.STANDING:
+			step_at_get_up = step
+		else:
+			biggest_other_step = maxf(biggest_other_step, step)
+		if was_limp:
+			farthest = maxf(farthest, rig.camera.global_position.distance_to(him))
+			if state == Knockdown.State.LIMP:
+				assert_eq(rig.target, player.knockdown.follow_node())
+		last_camera = rig.camera.global_position
+		last_him = him
+		last_state = state
+	var thrown := player.global_position.distance_to(stood)
+	_log("thrown, m", thrown)
+	_log("farthest the camera got from his hips, m", farthest)
+	_log("camera step beyond his own on the tick he was hit, m", step_at_hit)
+	_log("camera step beyond his own on the tick he stood, m", step_at_get_up)
+	_log("biggest such step on any other tick, m", biggest_other_step)
+	assert_true(was_limp)
+	assert_gt(thrown, 10.0)
+	assert_lt(farthest, Tunables.f(&"camera", &"limp_distance") + 1.5,
+		"it follows his body, not the spot where he was hit")
+	assert_eq(rig.target, player)
+	assert_eq(rig.mode, CameraRig.Mode.FOOT)
+	assert_lt(rig.camera.global_position.distance_to(player.global_position), 6.0)
+	assert_lt(biggest_other_step, 0.25, "no jump but the two changes of distance")
