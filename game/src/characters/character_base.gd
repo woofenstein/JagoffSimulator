@@ -40,6 +40,8 @@ func _init() -> void:
 	# No VEHICLE: with it, a moving car sweeps the capsule along on its nose instead of
 	# passing. _stop_at_vehicles() keeps characters from walking into vehicles.
 	collision_mask = Layers.WORLD | Layers.CHARACTER | Layers.PROP
+	# Not PROP: a cone rolling underfoot would pass its spin on and throw him metres.
+	platform_floor_layers = Layers.WORLD
 	var shape := CapsuleShape3D.new()
 	shape.radius = RADIUS
 	shape.height = HEIGHT
@@ -97,6 +99,12 @@ func _decide(_delta: float) -> void:
 	pass
 
 
+## Called after `move_and_slide()`, which treats whatever he touched as a wall. `before` is the
+## velocity he went in with.
+func _after_slide(_before: Vector3, _delta: float) -> void:
+	pass
+
+
 func _is_grounded() -> bool:
 	return is_on_floor() or _on_vehicle
 
@@ -127,7 +135,9 @@ func _move(delta: float) -> void:
 	velocity.y -= gravity * delta
 
 	_stop_at_vehicles(delta)
+	var before := velocity
 	move_and_slide()
+	_after_slide(before, delta)
 
 	if _jumping and _is_grounded():
 		_jumping = false

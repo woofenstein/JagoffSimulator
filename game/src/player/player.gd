@@ -9,6 +9,8 @@ var use_input: bool = true
 var camera_yaw: float = 0.0
 ## What he is riding in or on. While set he does not walk.
 var vehicle: Node3D = null
+## Source of every random drunk stumble. Seed it to repeat a walk.
+var rng := RandomNumberGenerator.new()
 
 ## Mouse look in degrees since the last tick.
 var _mouse_look := Vector2.ZERO
@@ -28,6 +30,11 @@ class Move:
 	var jump := false
 
 
+func _init() -> void:
+	super()
+	rng.randomize()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if use_input and event is InputEventMouseMotion:
 		var moved := (event as InputEventMouseMotion).screen_relative
@@ -44,7 +51,6 @@ func _physics_process(delta: float) -> void:
 		_current = Move.new()
 		return
 	super(delta)
-	_push_props()
 
 
 func _decide(delta: float) -> void:
@@ -62,8 +68,8 @@ func _decide(delta: float) -> void:
 		yaw += deg_to_rad(DrunkSway.heading_offset_deg(_drunk_time, level,
 			Tunables.f(&"drunk", &"sway_amplitude"), Tunables.f(&"drunk", &"sway_period")))
 		if _is_grounded() and is_controllable() \
-				and randf() < Tunables.f(&"drunk", &"stumble_chance") * level * delta:
-			var side := Vector3.RIGHT if randf() < 0.5 else Vector3.LEFT
+				and rng.randf() < Tunables.f(&"drunk", &"stumble_chance") * level * delta:
+			var side := Vector3.RIGHT if rng.randf() < 0.5 else Vector3.LEFT
 			velocity += side.rotated(Vector3.UP, facing_yaw) * Tunables.f(&"drunk", &"stumble_speed")
 	_wish_dir = Vector3(stick.x, 0.0, -stick.y).normalized().rotated(Vector3.UP, yaw)
 
@@ -84,9 +90,49 @@ func _take_move(lag: float, delta: float) -> void:
 		_current.jump = _current.jump or jump    # a shrinking lag must not swallow a press
 
 
-func _push_props() -> void:
+## Shoves aside the props he ran into, and gives him back the speed the slide took, less what
+## the shove cost him.
+func _after_slide(before: Vector3, delta: float) -> void:
+	var pushed: Array[RigidBody3D] = []
 	for i in get_slide_collision_count():
 		var hit := get_slide_collision(i)
-		var prop := hit.get_collider() as RigidBody3D
-		if prop != null and prop.collision_layer & Layers.PROP:
-			prop.apply_central_impulse(-hit.get_normal() * Tunables.f(&"player", &"push_impulse"))
+		for contact in hit.get_collision_count():    # one hit can be the ground and a prop
+			var prop := hit.get_collider(contact) as RigidBody3D
+			if prop == null or not prop.collision_layer & Layers.PROP or prop in pushed:
+				continue
+			var normal := hit.get_normal(contact)
+			if _is_floor(normal):
+				continue
+			pushed.append(prop)
+			# Level: a prop tips as it is pushed, and a tilted normal would cost him speed.
+			_push_prop(prop, -Vector3(normal.x, 0.0, normal.z).normalized(), before, delta)
+
+
+## `into` points from him into the prop.
+func _push_prop(prop: RigidBody3D, into: Vector3, before: Vector3, delta: float) -> void:
+	var his_speed := before.dot(into)
+	var prop_speed := prop.linear_velocity.dot(into)
+	var closing := maxf(his_speed - prop_speed, 0.0)
+	var impulse := minf(prop.mass * closing, Tunables.f(&"player", &"push_impulse"))
+	prop.apply_central_impulse(into * impulse)
+	# He may not go on into the prop faster than it moves away, which is not at all if stuck.
+	var room := prop_speed
+	if not _is_stuck(prop, into * closing * delta):
+		room += impulse / prop.mass
+	var kept := minf(his_speed - impulse / Tunables.f(&"ragdoll", &"body_mass"), room)
+	velocity += into * maxf(kept - velocity.dot(into), 0.0)
+
+
+## True if something other than a floor or slope stops `prop` from moving by `motion`.
+func _is_stuck(prop: RigidBody3D, motion: Vector3) -> bool:
+	var hits := KinematicCollision3D.new()
+	if not prop.test_move(prop.global_transform, motion, hits, safe_margin, false, max_slides):
+		return false
+	for i in hits.get_collision_count():
+		if not _is_floor(hits.get_normal(i)):
+			return true
+	return false
+
+
+func _is_floor(normal: Vector3) -> bool:
+	return normal.angle_to(Vector3.UP) <= floor_max_angle

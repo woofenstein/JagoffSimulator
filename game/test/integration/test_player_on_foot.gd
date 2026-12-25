@@ -8,6 +8,9 @@ func before_each() -> void:
 	area = TestArea.new()
 	add_child_autofree(area)
 	area.build()
+	await _spawn_player()
+
+func _spawn_player() -> void:
 	player = Player.new()
 	player.use_input = false
 	area.add_child(player)
@@ -36,6 +39,39 @@ func _flat_speed() -> float:
 
 func _log(what: String, value: float) -> void:
 	gut.p("%s: %.4f" % [what, value])
+
+## Puts a prop on the ground `ahead` metres in front of the player.
+func _prop(kind: StringName, ahead: float) -> LooseProp:
+	var prop := LooseProp.make(kind)
+	area.add_child(prop)
+	prop.global_position = player.global_position + Vector3(0, prop.half_height + 0.005, -ahead)
+	return prop
+
+## Goes straight at a prop from far enough off to be at full speed, and on for 0.25 s after
+## touching it. Returns [his lowest speed from the touch on, the prop's peak speed].
+func _bump(kind: StringName, run: bool) -> Array[float]:
+	var full := Tunables.f(&"player", &"run_speed" if run else &"walk_speed")
+	var prop := _prop(kind, 4.0)
+	player.intent.move = Vector2(0, 1)
+	player.intent.run = run
+	var slowest := INF
+	var peak := 0.0
+	var left := 30
+	for i in 600:
+		await get_tree().physics_frame
+		peak = maxf(peak, Vector2(prop.linear_velocity.x, prop.linear_velocity.z).length())
+		if peak > 0.2:
+			slowest = minf(slowest, _flat_speed())
+			left -= 1
+			if left == 0:
+				break
+	assert_eq(left, 0, "never reached the %s" % kind)
+	var gait := "run" if run else "walk"
+	_log("%s at a %s: his lowest speed" % [kind, gait], slowest)
+	_log("%s at a %s: its peak speed" % [kind, gait], peak)
+	assert_lte(peak, full * 1.5)
+	prop.free()
+	return [slowest, peak]
 
 ## No gravity or damping: a mover keeps its speed unless something it collides with takes it.
 func _rigid_box(size: Vector3, mass: float, layer: int, mask: int) -> RigidBody3D:
@@ -108,17 +144,24 @@ func test_pushes_loose_props() -> void:
 	_log("cone moved", moved)
 	assert_gt(moved, 0.5)
 
+# Stumbles go either way and can cancel the sway, so one walk proves little: average ten.
 func test_drunk_level_changes_the_path_on_foot() -> void:
-	seed(7)
 	Tunables.set_value(&"drunk", &"level", 1.0)
-	var x0 := player.global_position.x
-	var max_dev := 0.0
-	for i in 600:
-		player.intent.move = Vector2(0, 1)
-		await wait_physics_frames(1)
-		max_dev = maxf(max_dev, absf(player.global_position.x - x0))
-	_log("drunk deviation", max_dev)
-	assert_gt(max_dev, 0.4)
+	var total := 0.0
+	for walk in 10:
+		player.free()
+		await _spawn_player()
+		player.rng.seed = walk + 1
+		var x0 := player.global_position.x
+		var max_dev := 0.0
+		for i in 600:
+			player.intent.move = Vector2(0, 1)
+			await get_tree().physics_frame
+			max_dev = maxf(max_dev, absf(player.global_position.x - x0))
+		_log("drunk deviation, seed %d" % (walk + 1), max_dev)
+		total += max_dev
+	_log("drunk deviation, mean", total / 10.0)
+	assert_gt(total / 10.0, 0.4)
 
 func test_run_speed_change_applies_while_running() -> void:
 	await _run(Vector2(0, 1), true, 2.0)
@@ -176,7 +219,7 @@ func test_drunk_input_arrives_late() -> void:
 	assert_gt(_flat_speed(), 1.0)
 
 func test_drunk_stumbles_sideways_while_standing() -> void:
-	seed(7)
+	player.rng.seed = 7
 	Tunables.set_value(&"drunk", &"level", 1.0)
 	Tunables.set_value(&"drunk", &"stumble_chance", 2.0)
 	var sideways := 0.0
@@ -224,3 +267,85 @@ func test_is_not_trapped_by_a_vehicle_that_ends_up_on_him() -> void:
 	parked.global_position = player.global_position + Vector3(-0.8, 0.7, 0)
 	await _run(Vector2(1, 0), false, 2.0)
 	assert_gt(player.global_position.x - parked.global_position.x, 1.32)
+
+func test_runs_through_a_cone_with_little_loss() -> void:
+	assert_gte((await _bump(&"cone", true))[0], 5.0 * 0.9)
+
+func test_walks_through_a_cone_with_little_loss() -> void:
+	assert_gte((await _bump(&"cone", false))[0], 1.5 * 0.9)
+
+func test_heavier_props_slow_him_more_without_stopping_him() -> void:
+	for run: bool in [true, false]:
+		var lowest: Dictionary = {}
+		for kind: StringName in [&"cone", &"chair", &"trash_can"]:
+			player.free()
+			await _spawn_player()
+			lowest[kind] = (await _bump(kind, run))[0]
+		assert_lt(lowest[&"trash_can"], lowest[&"cone"])
+		assert_gt(lowest[&"trash_can"], 0.5)
+
+func test_a_prop_against_a_wall_blocks_him() -> void:
+	for kind: StringName in [&"cone", &"trash_can"]:
+		player.free()
+		await _spawn_player()
+		var wall := StaticBody3D.new()
+		wall.collision_layer = Layers.WORLD
+		var collision := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(6, 3, 0.5)
+		collision.shape = box
+		wall.add_child(collision)
+		area.add_child(wall)
+		var prop := _prop(kind, 4.0)
+		var radius := 0.18 if kind == &"cone" else 0.3
+		wall.global_position = prop.global_position + Vector3(0, 0, -0.25 - radius - 0.002)
+		await _run(Vector2(0, 1), true, 2.0)
+		var fastest := 0.0
+		var z0 := player.global_position.z
+		for i in 120:
+			await get_tree().physics_frame
+			fastest = maxf(fastest, _flat_speed())
+		_log("%s on a wall: his top speed" % kind, fastest)
+		assert_lt(fastest, 0.3)
+		assert_almost_eq(player.global_position.z, z0, 0.05)
+		assert_gt(player.global_position.z, prop.global_position.z)
+		wall.free()
+		prop.free()
+
+func test_standing_on_a_prop_does_not_push_it() -> void:
+	# Hanging in the air, so that any push shows as movement.
+	var can := _prop(&"trash_can", 0.0)
+	can.gravity_scale = 0.0
+	can.global_position.y += 2.0
+	player.global_position.y = can.global_position.y + can.half_height + 0.01
+	var fastest := 0.0
+	for i in 120:
+		await get_tree().physics_frame
+		fastest = maxf(fastest, can.linear_velocity.length())
+	_log("speed of a can he stands on", fastest)
+	assert_true(player.is_on_floor())
+	assert_lt(fastest, 0.3)
+
+# Godot carries a character along with the floor under him, and a rolling cone spins fast.
+func test_a_prop_rolling_under_him_does_not_launch_him() -> void:
+	for run: bool in [true, false]:
+		for offset: float in [0.0, 0.15]:
+			player.free()
+			await _spawn_player()
+			var prop := _prop(&"cone", 4.0)
+			prop.global_position.x -= offset
+			player.intent.move = Vector2(0, 1)
+			player.intent.run = run
+			var highest := 0.0
+			var fastest := 0.0
+			for i in 600:
+				await get_tree().physics_frame
+				highest = maxf(highest, player.global_position.y)
+				fastest = maxf(fastest, _flat_speed())
+				if player.global_position.z < 20.0:
+					break
+			_log("over a cone: highest", highest)
+			_log("over a cone: fastest", fastest)
+			assert_lt(highest, 0.5)
+			assert_lt(fastest, 5.5 if run else 2.0)
+			prop.free()
