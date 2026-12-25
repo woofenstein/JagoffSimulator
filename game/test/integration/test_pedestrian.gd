@@ -194,6 +194,16 @@ func test_walks_from_the_street_up_the_hill() -> void:
 	assert_lt(_distance_to_route(ped), 0.5)
 	assert_gt(ped.global_position.y, 2.5)
 
+func test_walks_round_the_corner_of_a_house_and_not_into_it() -> void:
+	await _use_area_route(1, 7)
+	area.remove_child(ped)
+	ped.position = Vector3(17, 0, -30)    # behind the houses; the corner in his way is at (14, -10)
+	area.add_child(ped)
+	ped.route_index = 8                     # up the hill, on its other side
+	var is_round := func() -> bool: return ped.global_position.x < 12.0
+	await _wait_until(is_round, 45.0, "round the corner")
+	assert_true(is_round.call())
+
 func test_goes_back_to_the_first_point_after_the_last() -> void:
 	await _use_area_route(0, 17)
 	await _wait_until(func() -> bool: return ped.route_index == 1, 10.0, "round the loop")

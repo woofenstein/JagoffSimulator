@@ -16,6 +16,9 @@ const ARRIVED := RADIUS
 ## How far ahead he looks for something in his way, and for the ground to go on where no path
 ## has seen to that.
 const LOOK_AHEAD := RADIUS * 2.0
+## How close, over the ground, he goes to a corner of his path before he turns. The mesh keeps
+## only a little further from walls than he is wide, so cutting one would run him into it.
+const CORNER := RADIUS * 0.25
 ## Someone he backs away from or walks up to may cost him this many times as long as the
 ## distance takes at walking speed. Then he gives up.
 const PATIENCE := 2.0
@@ -43,6 +46,8 @@ static var _barks: PackedStringArray
 var _agent: NavigationAgent3D
 ## The path was made for somewhere he no longer is.
 var _is_path_stale := false
+## The corner of the path he is walking to.
+var _corner := 0
 ## Whoever he is reacting to. May have been freed, or have left the scene: `_has_offender()`.
 var _offender: Node3D
 ## The source of the hit he is being given, for as long as that takes.
@@ -78,6 +83,7 @@ func _init() -> void:
 	add_child(bark_label)
 	_agent = NavigationAgent3D.new()
 	_agent.name = "NavigationAgent"
+	_agent.path_changed.connect(_on_path_changed)
 	add_child(_agent)
 	_way_query.shape = (get_node(^"Capsule") as CollisionShape3D).shape
 	_way_query.collision_mask = OBSTACLES
@@ -283,12 +289,34 @@ func _walk_to(target: Vector3, slack: float = 0.0, whom: CharacterBase = null) -
 	if _is_path_stale or _is_blocked or _agent.target_position.distance_to(target) > slack:
 		_agent.target_position = target
 		_is_path_stale = false
-	var next := _agent.get_next_path_position()
-	if _agent.get_current_navigation_path().is_empty():
-		next = target
-	_wish_dir = _round_obstacles(_flat_to(next).normalized(),
+	_agent.get_next_path_position()    # makes the path, if one is due
+	_wish_dir = _round_obstacles(_flat_to(_next_corner(target)).normalized(),
 		minf(_flat_to(_path_end(target)).length(), LOOK_AHEAD), whom)
 	_wish_speed = Tunables.f(&"npc", &"walk_speed")
+
+
+func _on_path_changed() -> void:
+	_corner = 0
+
+
+## The next corner of the path that he has not reached or passed. The agent's own answer will not
+## do: it judges by distance in 3D from a mesh that can be half a metre off the ground, so it
+## has to be told to be generous, and then it cuts corners.
+func _next_corner(target: Vector3) -> Vector3:
+	var path := _agent.get_current_navigation_path()
+	if path.is_empty():
+		return target
+	# The start of the path is the mesh nearest to him: worth going to only if he is off it.
+	if _corner == 0 and _flat_to(path[0]).length() < ARRIVED * 0.5:
+		_corner = 1
+	while _corner > 0 and _corner < path.size() - 1:
+		var leg := path[_corner] - path[_corner - 1]
+		leg.y = 0.0
+		var to := _flat_to(path[_corner])
+		if to.length() > CORNER and to.dot(leg) > 0.0:
+			break
+		_corner += 1
+	return path[mini(_corner, path.size() - 1)]
 
 
 ## `dir`, unless something stands in the way within `room` metres: then the way past it, along
