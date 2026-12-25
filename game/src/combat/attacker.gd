@@ -65,7 +65,8 @@ func _physics_process(delta: float) -> void:
 	var lasts := Tunables.f(kind, TIMED_BY[phase])
 	if _phase_time < lasts:
 		return
-	_phase_time -= lasts
+	# Less than a tick is left over, unless a slider has just cut the phase short.
+	_phase_time = minf(_phase_time - lasts, delta)
 	match phase:
 		Phase.WINDUP:
 			phase = Phase.ACTIVE
@@ -141,12 +142,20 @@ func _is_walled_off(point: Vector3) -> bool:
 	return not _body.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
 
 
-## Where the blow lands on a target: at the height of the blow, or on the hips of someone down.
+## Where the blow lands on a target: at the height of the blow above the ground *he* stands on,
+## which on a slope is not the attacker's, or on the hips of someone who is down.
 func _blow_point(target: Node3D) -> Vector3:
 	var point := _place_of(target)
-	if not _is_down(target):
-		point.y = _body.global_position.y + Tunables.f(kind, &"height")
-	return point
+	if _is_down(target):
+		return point
+	var height := Tunables.f(kind, &"height")
+	var prop := target as LooseProp
+	if prop == null:
+		return point + Vector3.UP * height
+	# Its origin is its centre. One lying on its side is lower than it is tall: never aim
+	# under its lowest point, into the ground.
+	var lowest := prop.half_height * absf(prop.global_basis.y.y)
+	return point + Vector3.UP * maxf(height - prop.half_height, -lowest)
 
 
 ## Where a target is: for someone who is down, his hips.
