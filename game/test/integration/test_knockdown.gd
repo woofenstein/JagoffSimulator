@@ -1,0 +1,540 @@
+extends GutTest
+
+const TICK := 1.0 / 120.0
+
+var area: TestArea
+var ch: CharacterBase
+
+func before_each() -> void:
+	Tunables.reset_to_defaults()
+	area = TestArea.new()
+	add_child_autofree(area)
+	area.build()
+	ch = await _spawn(CharacterBase.new(), area.spawn_point(&"player").origin)
+
+## Adds `who` to the area standing at `at`, and waits until it is on the floor.
+func _spawn(who: CharacterBase, at: Vector3) -> CharacterBase:
+	area.add_child(who)
+	who.global_position = at
+	await wait_physics_frames(5)
+	return who
+
+## Waits until `ch` is standing again. Returns the seconds waited; fails the test on timeout.
+func _wait_for_standing(max_s: float, who: CharacterBase = ch) -> float:
+	var ticks := 0
+	while who.knockdown.state != Knockdown.State.STANDING:
+		if ticks * TICK > max_s:
+			fail_test("still not standing after %.2f s" % max_s)
+			break
+		await get_tree().physics_frame
+		ticks += 1
+	return ticks * TICK
+
+func _ground_y(x: float, z: float) -> float:
+	var ray := PhysicsRayQueryParameters3D.create(
+		Vector3(x, 60, z), Vector3(x, -10, z), Layers.WORLD)
+	var hit := area.get_world_3d().direct_space_state.intersect_ray(ray)
+	assert_false(hit.is_empty(), "no ground at %.1f, %.1f" % [x, z])
+	return hit.get("position", Vector3.ZERO).y
+
+func _static_box(size: Vector3, layer: int = Layers.WORLD) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.collision_layer = layer
+	body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	area.add_child(body)
+	return body
+
+## True if the standing capsule of `who` touches `other`.
+func _capsule_overlaps(who: CharacterBase, other: CollisionObject3D) -> bool:
+	var capsule: CollisionShape3D = who.get_node("Capsule")
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = capsule.shape
+	query.transform = capsule.global_transform
+	query.collision_mask = other.collision_layer
+	for hit in area.get_world_3d().direct_space_state.intersect_shape(query):
+		if hit["collider"] == other:
+			return true
+	return false
+
+
+func test_ragdoll_has_twelve_bodies_with_total_mass() -> void:
+	var bones := ch.rig.find_children("*", "PhysicalBone3D", true, false)
+	assert_eq(bones.size(), 12)
+	var m := 0.0
+	for b in bones: m += b.mass
+	assert_almost_eq(m, 80.0, 1.5)
+
+func test_strong_hit_goes_limp_then_stands_within_cap() -> void:
+	watch_signals(ch.knockdown)
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	assert_signal_emitted(ch.knockdown, "went_limp")
+	var waited := await _wait_for_standing(6.0 + 1.4 + 0.5)
+	assert_gt(waited, 1.2)
+	assert_signal_emitted(ch.knockdown, "got_up")
+	assert_true(ch.is_controllable())
+
+func test_weak_hit_only_staggers() -> void:
+	ch.receive_hit(Vector3(260, 0, 0), ch.global_position + Vector3.UP, self)
+	assert_eq(ch.knockdown.state, Knockdown.State.STANDING)
+	assert_false(ch.is_controllable())
+
+func test_impulse_moves_the_body() -> void:
+	var start := ch.global_position
+	ch.receive_hit(Vector3(900, 100, 0), start + Vector3.UP, self)
+	await wait_physics_frames(120)
+	assert_gt(ch.knockdown.hips_position().x - start.x, 0.8)
+
+func test_stands_up_on_the_hill() -> void:
+	ch.global_position = Vector3(0, _ground_y(0, -60) + 0.1, -60)
+	ch.receive_hit(Vector3(0, 0, 600), ch.global_position + Vector3.UP, self)
+	await _wait_for_standing(8.0)
+	assert_almost_eq(ch.global_position.y, _ground_y(ch.global_position.x, ch.global_position.z), 0.25)
+
+# Review Focus 3
+func test_hit_again_while_limp_and_while_getting_up_still_stands() -> void:
+	ch.receive_hit(Vector3(500, 0, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(60)
+	ch.receive_hit(Vector3(0, 0, 500), ch.knockdown.hips_position(), self)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	while ch.knockdown.state != Knockdown.State.GETTING_UP:
+		await wait_physics_frames(1)
+	ch.receive_hit(Vector3(-500, 0, 0), ch.knockdown.hips_position(), self)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	await _wait_for_standing(8.0)
+
+# Review Focus 2
+func test_gets_up_beside_an_obstacle_not_inside_it() -> void:
+	ch.receive_hit(Vector3(400, 0, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(180)
+	var box := _static_box(Vector3(2.0, 1.2, 4.5))          # car-sized
+	box.global_position = ch.knockdown.hips_position() + Vector3(0, 0.9, 0)
+	await _wait_for_standing(8.0)
+	assert_false(_capsule_overlaps(ch, box))
+	assert_lt(ch.velocity.length(), 1.0)                    # not launched
+
+# Review Focus 1
+func test_out_of_bounds_returns_to_a_safe_point() -> void:
+	ch.global_position = Vector3(5000, 10, 5000)            # no ground
+	ch.receive_hit(Vector3(400, 0, 0), ch.global_position, self)
+	await _wait_for_standing(8.0)
+	var safe := area.nearest_safe_point(ch.global_position)
+	assert_lt(ch.global_position.distance_to(safe), 1.0)
+
+func test_never_stays_down_under_random_hits() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for i in 20:
+		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(0, 0.6), rng.randf_range(-1, 1)).normalized()
+		ch.receive_hit(dir * rng.randf_range(300, 1800), ch.global_position + Vector3.UP, self)
+		await _wait_for_standing(8.0)
+	assert_eq(ch.knockdown.state, Knockdown.State.STANDING)
+
+
+# ---------------------------------------------------------------------------------------------
+# Beyond the plan's nine: what else could strand him, pop, or let a downed player act.
+# ---------------------------------------------------------------------------------------------
+
+func _log(what: String, value: float) -> void:
+	gut.p("%s: %.3f" % [what, value])
+
+func _flat() -> Vector3:
+	return area.spawn_point(&"straight_start").origin + Vector3(10, 0, 0)
+
+func _hips_body(who: CharacterBase = ch) -> PhysicalBone3D:
+	return who.rig.find_children("hips", "PhysicalBone3D", true, false)[0]
+
+## Waits for the state to become `state`. Fails the test after `max_s`.
+func _wait_for_state(state: Knockdown.State, max_s: float, who: CharacterBase = ch) -> void:
+	var ticks := 0
+	while who.knockdown.state != state:
+		if ticks * TICK > max_s:
+			fail_test("state %d not reached after %.2f s" % [state, max_s])
+			break
+		await get_tree().physics_frame
+		ticks += 1
+
+func _vehicle(mass: float) -> RigidBody3D:
+	var car := RigidBody3D.new()
+	car.mass = mass
+	car.freeze = true
+	car.add_to_group(&"vehicle")
+	add_child_autofree(car)
+	return car
+
+
+func test_ragdoll_bodies_touch_nothing_unless_he_is_limp() -> void:
+	var limp_mask := Layers.WORLD | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
+	var bones := ch.rig.find_children("*", "PhysicalBone3D", true, false)
+	for bone: PhysicalBone3D in bones:
+		assert_eq(bone.collision_layer, Layers.RAGDOLL, "the node's layer, %s" % bone.name)
+		assert_eq(bone.collision_mask, limp_mask, "the node's mask, %s" % bone.name)
+		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), 0, "standing, %s" % bone.name)
+		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), 0, "standing, %s" % bone.name)
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	for bone: PhysicalBone3D in bones:
+		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), Layers.RAGDOLL, "limp, %s" % bone.name)
+		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), limp_mask, "limp, %s" % bone.name)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	for bone: PhysicalBone3D in bones:
+		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), 0, "getting up, %s" % bone.name)
+		assert_eq(PhysicsServer3D.body_get_collision_mask(bone.get_rid()), 0, "getting up, %s" % bone.name)
+	await _wait_for_standing(2.0)
+	for bone: PhysicalBone3D in bones:
+		assert_eq(PhysicsServer3D.body_get_collision_layer(bone.get_rid()), 0, "up again, %s" % bone.name)
+
+func test_hit_on_flat_ground_ends_by_coming_to_rest_not_by_the_cap() -> void:
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	var waited := await _wait_for_standing(8.0)
+	_log("460 N.s on the flat: seconds down", waited)
+	assert_lt(waited, Tunables.f(&"ragdoll", &"max_limp_time"))
+
+func test_stands_up_where_he_came_to_rest() -> void:
+	ch.global_position = Vector3(0, _ground_y(0, -60) + 0.1, -60)
+	ch.receive_hit(Vector3(0, 0, 600), ch.global_position + Vector3.UP, self)
+	var lay := Vector3.ZERO
+	while ch.knockdown.state == Knockdown.State.LIMP:
+		lay = ch.knockdown.hips_position()
+		await get_tree().physics_frame
+	await _wait_for_standing(2.0)
+	var stood := ch.global_position
+	_log("hill: metres from where he lay to where he stood", Vector2(stood.x - lay.x, stood.z - lay.z).length())
+	assert_lt(Vector2(stood.x - lay.x, stood.z - lay.z).length(), Knockdown.RING_MAX + 0.1)
+
+func test_body_follows_the_hips_while_limp() -> void:
+	ch.receive_hit(Vector3(900, 100, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(90)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	assert_lt(ch.global_position.distance_to(ch.knockdown.hips_position()), 0.5)
+	assert_true(ch.get_node("Capsule").disabled, "capsule off while limp")
+	await _wait_for_standing(8.0)
+	assert_false(ch.get_node("Capsule").disabled, "capsule back on")
+
+func test_capped_impulse_cannot_throw_any_bone_faster_than_twice_the_body() -> void:
+	ch.knockdown.knock_down(Vector3(1e9, 0, 0), ch.global_position + Vector3.UP * 1.6)
+	await get_tree().physics_frame                       # bodies report their speed after a step
+	await get_tree().physics_frame
+	var limit := 2.0 * Tunables.f(&"ragdoll", &"max_impulse") / 79.0
+	var momentum := Vector3.ZERO
+	var fastest := 0.0
+	for bone: PhysicalBone3D in ch.rig.find_children("*", "PhysicalBone3D", true, false):
+		fastest = maxf(fastest, bone.linear_velocity.length())
+		momentum += bone.linear_velocity * bone.mass
+	_log("capped hit: fastest bone (m/s)", fastest)
+	_log("capped hit: momentum along the hit (N.s)", momentum.x)
+	assert_lt(fastest, limit)
+	# All of the capped impulse and no more, less what a tick or two of the ground took.
+	assert_almost_eq(momentum.x, Tunables.f(&"ragdoll", &"max_impulse"), 60.0)
+	await _wait_for_standing(8.0)
+
+func test_gets_up_beside_a_vehicle_not_inside_it() -> void:
+	ch.receive_hit(Vector3(400, 0, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(180)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP, "still down when the car arrives")
+	var car := _static_box(Vector3(2.0, 1.2, 4.5), Layers.VEHICLE)
+	car.global_position = ch.knockdown.hips_position() + Vector3(0, 0.9, 0)
+	await _wait_for_standing(8.0)
+	assert_false(_capsule_overlaps(ch, car))
+	assert_lt(Vector2(ch.global_position.x - car.global_position.x,
+		ch.global_position.z - car.global_position.z).length(), Knockdown.RING_MAX + 0.1, "beside it")
+	assert_lt(ch.velocity.length(), 1.0)
+
+func test_knockdown_starts_exactly_at_the_knockdown_impulse() -> void:
+	var line := Tunables.f(&"ragdoll", &"knockdown_impulse")
+	ch.receive_hit(Vector3(line - 1.0, 0, 0), ch.global_position + Vector3.UP, self)
+	assert_eq(ch.knockdown.state, Knockdown.State.STANDING)
+	var other: CharacterBase = await _spawn(CharacterBase.new(), ch.global_position + Vector3(4, 0, 0))
+	other.receive_hit(Vector3(line, 0, 0), other.global_position + Vector3.UP, self)
+	assert_eq(other.knockdown.state, Knockdown.State.LIMP)
+	await _wait_for_standing(8.0, other)
+
+func test_vehicle_knocks_down_by_speed_alone() -> void:
+	var car := _vehicle(1450.0)
+	ch.receive_impact(Vector3(2.4, 0, 0), ch.global_position + Vector3.UP * 0.5, car)
+	assert_eq(ch.knockdown.state, Knockdown.State.STANDING, "below vehicle_knockdown_speed")
+	assert_false(ch.is_controllable(), "staggered instead")
+	var other: CharacterBase = await _spawn(CharacterBase.new(), ch.global_position + Vector3(4, 0, 0))
+	# 80 kg * 2.6 m/s * 0.6 = 125 N.s, well under knockdown_impulse: the speed decides.
+	other.receive_impact(Vector3(2.6, 0, 0), other.global_position + Vector3.UP * 0.5, car)
+	assert_eq(other.knockdown.state, Knockdown.State.LIMP, "at vehicle_knockdown_speed")
+	await _wait_for_standing(8.0, other)
+
+func test_other_impacts_follow_the_impulse_rule() -> void:
+	var can := LooseProp.make(&"trash_can")
+	add_child_autofree(can)
+	can.global_position = Vector3(0, 50, 30)
+	# 9 kg * 20 m/s * 0.6 = 108 N.s
+	ch.receive_impact(Vector3(20, 0, 0), ch.global_position + Vector3.UP, can)
+	assert_eq(ch.knockdown.state, Knockdown.State.STANDING)
+	assert_false(ch.is_controllable())
+	var slab := RigidBody3D.new()
+	slab.mass = 500.0
+	slab.freeze = true
+	add_child_autofree(slab)
+	var other: CharacterBase = await _spawn(CharacterBase.new(), ch.global_position + Vector3(4, 0, 0))
+	# The lighter of the two masses counts: 80 kg * 6 m/s * 0.6 = 288 N.s, then 7 m/s = 336 N.s.
+	other.receive_impact(Vector3(6, 0, 0), other.global_position + Vector3.UP, slab)
+	assert_eq(other.knockdown.state, Knockdown.State.STANDING)
+	await wait_seconds(Tunables.f(&"combat", &"stagger_time") + 0.1)
+	other.receive_impact(Vector3(7, 0, 0), other.global_position + Vector3.UP, slab)
+	assert_eq(other.knockdown.state, Knockdown.State.LIMP)
+	await _wait_for_standing(8.0, other)
+
+func test_stagger_then_knockdown_leaves_him_controllable_after_getting_up() -> void:
+	ch.receive_hit(Vector3(260, 0, 0), ch.global_position + Vector3.UP, self)
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	assert_false(ch.is_controllable())
+	await _wait_for_standing(8.0)
+	assert_true(ch.is_controllable())
+	assert_eq(ch.velocity, Vector3.ZERO)
+
+func test_weak_hit_while_down_changes_nothing() -> void:
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	watch_signals(ch)
+	ch.receive_hit(Vector3(100, 0, 0), ch.global_position, self)
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	assert_signal_not_emitted(ch, "staggered")
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	ch.receive_hit(Vector3(100, 0, 0), ch.global_position, self)
+	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
+	assert_signal_not_emitted(ch, "staggered")
+	await _wait_for_standing(2.0)
+	assert_true(ch.is_controllable())
+
+func test_limp_or_rising_player_cannot_walk_jump_stumble_or_push() -> void:
+	var p := Player.new()
+	p.use_input = false
+	p.rng.seed = 5
+	await _spawn(p, Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z))
+	Tunables.set_value(&"drunk", &"level", 1.0)
+	Tunables.set_value(&"drunk", &"stumble_chance", 2.0)
+	p.intent.move = Vector2(0, 1)
+	p.intent.run = true
+	p.intent.jump = true
+	p.receive_hit(Vector3(460, 0, 0), p.global_position + Vector3.UP, self)
+	while p.knockdown.state == Knockdown.State.LIMP:
+		assert_eq(p.velocity, Vector3.ZERO, "limp")
+		assert_false(p.is_controllable())
+		await get_tree().physics_frame
+	# A cone right where a step forward would carry him.
+	var cone := LooseProp.make(&"cone")
+	area.add_child(cone)
+	cone.global_position = p.global_position + Vector3(0, cone.half_height + 0.005, -0.6)
+	var stood_at := p.global_position
+	var cone_at := cone.global_position
+	while p.knockdown.state == Knockdown.State.GETTING_UP:
+		assert_eq(p.velocity, Vector3.ZERO, "getting up")
+		assert_eq(p.global_position, stood_at, "getting up")
+		assert_false(p.is_controllable())
+		await get_tree().physics_frame
+	assert_lt(cone.global_position.distance_to(cone_at), 0.02, "cone untouched while he got up")
+	# Standing again with the stick still held, he sets off.
+	assert_true(p.is_controllable())
+	await wait_physics_frames(60)
+	assert_gt(p.global_position.distance_to(stood_at), 0.3, "walks again once up")
+
+func test_jump_asked_for_just_before_the_hit_is_not_carried_out_after_getting_up() -> void:
+	var p := Player.new()
+	p.use_input = false
+	p.rng.seed = 5
+	await _spawn(p, Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z))
+	Tunables.set_value(&"drunk", &"level", 1.0)          # his moves now arrive 0.25 s late
+	Tunables.set_value(&"drunk", &"stumble_chance", 0.0)
+	await wait_physics_frames(3)
+	p.intent.jump = true
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	p.intent.jump = false
+	p.receive_hit(Vector3(460, 0, 0), p.global_position + Vector3.UP, self)
+	await _wait_for_standing(8.0, p)
+	var highest := 0.0
+	for i in 60:
+		await get_tree().physics_frame
+		highest = maxf(highest, p.velocity.y)
+	assert_lt(highest, 0.5, "no jump left over from before the hit")
+
+func test_follow_node_never_jumps() -> void:
+	var follow := ch.knockdown.follow_node()
+	await wait_physics_frames(2)
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position + Vector3.UP)    # just collapses
+	var last := follow.global_position
+	var last_state := ch.knockdown.state
+	var worst := 0.0
+	var worst_at_change := 0.0
+	var changes := 0
+	var ticks := 0
+	while ch.knockdown.state != Knockdown.State.STANDING or ticks < 5:
+		await get_tree().physics_frame
+		ticks += 1
+		var step := follow.global_position.distance_to(last)
+		worst = maxf(worst, step)
+		if ch.knockdown.state != last_state or ticks == 1:
+			worst_at_change = maxf(worst_at_change, step)
+			changes += 1
+			last_state = ch.knockdown.state
+		elif changes == 3:
+			ticks = maxi(ticks, 0)
+		last = follow.global_position
+		if ticks > 1200:
+			fail_test("never stood")
+			break
+	_log("follow node: largest step in one tick (m)", worst)
+	_log("follow node: largest step on a tick the state changed (m)", worst_at_change)
+	assert_eq(changes, 3, "limp, getting up, standing")
+	assert_lt(worst, 0.06, "a collapse under gravity moves the hips under 5 m/s")
+	assert_lt(worst_at_change, 0.01)
+	assert_lt(follow.global_position.distance_to(ch.knockdown.hips_position()), 0.001)
+
+func test_shown_skeleton_matches_the_follow_node_and_never_pops() -> void:
+	var skeleton := ch.rig.skeleton
+	var pelvis := skeleton.find_bone("pelvis")
+	var offset := _hips_body().body_offset.origin
+	var shown: Array[Vector3] = []
+	skeleton.skeleton_updated.connect(func() -> void:
+		shown.append(skeleton.global_transform * skeleton.get_bone_global_pose(pelvis) * offset))
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position + Vector3.UP)
+	var worst_step := 0.0
+	var worst_gap := 0.0
+	var seen := 0
+	while ch.knockdown.state != Knockdown.State.STANDING:
+		await get_tree().physics_frame
+		await get_tree().process_frame
+		for i in range(maxi(seen, 1), shown.size()):
+			worst_step = maxf(worst_step, shown[i].distance_to(shown[i - 1]))
+		seen = shown.size()
+		if not shown.is_empty():
+			worst_gap = maxf(worst_gap, shown[-1].distance_to(ch.knockdown.follow_node().global_position))
+	_log("shown hips: largest step between two skeleton updates (m)", worst_step)
+	_log("shown hips: furthest from the follow node (m)", worst_gap)
+	assert_gt(shown.size(), 100, "the skeleton was updated all the way through")
+	assert_lt(worst_step, 0.12)
+	assert_lt(worst_gap, 0.12)
+
+func test_hit_on_the_tick_he_spawns_or_just_after_a_teleport_does_not_fling_him() -> void:
+	for wait in [-1, 0, 1, 2]:
+		var who := CharacterBase.new()
+		area.add_child(who)
+		who.global_position = area.spawn_point(&"player").origin + Vector3(3 + 2 * wait, 0, 0)
+		if wait >= 0:
+			await wait_physics_frames(10)
+			who.global_position += Vector3(0, 0, 3)    # teleport, then hit `wait` ticks later
+			for i in wait:
+				await get_tree().physics_frame
+		var start := who.global_position
+		who.knockdown.knock_down(Vector3.ZERO, start)
+		assert_eq(who.knockdown.state, Knockdown.State.LIMP)
+		var fastest := 0.0
+		for i in 20:
+			await get_tree().physics_frame
+			for bone: PhysicalBone3D in who.rig.find_children("*", "PhysicalBone3D", true, false):
+				fastest = maxf(fastest, bone.linear_velocity.length())
+		_log("zero hit %d ticks after a move: fastest bone (m/s)" % wait, fastest)
+		assert_lt(fastest, 6.0, "ticks after the move: %d" % wait)
+		assert_lt(who.knockdown.hips_position().distance_to(start + Vector3.UP), 1.0)
+		await _wait_for_standing(8.0, who)
+		who.free()
+
+func test_hit_on_the_tick_he_stands_goes_limp_again_and_still_stands() -> void:
+	var again := [true]
+	ch.knockdown.got_up.connect(func() -> void:
+		if again[0]:
+			again[0] = false
+			ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self))
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
+	await _wait_for_state(Knockdown.State.LIMP, 2.0)
+	assert_false(again[0], "hit from inside got_up")
+	assert_true(ch.get_node("Capsule").disabled)
+	await _wait_for_standing(8.0)
+	assert_true(ch.is_controllable())
+
+func test_hit_from_inside_a_physics_callback() -> void:
+	var sensor := Area3D.new()
+	sensor.collision_layer = 0
+	sensor.collision_mask = Layers.CHARACTER
+	var shape := CollisionShape3D.new()
+	shape.shape = SphereShape3D.new()
+	sensor.add_child(shape)
+	sensor.body_entered.connect(func(body: Node3D) -> void:
+		(body as CharacterBase).receive_hit(Vector3(460, 0, 0), body.global_position + Vector3.UP, sensor))
+	area.add_child(sensor)
+	sensor.global_position = ch.global_position + Vector3.UP
+	await wait_physics_frames(5)
+	assert_ne(ch.knockdown.state, Knockdown.State.STANDING, "the sensor's hit landed")
+	await _wait_for_standing(8.0)
+
+func test_broken_numbers_never_reach_him() -> void:
+	ch.receive_hit(Vector3(NAN, 0, 0), ch.global_position, self)
+	ch.receive_impact(Vector3(INF, 0, 0), ch.global_position, self)
+	ch.stagger(Vector3(NAN, NAN, NAN))
+	await wait_physics_frames(3)
+	assert_true(ch.global_position.is_finite())
+	assert_true(ch.is_controllable(), "ignored altogether")
+	ch.knockdown.knock_down(Vector3(INF, NAN, 0), Vector3(NAN, 0, 0))
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	await _wait_for_standing(8.0)
+	assert_true(ch.global_position.is_finite())
+	assert_true(ch.knockdown.hips_position().is_finite())
+
+func test_body_that_stops_being_anywhere_stands_at_a_safe_point() -> void:
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(30)
+	_hips_body().global_position = Vector3(NAN, NAN, NAN)
+	await _wait_for_standing(Tunables.f(&"ragdoll", &"get_up_time") + 0.5)
+	assert_true(ch.global_position.is_finite())
+	assert_lt(ch.global_position.distance_to(area.nearest_safe_point(ch.global_position)), 1.0)
+
+func test_stands_even_if_the_area_is_gone() -> void:
+	var holder := Node3D.new()
+	add_child_autofree(holder)
+	var who := CharacterBase.new()
+	holder.add_child(who)
+	who.global_position = area.spawn_point(&"player").origin + Vector3(3, 0, 0)
+	await wait_physics_frames(5)
+	var stood := who.global_position
+	who.global_position = Vector3(5000, 10, 5000)
+	who.receive_hit(Vector3(400, 0, 0), who.global_position, self)
+	await wait_physics_frames(30)
+	area.free()
+	var waited := await _wait_for_standing(8.0, who)
+	_log("no area: seconds down", waited)
+	assert_lt(who.global_position.distance_to(stood), 0.5, "back on the last floor he stood on")
+
+func test_settled_body_can_be_pushed_again() -> void:
+	Tunables.set_value(&"ragdoll", &"rest_time", 3.0)
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position + Vector3.UP)
+	await wait_physics_frames(300)                       # long enough for the engine to sleep it
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	var lay := ch.knockdown.hips_position()
+	ch.receive_hit(Vector3(500, 0, 0), lay, self)
+	await wait_physics_frames(40)
+	assert_gt(ch.knockdown.hips_position().x - lay.x, 0.3)
+	await _wait_for_standing(8.0)
+
+func test_limp_and_get_up_times_are_read_live() -> void:
+	Tunables.set_value(&"ragdoll", &"rest_time", 3.0)
+	Tunables.set_value(&"ragdoll", &"min_limp_time", 5.0)
+	ch.receive_hit(Vector3(460, 0, 0), ch.global_position + Vector3.UP, self)
+	await wait_physics_frames(270)                       # 2.25 s: neither rule lets him up yet
+	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
+	Tunables.set_value(&"ragdoll", &"max_limp_time", 2.0)
+	await wait_physics_frames(2)
+	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP, "max_limp_time wins over min_limp_time")
+	Tunables.set_value(&"ragdoll", &"get_up_time", 0.3)
+	await wait_physics_frames(40)
+	assert_eq(ch.knockdown.state, Knockdown.State.STANDING)
+
+func test_body_mass_is_read_at_each_knockdown() -> void:
+	Tunables.set_value(&"ragdoll", &"body_mass", 120.0)
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
+	var m := 0.0
+	for bone: PhysicalBone3D in ch.rig.find_children("*", "PhysicalBone3D", true, false):
+		m += bone.mass
+	assert_almost_eq(m, 120.0, 2.0)
+	await _wait_for_standing(8.0)

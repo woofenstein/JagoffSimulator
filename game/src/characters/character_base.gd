@@ -16,6 +16,8 @@ const RIG_SCENE: PackedScene = preload("res://src/characters/character_rig.tscn"
 const MAX_VEHICLE_CONTACTS := 4
 
 var rig: CharacterRig
+## Takes over when he is hit hard: limp, at rest, getting up.
+var knockdown: Knockdown
 ## Radians about +Y. 0 faces -Z, positive is to the left.
 var facing_yaw: float = 0.0:
 	set(value):
@@ -54,20 +56,34 @@ func _init() -> void:
 	_vehicle_query.collision_mask = Layers.VEHICLE
 	rig = RIG_SCENE.instantiate()
 	add_child(rig)
+	knockdown = Knockdown.new()
+	knockdown.name = "Knockdown"
+	add_child(knockdown)
+	knockdown.went_limp.connect(_stop_dead)
+	knockdown.got_up.connect(_stop_dead)
+
+
+func _ready() -> void:
+	knockdown.setup(self, _find_area())
 
 
 func _physics_process(delta: float) -> void:
+	if knockdown.state != Knockdown.State.STANDING:
+		return    # limp or getting up: `knockdown` has the body
 	_stagger_left = maxf(_stagger_left - delta, 0.0)
 	_decide(delta)
 	_move(delta)
 
 
 func is_controllable() -> bool:
-	return _stagger_left <= 0.0
+	return knockdown.state == Knockdown.State.STANDING and _stagger_left <= 0.0
 
 
 ## Knocks the character off balance: it slides along `impulse` (N.s) and cannot act for a while.
+## Does nothing to a character that is limp or getting up.
 func stagger(impulse: Vector3) -> void:
+	if knockdown.state != Knockdown.State.STANDING or not impulse.is_finite():
+		return
 	_stagger_left = Tunables.f(&"combat", &"stagger_time")
 	var push := impulse * Tunables.f(&"combat", &"stagger_speed_per_impulse")
 	velocity += Vector3(push.x, 0.0, push.z)
@@ -76,22 +92,60 @@ func stagger(impulse: Vector3) -> void:
 	staggered.emit()
 
 
-## `impulse` in N.s, `at` in world coordinates.
-func receive_hit(impulse: Vector3, _at: Vector3, _source: Node) -> void:
-	stagger(impulse)
+## A blow of `impulse` (N.s) landing at `at` (world coordinates). Hard enough, from something
+## that can knock him down, sends him limp; anything less staggers him.
+func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
+	if not impulse.is_finite():
+		return    # a broken number must never reach his position
+	if impulse.length() >= Tunables.f(&"ragdoll", &"knockdown_impulse") \
+			and can_be_knocked_down_by(source):
+		knockdown.knock_down(impulse, at)
+	else:
+		stagger(impulse)
 
 
 ## Something ran into the character. `rel_velocity` is its velocity relative to the character.
+## A vehicle knocks him down by its speed alone, however little it weighs.
 func receive_impact(rel_velocity: Vector3, at: Vector3, source: Node) -> void:
+	if not rel_velocity.is_finite():
+		return
 	var mass := Tunables.f(&"ragdoll", &"body_mass")
 	if source is RigidBody3D:
 		mass = minf(mass, (source as RigidBody3D).mass)
-	var impulse := rel_velocity * mass * Tunables.f(&"ragdoll", &"vehicle_impulse_scale")
-	receive_hit(impulse.limit_length(Tunables.f(&"ragdoll", &"max_impulse")), at, source)
+	var impulse := (rel_velocity * mass * Tunables.f(&"ragdoll", &"vehicle_impulse_scale")) \
+		.limit_length(Tunables.f(&"ragdoll", &"max_impulse"))
+	if not (is_instance_valid(source) and source.is_in_group(&"vehicle")):
+		receive_hit(impulse, at, source)
+	elif rel_velocity.length() >= Tunables.f(&"ragdoll", &"vehicle_knockdown_speed") \
+			and can_be_knocked_down_by(source):
+		knockdown.knock_down(impulse, at)
+	else:
+		stagger(impulse)
 
 
 func can_be_knocked_down_by(_source: Node) -> bool:
 	return true
+
+
+## Going limp and standing up again both start from nothing: no slide, no stagger, no jump.
+func _stop_dead() -> void:
+	velocity = Vector3.ZERO
+	_stagger_left = 0.0
+	_jumping = false
+
+
+## The test area this character is in: an ancestor, or a child of one (the main scene keeps
+## the area beside the characters). Null if there is none.
+func _find_area() -> TestArea:
+	var node := get_parent()
+	while node != null:
+		if node is TestArea:
+			return node
+		for child in node.get_children():
+			if child is TestArea:
+				return child
+		node = node.get_parent()
+	return null
 
 
 ## Sets `_wish_dir`, `_wish_speed`, `_turn_rate` and `_wish_jump` for this tick.

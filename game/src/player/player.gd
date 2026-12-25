@@ -46,7 +46,9 @@ func _physics_process(delta: float) -> void:
 		intent = InputReader.read_player()
 		intent.look += _mouse_look
 		_mouse_look = Vector2.ZERO
-	if vehicle != null:
+	# Riding, limp or getting up, he does not walk, and moves asked for meanwhile are dropped
+	# rather than carried out late.
+	if vehicle != null or knockdown.state != Knockdown.State.STANDING:
 		_pending.clear()
 		_current = Move.new()
 		return

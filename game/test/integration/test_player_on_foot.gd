@@ -240,9 +240,10 @@ func test_drunk_level_does_nothing_in_a_vehicle() -> void:
 func test_hit_staggers_and_shoves_away() -> void:
 	watch_signals(player)
 	var x0 := player.global_position.x
-	player.receive_hit(Vector3(300, 0, 0), player.global_position + Vector3.UP, self)
+	# Just under ragdoll.knockdown_impulse (300): from there up a hit knocks him down instead.
+	player.receive_hit(Vector3(290, 0, 0), player.global_position + Vector3.UP, self)
 	assert_signal_emitted(player, "staggered")
-	assert_almost_eq(player.velocity.x, 3.6, 0.001)
+	assert_almost_eq(player.velocity.x, 3.48, 0.001)
 	await wait_physics_frames(60)
 	assert_gt(player.global_position.x - x0, 0.3)
 
