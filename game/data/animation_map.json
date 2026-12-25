@@ -1,0 +1,14 @@
+{
+	"idle": {"clip": "Idle_Loop", "loop": true, "fallback": ""},
+	"walk": {"clip": "Walk_Loop", "loop": true, "fallback": ""},
+	"run": {"clip": "Jog_Fwd_Loop", "loop": true, "fallback": ""},
+	"jump": {"clip": "Jump_Loop", "loop": true, "fallback": ""},
+	"shove": {"clip": "Push_Loop", "loop": true, "fallback": "punch"},
+	"punch": {"clip": "Punch_Cross", "loop": false, "fallback": ""},
+	"kick": {"clip": "", "loop": false, "fallback": "punch"},
+	"stagger": {"clip": "Hit_Chest", "loop": false, "fallback": ""},
+	"lay": {"clip": "", "loop": true, "fallback": "get_up"},
+	"get_up": {"clip": "LayToIdle", "loop": false, "fallback": "idle"},
+	"sit": {"clip": "Driving_Loop", "loop": true, "fallback": ""},
+	"ride": {"clip": "", "loop": true, "fallback": "sit"}
+}
