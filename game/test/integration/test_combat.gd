@@ -31,8 +31,7 @@ func after_all() -> void:
 
 
 ## A new attacker and a new victim, both standing. The old ones leave the scene but are freed
-## only after the test: GUT hangs on looking up a watched object once a few others it watched
-## have been freed.
+## only after the test: freeing several objects under `watch_signals()` in one test hung GUT.
 func _reset(attacker: CharacterBase = null) -> void:
 	for old: Variant in [a, v]:
 		if is_instance_valid(old) and old.get_parent() == self:
@@ -328,13 +327,31 @@ func test_kick_sends_a_rising_man_limp_again_and_he_still_stands_up() -> void:
 	assert_signal_emit_count(a.attacker, "hit_landed", 1)
 	await _wait_for_state(v, Knockdown.State.STANDING, KICK_KNOCKDOWN_CAP)
 
+func test_weak_kick_on_a_rising_man_lands_but_he_goes_on_getting_up() -> void:
+	v.receive_hit(Vector3(0, 0, -400), v.global_position + Vector3.UP, self)
+	await _wait_for_state(v, Knockdown.State.GETTING_UP, KICK_KNOCKDOWN_CAP)
+	_stand_over(0.8)
+	watch_signals(v.knockdown)
+	a.attacker.impulse_scale = 0.5
+	a.attacker.start(&"kick")
+	await wait_physics_frames(60)
+	assert_signal_emit_count(a.attacker, "hit_landed", 1)
+	assert_eq(v.knockdown.state, Knockdown.State.GETTING_UP)
+	assert_signal_not_emitted(v.knockdown, "went_limp")
+
 func test_a_rising_man_is_aimed_at_where_his_hips_are_not_where_he_will_stand() -> void:
 	Tunables.set_value(&"kick", &"windup", 0.05)
-	v.receive_hit(Vector3(0, 0, 400), v.global_position + Vector3.UP, self)    # onto his back
+	# Laid on his back a little above the floor, so he gets up with the clip, which stands him
+	# to one side of where his hips lay.
+	v.global_position.y = 0.3
+	v.rig.play(&"lay", 0.0)
+	await wait_physics_frames(3)
+	v.knockdown.knock_down(Vector3.ZERO, v.global_position)
 	await _wait_for_state(v, Knockdown.State.GETTING_UP, KICK_KNOCKDOWN_CAP)
 	var hips := v.knockdown.hips_position()
 	var aside := v.global_position - hips
 	aside.y = 0.0
+	gut.p("stand point %.3f m from his hips" % aside.length())
 	assert_gt(aside.length(), 0.25, "he will stand to one side of his hips")
 	var forward := aside.normalized().rotated(Vector3.UP, PI / 2.0)
 	a.facing_yaw = atan2(-forward.x, -forward.z)
@@ -422,6 +439,20 @@ func test_attack_in_the_air_plays_on_through_the_landing() -> void:
 	await wait_physics_frames(2)
 	assert_ne(player.attacker.phase, Attacker.Phase.IDLE, "landed before the kick was over")
 	assert_eq(player.rig._action, &"kick")
+
+func test_jump_during_an_attack_leaves_the_ground_but_not_the_attack() -> void:
+	var player := Player.new()
+	player.use_input = false
+	await _reset(player)
+	assert_true(player.attacker.start(&"kick"))
+	await wait_physics_frames(5)
+	player.intent.jump = true
+	await wait_physics_frames(2)
+	player.intent.jump = false
+	await wait_physics_frames(10)
+	assert_gt(player.global_position.y, 0.1)
+	assert_eq(player.rig._action, &"kick")
+	assert_eq(player.attacker.phase, Attacker.Phase.WINDUP)
 
 func test_keys_mouse_and_gamepad_start_every_attack() -> void:
 	await _reset(Player.new())    # reads real input
