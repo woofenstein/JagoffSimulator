@@ -25,6 +25,8 @@
 - **Controls:** every gameplay action has a keyboard/mouse binding and a gamepad binding. The tuning panel and drunk slider need only mouse and keyboard; a gamepad button opens and closes the panel.
 - **Performance:** 60 frames per second on the owner's machine; frame times are logged so the mid-range target (GTX 1660 / RTX 3050 class at 1080p) can be estimated.
 - **Commits:** one commit per task at minimum, by path. End commit messages with the attribution line the harness supplies.
+- **Live tuning:** controllers read `Tunables.f()` every tick, or update on the `changed` signal. Nothing caches a tunable at start-up, so a slider change takes effect while playing.
+- **Test isolation:** every test script calls `Tunables.reset_to_defaults()` in `before_each`.
 - **No audio** in this stage.
 - **Deviation from spec B3:** the car and the bike are built from plain boxes and cylinders in code instead of downloaded CC0 models. It needs no download and suits a gray test area; the owner is told at hand-off.
 - **Units:** metres, seconds, kilograms, newtons, degrees in data files; radians only inside maths.
@@ -389,7 +391,7 @@ Expected: PASS, 8 tests.
 - Consumes: `Layers`.
 - Produces: `class_name TestArea extends Node3D`:
   - `func build() -> void` (idempotent; creates all geometry, collision, labels, navmesh)
-  - `func spawn_point(name: StringName) -> Transform3D` for `&"player"`, `&"car_hill"`, `&"car_cross"`, `&"car_straight"`, `&"bike"`, `&"straight_start"`
+  - `func spawn_point(name: StringName) -> Transform3D` for `&"player"` (the intersection), `&"car_hill"` (parking lane on the hill at z = -40, facing uphill), `&"car_cross"` (cross street at x = -65, facing +X), `&"car_straight"` (at `straight_start`, in the 3.3 m lane, facing +X), `&"bike"` (cross-street sidewalk near the intersection), `&"straight_start"`
   - `func ramp_base(grade_pct: int) -> Transform3D`
   - `func pedestrian_routes() -> Array[PackedVector3Array]` (two closed loops on sidewalks)
   - `func nearest_safe_point(pos: Vector3) -> Vector3` (closest point on the navmesh)
@@ -413,6 +415,7 @@ Expected: PASS, 8 tests.
 | `STRAIGHT_LEN` | 2500 m flat, parallel to the cross street, 40 m south of it, running toward +X from `straight_start` |
 | `STRAIGHT_LANES` | four lanes side by side: 2.7, 3.0, 3.3, 3.6 m, each labelled |
 | `RAMP_GRADES` | 10, 15, 20, 25, 30, 35, 40 percent; each ramp 30 m long, 8 m wide, labelled |
+| apron and wall | a flat ground apron extends 60 m beyond every edge of the area, ringed by a static wall 3 m high, so nothing can leave the world by driving or rolling |
 | houses | plain boxes 5 x 9 x 10 m in stepped rows on both sides of the hill |
 | potholes | 4 on the cross street, 2 on the hill; 0.6 to 1.2 m across, 0.08 to 0.15 m deep |
 | props | 8 cones, 4 trash cans, 3 parking chairs |
@@ -485,6 +488,13 @@ func test_navmesh_and_routes() -> void:
 	var p := area.nearest_safe_point(Vector3(0, -80, 0))
 	assert_almost_eq(p.y, _ground_y(p.x, p.z), 0.3)
 
+func test_area_is_walled_in() -> void:
+	var s := area.spawn_point(&"straight_start").origin
+	var q := PhysicsRayQueryParameters3D.create(Vector3(s.x + 100, 1.5, s.z), Vector3(s.x + 4000, 1.5, s.z), Layers.WORLD)
+	assert_false(area.get_world_3d().direct_space_state.intersect_ray(q).is_empty())
+	q = PhysicsRayQueryParameters3D.create(Vector3(0, 1.5, 20), Vector3(-4000, 1.5, 20), Layers.WORLD)
+	assert_false(area.get_world_3d().direct_space_state.intersect_ray(q).is_empty())
+
 func test_build_is_idempotent() -> void:
 	var n := area.get_child_count()
 	area.build()
@@ -501,7 +511,7 @@ Expected: FAIL, `TestArea` not found.
 - [ ] **Step 4: Run the tests**
 
 Run: `bash tools/test.sh -gtest=res://test/integration/test_test_area.gd`
-Expected: PASS, 8 tests.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit.**
 
@@ -715,6 +725,27 @@ func test_drunk_level_changes_the_path_on_foot() -> void:
 		max_dev = maxf(max_dev, absf(player.global_position.x - x0))
 	assert_gt(max_dev, 0.4)
 
+func test_run_speed_change_applies_while_running() -> void:
+	await _run(Vector2(0, 1), true, 2.0)
+	Tunables.set_value(&"player", &"run_speed", 7.0)
+	await _run(Vector2(0, 1), true, 2.0)
+	assert_almost_eq(_flat_speed(), 7.0, 0.35)
+
+# One-way collision under Jolt: Task 12 depends on this.
+func test_vehicle_layer_body_blocks_the_player_but_is_not_blocked_by_him() -> void:
+	var parked := _rigid_box(Vector3(2, 1.2, 4.5), 1450.0, Layers.VEHICLE, Layers.WORLD | Layers.VEHICLE | Layers.PROP)
+	parked.global_position = player.global_position + Vector3(0, 0.7, -3.0)
+	parked.freeze = true
+	await _run(Vector2(0, 1), false, 4.0)
+	assert_gt(player.global_position.z, parked.global_position.z + 2.0)     # stopped by it
+	_place(Vector3(20, 0, 20))
+	var mover := _rigid_box(Vector3(2, 1.2, 4.5), 1450.0, Layers.VEHICLE, Layers.WORLD | Layers.VEHICLE | Layers.PROP)
+	mover.global_position = player.global_position + Vector3(0, 0.7, 12.0)
+	mover.linear_velocity = Vector3(0, 0, -10.0)
+	await wait_physics_frames(180)
+	assert_lt(mover.global_position.z, player.global_position.z - 2.0)       # went through him
+	assert_lt(mover.linear_velocity.z, -6.0)                                 # and was not stopped
+
 func test_stagger_removes_control_for_stagger_time() -> void:
 	player.stagger(Vector3(300, 0, 0))
 	assert_false(player.is_controllable())
@@ -726,7 +757,7 @@ func test_stagger_removes_control_for_stagger_time() -> void:
 
 - [ ] **Step 7: Implement `CharacterBase`, `Player`, `InputReader.read_player()`.** `Player` reads `InputReader` only when `use_input` is true. Mouse motion adds to `intent.look` scaled by `camera.mouse_sens`; the `look_*` actions add `camera.stick_sens * delta`.
 
-- [ ] **Step 8: Run both test files.** Expected: PASS, 6 + 8 tests.
+- [ ] **Step 8: Run both test files.** Expected: PASS, 6 + 10 tests. If `test_vehicle_layer_body_blocks_the_player_but_is_not_blocked_by_him` fails because Jolt does not treat the masks one-way, use the fallback: remove `VEHICLE` from the character capsule's mask, and before each move have `CharacterBase` shape-cast its capsule along the intended motion against layer `VEHICLE` and stop at the hit. Keep the test as written.
 
 - [ ] **Step 9: Commit.**
 
@@ -764,6 +795,11 @@ func test_does_not_pass_through_a_wall_behind_the_player() -> void:
 	assert_lt(rig.current_distance(), 1.3)
 	assert_lt(rig.camera.global_position.z, wall.global_position.z)
 
+func test_distance_change_applies_live() -> void:
+	Tunables.set_value(&"camera", &"foot_distance", 6.0)
+	await wait_physics_frames(60)
+	assert_almost_eq(rig.current_distance(), 6.0, 0.15)
+
 func test_yaw_drives_player_movement_direction() -> void:
 	rig.apply_look(Vector2(90, 0))
 	await wait_physics_frames(2)
@@ -781,8 +817,9 @@ func test_vehicle_mode_uses_car_distance_and_swings_behind_velocity() -> void:
 
 - [ ] **Step 2: Run it to make sure it fails.** Expected: FAIL, `CameraRig` not found.
 - [ ] **Step 3: Implement `CameraRig`.**
-- [ ] **Step 4: Run the test.** Expected: PASS, 5 tests.
-- [ ] **Step 5: Commit.**
+- [ ] **Step 4: Run the test.** Expected: PASS, 6 tests.
+- [ ] **Step 5: First playable.** Extend `game/src/main.gd` to build the `TestArea`, spawn the `Player` at `&"player"`, add the `CameraRig`, a light and a sky, capture the mouse, and quit on Esc (Task 14 replaces the last two). Tell the owner they can try walking with `bash tools/run.sh`; their comments on movement feed the tunables early. This is a courtesy checkpoint, not a gate.
+- [ ] **Step 6: Commit.**
 
 ---
 
@@ -1148,7 +1185,7 @@ func test_drivetrain_force_and_shifts() -> void:
 
 - [ ] **Step 2: Run it; expected FAIL.** Implement the three maths classes and `DriveIntent`. Run again; expected PASS, 4 tests.
 
-- [ ] **Step 3: Write the failing integration test** `game/test/integration/test_raycast_car.gd`. Shared setup builds a `TestArea`, spawns a `RaycastCar` at a spawn point with `parked = false`, and offers `_drive(throttle, brake, steer, handbrake, seconds)`.
+- [ ] **Step 3: Write the failing integration test** `game/test/integration/test_raycast_car.gd`. Shared setup builds a `TestArea`, spawns a `RaycastCar` at `&"car_straight"` with `parked = false`, and offers `_drive(throttle, brake, steer, handbrake, seconds)`, `_place(t: Transform3D)` and `_respawn()` (back to `&"car_straight"`, at rest).
 
 ```gdscript
 func test_settles_at_ride_height_and_stays_still() -> void:
@@ -1212,13 +1249,23 @@ func test_climbs_the_22_percent_hill() -> void:
 
 func test_survives_potholes_and_curbs_at_speed() -> void:
 	_place(area.spawn_point(&"car_cross"))
-	for i in 120 * 12:
+	for i in 120 * 5:                                       # about 60 m of the 130 m ahead
 		car.intent.throttle = 0.8
 		car.intent.steer = sin(i * 0.02) * 0.3
 		await wait_physics_frames(1)
 		assert_lt(car.angular_velocity.length(), 12.0)
 		assert_lt(absf(car.linear_velocity.y), 15.0)
 	assert_gt(car.global_transform.basis.y.dot(Vector3.UP), 0.3)    # not on its roof
+
+func test_tunable_changes_apply_while_driving() -> void:
+	await _drive(1, 0, 0, false, 3.0)
+	var v1 := car.forward_speed()
+	Tunables.set_value(&"car", &"mass", 2600.0)
+	Tunables.set_value(&"car", &"engine_peak_torque", 100.0)
+	await wait_physics_frames(2)
+	assert_almost_eq(car.mass, 2600.0, 0.1)
+	await _drive(1, 0, 0, false, 3.0)
+	assert_lt(car.forward_speed() - v1, v1 * 0.5)          # gains far less than the first 3 s
 
 func test_drunk_level_does_not_change_the_car() -> void:
 	await _drive(1, 0, 0.3, false, 3.0)
@@ -1233,7 +1280,7 @@ func test_drunk_level_does_not_change_the_car() -> void:
 
 - [ ] **Step 4: Run it; expected FAIL.**
 - [ ] **Step 5: Implement `RaycastCar` and `InputReader.read_drive()`.** If a range in a test cannot be met with the default tunables, change the default in both `DEFAULTS` and `tunables.json`, not the test, unless the range itself contradicts "weighty and realistic"; in that case stop and report.
-- [ ] **Step 6: Run both files.** Expected: PASS, 4 + 11 tests.
+- [ ] **Step 6: Run both files.** Expected: PASS, 4 + 12 tests.
 - [ ] **Step 7: Commit.**
 
 ---
@@ -1318,7 +1365,8 @@ func test_occupied_car_refuses_a_second_driver() -> void:
 - [ ] **Step 2: Run it; expected FAIL.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run it.** Expected: PASS, 8 tests. Re-run Tasks 6 and 10; expected PASS.
-- [ ] **Step 5: Commit.**
+- [ ] **Step 5: Second playable.** Extend `main.gd` to spawn the three parked cars. Tell the owner they can try driving with `bash tools/run.sh`. This is where the weighty, realistic handling first reaches them; their comments feed the `[car]` tunables before the rest is built. A courtesy checkpoint, not a gate.
+- [ ] **Step 6: Commit.**
 
 ---
 
@@ -1581,7 +1629,7 @@ func test_gamepad_disconnect_releases_input() -> void:
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: `main.gd` members `area: TestArea`, `player: Player`, `camera_rig: CameraRig`, `cars: Array[RaycastCar]`, `bike: Bike`, `pedestrians: Array[Pedestrian]`, `tuning_panel`, `pause_menu`, `debug_hud`; `func respawn_player() -> void` (bound to the `respawn` action: stands the player at the player spawn, out of any vehicle). `ShotRunner` autoload: does nothing unless the command line has `--shots=<scenario>` after `--`; then it sets `player.use_input = false`, drives intents on a timeline, saves PNGs named `<scenario>_<nn>.png` and `perf_<scenario>.json` (`avg_ms`, `p95_ms`, `max_ms`, `frames`) into `<repo>/artifacts/`, and quits with exit code 0, or 1 if any error was logged.
+- Produces: `main.gd` members `area: TestArea`, `player: Player`, `camera_rig: CameraRig`, `cars: Array[RaycastCar]`, `bike: Bike`, `pedestrians: Array[Pedestrian]`, `tuning_panel`, `pause_menu`, `debug_hud`; `func respawn_all() -> void` (bound to the `respawn` action: stands the player at the player spawn, out of any vehicle, and returns the three cars and the bike to their spawn points, upright and parked). `ShotRunner` autoload: does nothing unless the command line has `--shots=<scenario>` after `--`; then it sets `player.use_input = false`, drives intents on a timeline, never captures the mouse (these windows open on the owner's desktop), saves PNGs named `<scenario>_<nn>.png` and `perf_<scenario>.json` (`avg_ms`, `p95_ms`, `max_ms`, `frames`, `adapter` from `RenderingServer.get_video_adapter_name()`) into `<repo>/artifacts/`, and quits with exit code 0, or 1 if any error was logged.
 
 `main.gd` spawns: the player at `&"player"`; three cars at `&"car_hill"`, `&"car_cross"`, `&"car_straight"`, all parked; the bike at `&"bike"`; six pedestrians, three per route, evenly spaced; a directional light, sky and ambient light; the camera rig; the three UI nodes; the focus guard.
 
@@ -1610,13 +1658,19 @@ func test_ten_simulated_seconds_log_no_errors_and_nobody_is_down() -> void:
 		assert_eq(p.knockdown.state, Knockdown.State.STANDING)
 	assert_true(main.player.is_on_floor())
 
-func test_respawn_returns_the_player_to_the_spawn() -> void:
+func test_respawn_returns_the_player_and_vehicles() -> void:
 	var main = load("res://main.tscn").instantiate()
 	add_child_autofree(main)
 	await wait_physics_frames(60)
 	main.player.global_position += Vector3(40, 0, 0)
-	main.respawn_player()
+	main.cars[0].global_position += Vector3(0, 30, 0)
+	main.cars[0].rotate_z(PI)
+	main.respawn_all()
+	await wait_physics_frames(240)
 	assert_lt(main.player.global_position.distance_to(main.area.spawn_point(&"player").origin), 0.5)
+	assert_lt(main.cars[0].global_position.distance_to(main.area.spawn_point(&"car_hill").origin), 1.0)
+	assert_gt(main.cars[0].global_transform.basis.y.dot(Vector3.UP), 0.9)
+	assert_true(main.cars[0].parked)
 ```
 
 Engine errors: read GUT 9.7.1's documentation on error tracking in `addons/gut` and use its mechanism so that any `push_error` or engine error logged during this test fails it. If the version fails tests on unexpected errors by default, the comment line needs no code.
@@ -1638,7 +1692,7 @@ Expected: no `FAILED` line; PNGs and `perf_*.json` in `artifacts/`.
 Check by eye, and fix what fails before going on: the street, hill, steps, straight and ramps are visible and labelled; the character stands on the ground with its feet on the surface and animates; a shoved pedestrian is visibly limp on the ground and standing again in the 5 s frame; the car sits level on its wheels on the hill; the camera is never inside a wall or a body; nothing is black, pink or missing.
 
 - [ ] **Step 6: Frame time.** Read `artifacts/perf_perf.json`.
-Expected: `p95_ms` at or below 16.7 on the owner's machine. Record the three numbers for Task 16. If it is above, profile and fix before continuing.
+Expected: `adapter` names the NVIDIA card, not the Intel one (the machine has both; a number from the Intel adapter is meaningless), and `p95_ms` is at or below 16.7. Record the numbers for Task 16. If it is above, profile and fix before continuing.
 
 - [ ] **Step 7: Commit.**
 

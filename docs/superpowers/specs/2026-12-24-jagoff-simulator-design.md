@@ -206,9 +206,9 @@ All free. Versions are pinned in each stage's plan.
 
 | Purpose | Tool | Notes |
 |---|---|---|
-| Engine | Godot 4 **[Owner chose Godot]** | 4.8 became stable on 2026-12-10. |
+| Engine | Godot 4 **[Owner chose Godot]** | Stage 1 uses 4.7.x: 4.8 became stable on 2026-12-10, but the test framework has no release stated for it yet. Move to 4.8 when the tools catch up. |
 | Language | GDScript **[Call]** | Fastest loop in Godot; no separate build step. |
-| Physics | Godot's built-in Jolt physics **[Call]** | |
+| Physics | Godot's built-in Jolt physics **[Call]** | The car is custom-built on top of it. Godot's own vehicle node is documented as not designed for realistic vehicle physics, and the owner chose weighty and realistic. |
 | Model cleanup | Blender | Scripted from the command line; the owner need not learn it. |
 | Base 3D art | Modular building, street and prop pieces made in Blender, with CC0 realistic materials (Poly Haven, ambientCG) | Flat-colored low-poly kits do not fit the chosen look; CC0 models are used only where they match it. |
 | Character animation | Quaternius Universal Animation Library 1 and 2 (CC0) **[Call]** | Must be checked for shove, punch, kick, fall and get-up clips. |
