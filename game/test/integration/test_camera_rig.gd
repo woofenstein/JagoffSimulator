@@ -30,7 +30,7 @@ func _static_box(size: Vector3) -> StaticBody3D:
 	area.add_child(body)
 	return body
 
-## Stands in for a vehicle: keeps its velocity and touches nothing.
+## Stands in for a vehicle: keeps its velocity, points the way it goes and touches nothing.
 func _moving_body(velocity: Vector3) -> RigidBody3D:
 	var body := RigidBody3D.new()
 	body.collision_layer = Layers.VEHICLE
@@ -41,6 +41,7 @@ func _moving_body(velocity: Vector3) -> RigidBody3D:
 	body.add_child(_box_shape(Vector3(2, 1.5, 6)))
 	area.add_child(body)
 	body.global_position = target.global_position + Vector3.UP
+	body.rotation.y = atan2(-velocity.x, -velocity.z)
 	body.linear_velocity = velocity
 	return body
 
@@ -85,7 +86,7 @@ func test_yaw_drives_player_movement_direction() -> void:
 	assert_almost_eq(target.camera_yaw, rig.yaw_deg, 0.01)
 	assert_almost_eq(rig.forward_flat().dot(Vector3.UP), 0.0, 0.0001)
 
-func test_vehicle_mode_uses_car_distance_and_swings_behind_velocity() -> void:
+func test_vehicle_mode_uses_car_distance_and_swings_behind_it() -> void:
 	var body := _moving_body(Vector3(10, 0, 0))
 	rig.target = body
 	rig.mode = CameraRig.Mode.VEHICLE
@@ -168,6 +169,31 @@ func test_zero_chase_lag_swings_at_once() -> void:
 	_drive(Vector3(10, 0, 0))
 	await wait_physics_frames(3)
 	assert_gt(rig.forward_flat().dot(Vector3.RIGHT), 0.999)
+
+## The heading counts, not the way it is moving: backing up, sliding, or with its body pitched
+## and rolled, the camera is behind the vehicle.
+func test_chases_the_heading_and_not_the_velocity_or_the_lean() -> void:
+	Tunables.set_value(&"camera", &"recenter_delay", 0.0)
+	Tunables.set_value(&"camera", &"chase_lag", 0.0)
+	for velocity: Vector3 in [Vector3(-10, 0, 0), Vector3(0, 0, 10), Vector3(7, 0, -7)]:
+		var body := _drive(Vector3(10, 0, 0))    # facing +X
+		body.linear_velocity = velocity
+		body.rotation = Vector3(deg_to_rad(-20), body.rotation.y, deg_to_rad(15))
+		await wait_physics_frames(3)
+		assert_gt(rig.forward_flat().dot(Vector3.RIGHT), 0.9999, "moving %s" % velocity)
+		assert_almost_eq(rig.pitch_deg, 0.0, 0.0001)
+		body.free()
+
+func test_chase_min_speed_decides_when_it_starts_to_chase() -> void:
+	assert_almost_eq(Tunables.f(&"camera", &"chase_min_speed"), 1.5, 0.0001)
+	Tunables.set_value(&"camera", &"recenter_delay", 0.0)
+	Tunables.set_value(&"player", &"walk_speed", 0.5)    # no longer any of its business
+	_drive(Vector3(1.4, 0, 0))
+	await wait_physics_frames(60)
+	assert_almost_eq(rig.yaw_deg, 0.0, 0.01)
+	Tunables.set_value(&"camera", &"chase_min_speed", 1.3)
+	await wait_physics_frames(240)
+	assert_gt(rig.forward_flat().dot(Vector3.RIGHT), 0.99)
 
 func test_player_still_steers_the_view_from_a_vehicle() -> void:
 	_drive(Vector3(0, 0, -10))

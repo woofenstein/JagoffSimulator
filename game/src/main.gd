@@ -1,11 +1,15 @@
 extends Node3D
-## Builds the test area and puts the player, the pedestrians, the camera and the daylight in it.
+## Builds the test area and puts the player, the cars, the pedestrians, the camera and the
+## daylight in it.
 
 ## The route point the pedestrians start at: on both routes, one near the player.
 const PEDESTRIAN_START := 3
+const CAR_SPAWNS: Array[StringName] = [&"car_hill", &"car_cross", &"car_straight"]
 
 var area: TestArea
 var player: Player
+## Parked, one at each of `CAR_SPAWNS`.
+var cars: Array[RaycastCar] = []
 var pedestrians: Array[Pedestrian] = []
 var camera_rig: CameraRig
 
@@ -18,6 +22,7 @@ func _ready() -> void:
 	player = Player.new()
 	player.transform = area.spawn_point(&"player")
 	add_child(player)
+	_add_cars()
 	_add_pedestrians()
 	camera_rig = CameraRig.new()
 	add_child(camera_rig)
@@ -31,6 +36,14 @@ func _ready() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and (event as InputEventKey).keycode == KEY_ESCAPE:
 		get_tree().quit()
+
+
+func _add_cars() -> void:
+	for spawn in CAR_SPAWNS:
+		var car := RaycastCar.new()
+		add_child(car)
+		car.place(area.spawn_point(spawn))
+		cars.append(car)
 
 
 ## TEMPORARY: one on each route, until Task 15 assembles the scene.

@@ -12,12 +12,18 @@ enum Mode { FOOT, VEHICLE, LIMP }
 const MAX_CLEARANCE := CharacterBase.RADIUS * 0.9
 
 ## What the camera follows. The last `Player` put here keeps steering the view, and being told
-## `yaw_deg`, while the target is his vehicle or his limp body.
+## `yaw_deg`, while the target is his vehicle or his limp body. When he gets into a vehicle or out
+## of it, the camera goes with him by itself: `target` and `mode` both change.
 var target: Node3D:
 	set(value):
 		target = value
-		if value is Player:
+		if value is Player and value != _player:
+			if is_instance_valid(_player):
+				_player.entered_vehicle.disconnect(_on_entered_vehicle)
+				_player.left_vehicle.disconnect(_on_left_vehicle)
 			_player = value
+			_player.entered_vehicle.connect(_on_entered_vehicle)
+			_player.left_vehicle.connect(_on_left_vehicle)
 		_arm.clear_excluded_objects()
 		if value is CollisionObject3D:
 			_arm.add_excluded_object((value as CollisionObject3D).get_rid())
@@ -56,7 +62,7 @@ func _physics_process(delta: float) -> void:
 	apply_look(_player.intent.look if is_instance_valid(_player) else Vector2.ZERO)
 	if mode == Mode.VEHICLE and is_instance_valid(target) and target is RigidBody3D \
 			and _look_idle >= Tunables.f(&"camera", &"recenter_delay"):
-		_swing_behind((target as RigidBody3D).linear_velocity, delta)
+		_swing_behind(target as RigidBody3D, delta)
 
 	var height := Tunables.f(&"camera", &"foot_height")
 	var fov := Tunables.f(&"camera", &"foot_fov")
@@ -98,10 +104,24 @@ func current_distance() -> float:
 	return _arm.get_hit_length()
 
 
-## Below walking pace the direction of travel is mostly noise, so the view stays put.
-func _swing_behind(velocity: Vector3, delta: float) -> void:
-	if Vector2(velocity.x, velocity.z).length() < Tunables.f(&"player", &"walk_speed"):
+func _on_entered_vehicle(v: Node3D) -> void:
+	target = v
+	mode = Mode.VEHICLE
+
+
+func _on_left_vehicle(_v: Node3D) -> void:
+	target = _player
+	mode = Mode.FOOT
+
+
+## Goes by where the vehicle points, not by where it is going: backing up or sliding, it is
+## still seen from behind. Only its heading counts, so the view does not nod and roll with the
+## body. All but standing still, it leaves the view where the player has it.
+func _swing_behind(body: RigidBody3D, delta: float) -> void:
+	var velocity := body.linear_velocity
+	if Vector2(velocity.x, velocity.z).length() < Tunables.f(&"camera", &"chase_min_speed"):
 		return
+	var back := body.global_basis.z
 	var lag := Tunables.f(&"camera", &"chase_lag")
 	var turn := 1.0 - exp(-delta / lag) if lag > 0.0 else 1.0
-	yaw_deg = rad_to_deg(lerp_angle(deg_to_rad(yaw_deg), atan2(-velocity.x, -velocity.z), turn))
+	yaw_deg = rad_to_deg(lerp_angle(deg_to_rad(yaw_deg), atan2(back.x, back.z), turn))

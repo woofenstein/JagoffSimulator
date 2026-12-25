@@ -106,6 +106,7 @@ const DEFAULTS: Dictionary = {
 		"chase_lag": {"value": 0.35, "min": 0.0, "max": 1.5, "step": 0.05, "unit": "s"},
 		"limp_distance": {"value": 4.5, "min": 2.0, "max": 10.0, "step": 0.1, "unit": "m"},
 		"recenter_delay": {"value": 1.5, "min": 0.0, "max": 5.0, "step": 0.1, "unit": "s"},
+		"chase_min_speed": {"value": 1.5, "min": 0.0, "max": 5.0, "step": 0.1, "unit": "m/s"},
 	},
 	"car": {
 		"mass": {"value": 1450.0, "min": 800.0, "max": 2600.0, "step": 10.0, "unit": "kg"},

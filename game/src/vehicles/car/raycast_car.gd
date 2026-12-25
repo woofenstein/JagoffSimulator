@@ -1,11 +1,17 @@
 class_name RaycastCar
-extends RigidBody3D
+extends Vehicle
 ## A car on four raycast wheels: each wheel is a ray, a spring and damper, and a tyre whose
 ## grip depends on the load it carries. Forward is -Z and right is +X. The origin is on the
 ## centre line, midway between the axles, at the height of the suspension mounts; at rest it
 ## stands ride_height() above the ground. Built in code from plain boxes.
 ##
-## Every [car] tunable is read each tick. `drunk.level` is never read here.
+## Every [car] tunable is read each tick. `drunk.level` is never read here. Getting in and out
+## is in `Vehicle`.
+##
+## A parked car has all four wheels locked and ignores `intent`. Once it is all but still and
+## nothing is touching it, it is held in place asleep (see _settled) until something hits it
+## or `parked` is set false. Hit, it slides on its locked wheels and is held again where it
+## stops.
 
 const WHEELBASE := 2.70
 const TRACK := 1.55
@@ -30,6 +36,16 @@ const ARCH_TOP := 0.33
 const COM_FORWARD := 0.10
 ## Radii of gyration in m about the car's X (pitch), Y (yaw) and Z (roll): inertia = mass * r^2.
 const GYRATION := Vector3(1.35, 1.40, 0.62)
+
+## The driver's hips, on the left as he sits, and how far he leans back, in degrees. Sitting up
+## straight he is taller than the body is inside: his head or his feet would stick out of it.
+const DRIVER_HIPS := Vector3(-0.40, 0.20, 0.30)
+const DRIVER_LEAN := 18.0
+## Where the `sit` pose has the hips, from the origin of the character rig.
+const HIPS_IN_SIT := Vector3(0.0, 0.52, 0.30)
+## Beside the body, his own side first, then the other, then behind the boot. His capsule is
+## 0.25 m clear of the body at the sides and 0.38 m behind.
+const EXITS: Array[Vector3] = [Vector3(-1.5, 0.0, 0.0), Vector3(1.5, 0.0, 0.0), Vector3(0.0, 0.0, 3.0)]
 
 const FRONT_LEFT := 0
 const FRONT_RIGHT := 1
@@ -87,19 +103,6 @@ class Wheel extends RefCounted:
 		hold_lat = 0.0
 
 
-var intent := DriveIntent.new()
-
-## A parked car has all four wheels locked and ignores `intent`. Once it is all but still and
-## nothing is touching it, it is held in place asleep (see _settled) until something hits it
-## or `parked` is set false. Hit, it slides on its locked wheels and is held again where it
-## stops.
-var parked: bool = true:
-	set(value):
-		parked = value
-		can_sleep = value
-		if not value:
-			sleeping = false
-
 var _drivetrain := Drivetrain.new()
 var _wheels: Array[Wheel] = []
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -111,8 +114,8 @@ var _throttle := 0.0
 var _brake := 0.0
 var _handbrake := false
 var _reversing := false
-## The brake has been down since the car was moving: it stops the car and holds it, and must
-## be let go and pressed again to back up.
+## The brake has been down since the car was moving, or since before the driver got in: it stops
+## the car and holds it, and must be let go and pressed again to back up.
 var _brake_held_from_speed := false
 
 
@@ -134,15 +137,11 @@ func _init() -> void:
 	_ray.collision_mask = Layers.WORLD
 	_build_body()
 	_build_wheels()
+	# The doors are the sides of the body along the cabin.
+	_build_seat(DRIVER_HIPS, HIPS_IN_SIT, DRIVER_LEAN, &"sit", AABB(
+		Vector3(-BODY_SIZE.x * 0.5, BODY_BOTTOM, CABIN_BACK - CABIN_SIZE.z * 0.5),
+		Vector3(BODY_SIZE.x, BODY_SIZE.y, CABIN_SIZE.z)), PackedVector3Array(EXITS))
 	_sync_tunables()
-
-
-func forward_speed() -> float:
-	return linear_velocity.dot(-global_transform.basis.z)
-
-
-func speed() -> float:
-	return linear_velocity.length()
 
 
 func wheels_on_ground() -> int:
@@ -198,12 +197,8 @@ func place(surface: Transform3D) -> void:
 	angular_velocity = Vector3.ZERO
 	sleeping = false
 	_steer = 0.0
-	_throttle = 0.0
-	_brake = 0.0
-	_handbrake = false
-	_reversing = false
+	_reset_controls()
 	_brake_held_from_speed = false
-	_drivetrain.gear = 1
 	for wheel in _wheels:
 		wheel.reset()
 		wheel.steer = 0.0
@@ -218,6 +213,7 @@ static func contact_normal(hit_normal: Vector3, up: Vector3) -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	_sync_tunables()
+	_read_driver()
 	if parked and sleeping:
 		return
 	_cast_wheels()
@@ -236,6 +232,24 @@ func _physics_process(delta: float) -> void:
 		_read_intent(delta)
 	_apply_forces(delta)
 	_pose_wheels()
+
+
+func _parked_changed() -> void:
+	can_sleep = parked
+	if not parked:
+		sleeping = false
+
+
+## In first gear with no pedal down. One that is already down as he gets in (S also walks him
+## backwards) brakes, but does not reverse until it is pressed afresh. The front wheels stay as
+## the last driver left them and turn from there.
+func _reset_controls() -> void:
+	_throttle = 0.0
+	_brake = 0.0
+	_handbrake = false
+	_reversing = false
+	_brake_held_from_speed = true
+	_drivetrain.gear = 1
 
 
 ## Mass, inertia, centre of mass, hull friction and wheel size follow the tunables.

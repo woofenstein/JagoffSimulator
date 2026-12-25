@@ -37,6 +37,7 @@ var _wish_speed := 0.0
 var _turn_rate := 0.0            # degrees per second
 var _wish_jump := false
 
+var _capsule: CollisionShape3D
 var _stagger_left := 0.0
 var _jumping := false
 var _on_vehicle := false
@@ -66,11 +67,11 @@ func _init() -> void:
 	var shape := CapsuleShape3D.new()
 	shape.radius = RADIUS
 	shape.height = HEIGHT
-	var capsule := CollisionShape3D.new()
-	capsule.name = "Capsule"
-	capsule.shape = shape
-	capsule.position.y = HEIGHT * 0.5
-	add_child(capsule)
+	_capsule = CollisionShape3D.new()
+	_capsule.name = "Capsule"
+	_capsule.shape = shape
+	_capsule.position.y = HEIGHT * 0.5
+	add_child(_capsule)
 	_vehicle_query.shape = shape
 	_vehicle_query.collision_mask = Layers.VEHICLE
 	rig = RIG_SCENE.instantiate()
@@ -101,13 +102,19 @@ func _physics_process(delta: float) -> void:
 
 
 func is_controllable() -> bool:
-	return knockdown.state == Knockdown.State.STANDING and _stagger_left <= 0.0
+	return knockdown.state == Knockdown.State.STANDING and _stagger_left <= 0.0 and not is_riding()
+
+
+## True while he is in or on a vehicle. He then has no capsule and his vehicle takes him along:
+## nothing staggers him or knocks him down, and nobody parts from him.
+func is_riding() -> bool:
+	return false
 
 
 ## Knocks the character off balance: it slides along `impulse` (N.s) and cannot act for a while.
-## Does nothing to a character that is limp or getting up.
+## Does nothing to a character that is limp, getting up or riding.
 func stagger(impulse: Vector3) -> void:
-	if knockdown.state != Knockdown.State.STANDING or not impulse.is_finite():
+	if knockdown.state != Knockdown.State.STANDING or is_riding() or not impulse.is_finite():
 		return
 	_stagger_left = Tunables.f(&"combat", &"stagger_time")
 	var push := impulse * Tunables.f(&"combat", &"stagger_speed_per_impulse")
@@ -120,7 +127,7 @@ func stagger(impulse: Vector3) -> void:
 ## A blow of `impulse` (N.s) landing at `at` (world coordinates). Hard enough, from something
 ## that can knock him down, sends him limp; anything less staggers him.
 func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
-	if not impulse.is_finite():
+	if not impulse.is_finite() or is_riding():
 		return    # a broken number must never reach his position
 	if impulse.length() >= Tunables.f(&"ragdoll", &"knockdown_impulse") \
 			and can_be_knocked_down_by(source):
@@ -132,7 +139,7 @@ func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
 ## Something ran into the character. `rel_velocity` is its velocity relative to the character.
 ## A vehicle knocks him down by its speed alone, however little it weighs.
 func receive_impact(rel_velocity: Vector3, at: Vector3, source: Node) -> void:
-	if not rel_velocity.is_finite():
+	if not rel_velocity.is_finite() or is_riding():
 		return
 	var mass := Tunables.f(&"ragdoll", &"body_mass")
 	if source is RigidBody3D:
@@ -161,7 +168,7 @@ func can_be_knocked_down_by(_source: Node) -> bool:
 func part_from_those_he_overlaps() -> void:
 	for node in get_tree().get_nodes_in_group(&"hittable"):
 		var other := node as CharacterBase
-		if other == null or other == self or _parting.has(other):
+		if other == null or other == self or _parting.has(other) or other.is_riding():
 			continue
 		# Not by a physics query: a capsule that came on earlier in this tick may not be in
 		# the physics world yet.

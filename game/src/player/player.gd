@@ -2,12 +2,18 @@ class_name Player
 extends CharacterBase
 ## The Jagoff on foot, steered by `intent`. `drunk.*` is read only here, and only on foot.
 
+signal entered_vehicle(v: Node3D)
+signal left_vehicle(v: Node3D)
+
+## Vehicles looked at when he wants to get into one.
+const MAX_VEHICLES := 8
+
 var intent := PlayerIntent.new()
 ## False leaves `intent` to whoever sets it, such as a test.
 var use_input: bool = true
 ## Degrees about +Y the camera faces. 0 looks along -Z, positive is to the left.
 var camera_yaw: float = 0.0
-## What he is riding in or on. While set he does not walk.
+## What he is riding in or on. While set he does not walk. Set by `sit_in()` and `stand_up_at()`.
 var vehicle: Node3D = null
 ## Source of every random drunk stumble. Seed it to repeat a walk.
 var rng := RandomNumberGenerator.new()
@@ -20,6 +26,10 @@ var _clock := 0.0
 ## Moves waiting out the drunk input lag, oldest first.
 var _pending: Array[Move] = []
 var _current := Move.new()
+## `intent.interact` as of the last tick: held down, it acts once.
+var _was_interacting := false
+## Where he was in the scene before he got into a vehicle.
+var _parent_on_foot: Node
 
 
 ## The part of an intent that drink delays, copied because `intent` may be changed in place.
@@ -46,6 +56,15 @@ func _physics_process(delta: float) -> void:
 		intent = InputReader.read_player()
 		intent.look += _mouse_look
 		_mouse_look = Vector2.ZERO
+	var interacts := intent.interact and not _was_interacting
+	_was_interacting = intent.interact
+	if interacts:
+		if vehicle is Vehicle:
+			(vehicle as Vehicle).exit()
+		elif is_controllable():
+			var nearest := nearest_vehicle() as Vehicle
+			if nearest != null:
+				nearest.enter(self)
 	# Riding, limp or getting up, he does not walk, and moves asked for meanwhile are dropped
 	# rather than carried out late.
 	if vehicle != null or knockdown.state != Knockdown.State.STANDING:
@@ -58,6 +77,66 @@ func _physics_process(delta: float) -> void:
 ## A pedestrian's shove only ever staggers him, however hard.
 func can_be_knocked_down_by(source: Node) -> bool:
 	return not (is_instance_valid(source) and source is Pedestrian)
+
+
+func is_riding() -> bool:
+	return vehicle != null
+
+
+## The vehicle whose doors are nearest, of those he could get into now with their doors within
+## `player.interact_range` of the middle of his body. Null if there is none.
+func nearest_vehicle() -> Node3D:
+	var middle := global_position + Vector3.UP * HEIGHT * 0.5
+	var reach := SphereShape3D.new()
+	reach.radius = Tunables.f(&"player", &"interact_range")
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = reach
+	query.transform.origin = middle
+	query.collision_mask = Layers.INTERACT
+	query.collide_with_areas = true
+	query.collide_with_bodies = false
+	var nearest: Vehicle = null
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, MAX_VEHICLES):
+		var found := (hit["collider"] as Node).get_parent() as Vehicle
+		if found != null and found.can_enter(self) and (nearest == null
+				or found.door_distance(middle) < nearest.door_distance(middle)):
+			nearest = found
+	return nearest
+
+
+## `Vehicle.enter()` calls this: use that. He becomes part of `v`, sitting at `seat` with no
+## capsule, and whatever he was doing on foot is over.
+func sit_in(v: Vehicle, seat: Node3D, pose: StringName) -> void:
+	attacker.cancel()
+	_stop_dead()
+	vehicle = v
+	_capsule.disabled = true
+	_parent_on_foot = get_parent()
+	_parent_on_foot.remove_child(self)    # which also ends any parting from someone
+	transform = Transform3D.IDENTITY
+	facing_yaw = 0.0
+	seat.add_child(self)
+	rig.play(pose)
+	entered_vehicle.emit(v)
+
+
+## `Vehicle.release_driver()` calls this: use that. Stands him at `at`, facing its -Z.
+func stand_up_at(at: Transform3D) -> void:
+	var left := vehicle
+	var parent := _parent_on_foot if is_instance_valid(_parent_on_foot) else left.get_parent()
+	vehicle = null
+	_stop_dead()
+	# Out of the scene for the move: the physics engine sweeps a body that is moved in it, and
+	# he would bat away whatever lies between. He comes back already where he is to stand.
+	get_parent().remove_child(self)
+	var there := Transform3D(Basis.IDENTITY, at.origin)
+	transform = (parent as Node3D).global_transform.affine_inverse() * there if parent is Node3D else there
+	parent.add_child(self)
+	facing_yaw = atan2(at.basis.z.x, at.basis.z.z)
+	part_from_those_he_overlaps()
+	_capsule.disabled = false
+	rig.play(&"idle")
+	left_vehicle.emit(left)
 
 
 func _decide(delta: float) -> void:

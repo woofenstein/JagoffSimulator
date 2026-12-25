@@ -582,6 +582,13 @@
 			"max": 5.0,
 			"step": 0.1,
 			"unit": "s"
+		},
+		"chase_min_speed": {
+			"value": 1.5,
+			"min": 0.0,
+			"max": 5.0,
+			"step": 0.1,
+			"unit": "m/s"
 		}
 	},
 	"car": {
