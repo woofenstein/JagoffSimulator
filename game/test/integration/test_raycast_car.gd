@@ -977,8 +977,9 @@ func _drive_through_props(speed: float, shift: float) -> Array[float]:
 ## struck, so the bounds here are not near the measurements: they are for a launch, a roll-over
 ## or a car stopped by a 9 kg can, and Task 12's cure should bring them down.
 func test_loose_props_in_its_way_do_not_launch_it() -> void:
-	# x: speed in m/s. y: sideways shift of the row in m. The first three were the worst of the
-	# sweep, one at each speed; the last was an ordinary one.
+	# x: speed in m/s. y: sideways shift of the row in m. In the sweep the first three were the
+	# worst at each speed (0.16, 0.17 and 0.11 m) and the last was mild (0.04 m). What each gives
+	# here is different, and changes with what ran before it in the same process.
 	var layouts: Array[Vector2] = [Vector2(12.0, -0.01), Vector2(20.0, 0.0), Vector2(28.0, 0.06),
 		Vector2(20.0, 0.03)]
 	for layout in layouts:
@@ -1164,6 +1165,44 @@ func test_how_still_and_how_balanced_a_parked_car_must_be_to_be_held_are_tunable
 	_log("and at 1 %, m", car.global_position.y - rest)
 	assert_lt(absf(car.global_position.y - rest), 0.0015)
 	assert_true(car.sleeping)
+
+## Sliding on its roof, where no tyre touches: how far the car goes is the hull's friction.
+func test_hull_friction_decides_how_far_it_slides_on_its_roof() -> void:
+	var surface := area.spawn_point(&"car_straight")
+	var slid: Array[float] = []
+	for friction: float in [1.0, 0.0]:
+		Tunables.set_value(&"car", &"hull_friction", friction)
+		_respawn()
+		car.global_transform = Transform3D(
+			surface.basis.rotated(surface.basis.z, PI), surface.origin + Vector3.UP * 1.2)
+		await _ticks(HZ)
+		var from := car.global_position
+		car.linear_velocity = Vector3(8.0, 0.0, 0.0)
+		await _ticks(2 * HZ)
+		slid.append(car.global_position.distance_to(from))
+		assert_lt(_upright(), -0.9, "it stayed on its roof")
+	_log("slid on its roof in 2 s from 8 m/s, hull_friction 1.0, m", slid[0])
+	_log("the same, hull_friction 0.0, m", slid[1])
+	assert_gt(slid[1], slid[0] * 1.5)
+
+## The ends of the two parked-hold tunables, where they act: a car parked on the 22 % hill
+## still comes to rest and stays there.
+func test_a_parked_car_is_held_on_the_hill_at_both_ends_of_its_hold_tunables() -> void:
+	for ends: Vector2 in [Vector2(0.05, 0.01), Vector2(1.0, 0.3)]:
+		Tunables.set_value(&"car", &"park_hold_turn", ends.x)
+		Tunables.set_value(&"car", &"park_balance", ends.y)
+		_place(area.spawn_point(&"car_hill"))
+		car.parked = true
+		await _ticks(3 * HZ)
+		var which := "park_hold_turn %.2f, park_balance %.2f" % [ends.x, ends.y]
+		assert_true(car.sleeping, "%s: held" % which)
+		var rest := car.global_position
+		await _ticks(3 * HZ)
+		_log("%s: moved in 3 s parked on the hill, m" % which, car.global_position.distance_to(rest))
+		assert_lt(car.global_position.distance_to(rest), 0.0005, which)
+		assert_almost_eq(car.global_position.distance_to(area.spawn_point(&"car_hill").origin),
+			car.ride_height(), 0.02, "%s: at its ride height" % which)
+		car.parked = false
 
 # --- input ---
 
