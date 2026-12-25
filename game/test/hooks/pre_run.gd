@@ -14,10 +14,11 @@ func run() -> void:
 
 
 class Tracker extends GutErrorTracker:
-	## Debug builds of Godot 4.7.2 time every Jolt job under a spin lock. If Windows pauses the
-	## thread holding it, the other workers spin, finished jobs are not returned, and stepping
-	## faster than real time empties the 2048-job pool (32 steps with 24 threads). The engine then warns
-	## once, waits for the jobs and carries on; no job is lost. Recheck on an engine upgrade.
+	## The debug engine (4.7.2) times every Jolt job under a spin lock. When its workers stall,
+	## most likely because Windows paused the thread holding that lock, finished jobs are not
+	## returned, and stepping faster than real time empties the 2048-job pool (32 steps with 24
+	## threads). The engine then warns once, waits for the jobs and carries on. Recheck this on
+	## an engine or GUT upgrade.
 	func _auto_handle_error(err: GutTrackedError) -> void:
 		super(err)
 		if (err.error_type == Logger.ERROR_TYPE_WARNING
