@@ -8,6 +8,10 @@ const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 var kind: StringName
 var half_height: float
 
+## How it was moving when the last physics step began.
+var _linear_before := Vector3.ZERO
+var _angular_before := Vector3.ZERO
+
 static func make(kind_name: StringName) -> LooseProp:
 	assert(MASSES.has(kind_name), "unknown prop kind %s" % kind_name)
 	var prop := LooseProp.new()
@@ -39,6 +43,16 @@ static func make(kind_name: StringName) -> LooseProp:
 func receive_hit(impulse: Vector3, at: Vector3, _source: Node) -> void:
 	sleeping = false
 	apply_impulse(impulse, at - global_position)
+
+## The velocity that `point` of it (world coordinates) had when the last physics step began. A
+## prop that struck something that does not give, such as a standing person, in that step has
+## already lost its speed: this is what it struck with.
+func velocity_before_step(point: Vector3) -> Vector3:
+	return _linear_before + _angular_before.cross(point - global_position)
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	_linear_before = state.linear_velocity
+	_angular_before = state.angular_velocity
 
 func _add_cylinder_shape(radius: float, height: float) -> void:
 	var shape := CylinderShape3D.new()

@@ -25,6 +25,8 @@ var rig: CharacterRig
 var knockdown: Knockdown
 ## Throws his shoves, punches and kicks.
 var attacker: Attacker
+## Tells him when a vehicle or a loose prop runs into him.
+var impact_sensor: ImpactSensor
 ## Radians about +Y. 0 faces -Z, positive is to the left.
 var facing_yaw: float = 0.0:
 	set(value):
@@ -44,6 +46,8 @@ var _on_vehicle := false
 var _vehicle_query := PhysicsShapeQueryParameters3D.new()
 ## Whoever he is parting from: see `part_from_those_he_overlaps()`. Each has him in theirs.
 var _parting: Array[CharacterBase] = []
+## How vehicles driving slowly into him move him this tick: see `give_way()`.
+var _giving_way := Vector3.ZERO
 
 
 ## The character a collider belongs to, or null: his standing capsule (the character itself),
@@ -87,6 +91,9 @@ func _init() -> void:
 	attacker.name = "Attacker"
 	add_child(attacker)
 	attacker.setup(self)
+	impact_sensor = ImpactSensor.new()
+	add_child(impact_sensor)
+	impact_sensor.setup(self)
 
 
 func _ready() -> void:
@@ -137,7 +144,8 @@ func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
 
 
 ## Something ran into the character. `rel_velocity` is its velocity relative to the character.
-## A vehicle knocks him down by its speed alone, however little it weighs.
+## A vehicle knocks him down by its speed alone, however little it weighs. A loose prop only
+## ever staggers him, however the sliders stand.
 func receive_impact(rel_velocity: Vector3, at: Vector3, source: Node) -> void:
 	if not rel_velocity.is_finite() or is_riding():
 		return
@@ -147,16 +155,43 @@ func receive_impact(rel_velocity: Vector3, at: Vector3, source: Node) -> void:
 	var impulse := (rel_velocity * mass * Tunables.f(&"ragdoll", &"vehicle_impulse_scale")) \
 		.limit_length(Tunables.f(&"ragdoll", &"max_impulse"))
 	if not (is_instance_valid(source) and source.is_in_group(&"vehicle")):
-		receive_hit(impulse, at, source)
+		if source is RigidBody3D and (source as RigidBody3D).collision_layer & Layers.PROP:
+			stagger(impulse)
+		else:
+			receive_hit(impulse, at, source)
 	elif rel_velocity.length() >= Tunables.f(&"ragdoll", &"vehicle_knockdown_speed") \
 			and can_be_knocked_down_by(source):
-		knockdown.knock_down(impulse, at)
+		knockdown.knock_down(_thrown_by_vehicle(impulse, source as Node3D), at)
 	else:
 		stagger(impulse)
 
 
 func can_be_knocked_down_by(_source: Node) -> bool:
 	return true
+
+
+## What a vehicle's push of `impulse` becomes when it knocks him down: besides sending him
+## ahead of it, it lifts him (`ragdoll.vehicle_lift`) and throws him off to the side of its path
+## that he is nearer (`ragdoll.vehicle_side_throw`), both as shares of the push ahead. Without
+## them he folds onto the bonnet and is carried for as long as the vehicle keeps its speed.
+func _thrown_by_vehicle(impulse: Vector3, vehicle: Node3D) -> Vector3:
+	var ahead := Vector3(impulse.x, 0.0, impulse.z)
+	if vehicle == null or ahead.is_zero_approx():
+		return impulse
+	var right := ahead.normalized().cross(Vector3.UP)
+	var off := (knockdown.hips_position() - vehicle.global_position).dot(right)
+	# Dead ahead of it there is no nearer side: to its right, the kerb side, every time.
+	var side := -1.0 if off < -PART_NO_DIRECTION else 1.0
+	return impulse + ahead.length() * (Vector3.UP * Tunables.f(&"ragdoll", &"vehicle_lift")
+		+ right * side * Tunables.f(&"ragdoll", &"vehicle_side_throw"))
+
+
+## Moves him at `velocity` for this tick, out of the way of a vehicle that is driving slowly into
+## him: his `ImpactSensor` asks every tick that one is. No vehicle is stopped or turned by a
+## person, so without this it would drive through him. It is a move of its own, not part of his
+## momentum, and stops at whatever stops him. Does nothing unless he is on his feet.
+func give_way(velocity: Vector3) -> void:
+	_giving_way += velocity
 
 
 ## For a capsule about to come on where it may overlap other characters' (he has just got
@@ -182,6 +217,7 @@ func part_from_those_he_overlaps() -> void:
 ## Going limp and standing up again both start from nothing: no slide, no stagger, no jump.
 func _stop_dead() -> void:
 	velocity = Vector3.ZERO
+	_giving_way = Vector3.ZERO
 	_stagger_left = 0.0
 	_jumping = false
 
@@ -222,6 +258,7 @@ func _move(delta: float) -> void:
 	var control := 1.0 if grounded else Tunables.f(&"player", &"air_control")
 	# Before his own move, which then leaves the floor under him as it always does.
 	_part(delta)
+	_give_way(delta)
 
 	var dir := _wish_dir if is_controllable() else Vector3.ZERO
 	var speed := 0.0
@@ -294,6 +331,21 @@ func _part(delta: float) -> void:
 	var own := velocity
 	velocity = away.normalized() * Tunables.f(&"ragdoll", &"stand_part_speed")
 	_stop_at_vehicles(delta)
+	move_and_slide()
+	velocity = own
+
+
+## One tick of being moved out of the way of the vehicles that asked: see `give_way()`.
+func _give_way(delta: float) -> void:
+	var away := _giving_way
+	_giving_way = Vector3.ZERO
+	if is_on_floor():
+		away = away.slide(get_floor_normal())
+	if away.is_zero_approx():
+		return
+	var own := velocity
+	velocity = away
+	_stop_at_vehicles(delta)    # the one pushing him only blocks moving further into it
 	move_and_slide()
 	velocity = own
 

@@ -182,10 +182,12 @@ func test_vehicle_layer_body_blocks_the_player_but_is_not_blocked_by_him() -> vo
 	var mover := _rigid_box(Vector3(2, 1.2, 4.5), 1450.0, Layers.VEHICLE, Layers.WORLD | Layers.VEHICLE | Layers.PROP)
 	mover.global_position = player.global_position + Vector3(0, 0.7, 12.0)
 	mover.linear_velocity = Vector3(0, 0, -10.0)
+	# Where he stands now: since Task 12 it knocks him down as it goes through, and he is thrown.
+	var stood := player.global_position.z
 	await wait_physics_frames(180)
 	_log("mover z", mover.global_position.z)
 	_log("player z", player.global_position.z)
-	assert_lt(mover.global_position.z, player.global_position.z - 2.0)       # went through him
+	assert_lt(mover.global_position.z, stood - 2.0)                          # went through where he stood
 	assert_lt(mover.linear_velocity.z, -6.0)                                 # and was not stopped
 
 func test_stagger_removes_control_for_stagger_time() -> void:

@@ -78,6 +78,12 @@ const DEFAULTS: Dictionary = {
 		"max_impulse": {"value": 1800.0, "min": 300.0, "max": 5000.0, "step": 50.0, "unit": "N.s"},
 		"out_of_bounds_y": {"value": -30.0, "min": -200.0, "max": -5.0, "step": 1.0, "unit": "m"},
 		"stand_part_speed": {"value": 1.5, "min": 0.5, "max": 4.0, "step": 0.1, "unit": "m/s"},
+		"impact_min_speed": {"value": 0.5, "min": 0.1, "max": 3.0, "step": 0.1, "unit": "m/s"},
+		"impact_min_prop_mass": {"value": 5.0, "min": 0.5, "max": 50.0, "step": 0.5, "unit": "kg"},
+		"impact_rearm_time": {"value": 0.5, "min": 0.1, "max": 3.0, "step": 0.1, "unit": "s"},
+		"vehicle_nudge_speed": {"value": 1.5, "min": 0.5, "max": 4.0, "step": 0.1, "unit": "m/s"},
+		"vehicle_lift": {"value": 0.2, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
+		"vehicle_side_throw": {"value": 0.3, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
 	},
 	"npc": {
 		"walk_speed": {"value": 1.3, "min": 0.5, "max": 3.0, "step": 0.05, "unit": "m/s"},

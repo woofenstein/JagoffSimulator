@@ -13,7 +13,8 @@ const MAX_CLEARANCE := CharacterBase.RADIUS * 0.9
 
 ## What the camera follows. The last `Player` put here keeps steering the view, and being told
 ## `yaw_deg`, while the target is his vehicle or his limp body. When he gets into a vehicle or out
-## of it, the camera goes with him by itself: `target` and `mode` both change.
+## of it, and when he is knocked down or gets up again, the camera goes with him by itself:
+## `target` and `mode` both change. Knocked down, it follows his hips wherever he is thrown.
 var target: Node3D:
 	set(value):
 		target = value
@@ -21,9 +22,13 @@ var target: Node3D:
 			if is_instance_valid(_player):
 				_player.entered_vehicle.disconnect(_on_entered_vehicle)
 				_player.left_vehicle.disconnect(_on_left_vehicle)
+				_player.knockdown.went_limp.disconnect(_on_went_limp)
+				_player.knockdown.got_up.disconnect(_on_got_up)
 			_player = value
 			_player.entered_vehicle.connect(_on_entered_vehicle)
 			_player.left_vehicle.connect(_on_left_vehicle)
+			_player.knockdown.went_limp.connect(_on_went_limp)
+			_player.knockdown.got_up.connect(_on_got_up)
 		_arm.clear_excluded_objects()
 		if value is CollisionObject3D:
 			_arm.add_excluded_object((value as CollisionObject3D).get_rid())
@@ -40,6 +45,10 @@ var _arm := SpringArm3D.new()
 var _clearance := SphereShape3D.new()
 ## Seconds since the player last moved the view.
 var _look_idle := 0.0
+## How far above his feet the player's hips were when he was knocked down. While he is down the
+## camera follows his hips, and orbits this much lower above them, so that the point it orbits
+## does not jump as he goes down and as he stands.
+var _hips_above_feet := 0.0
 
 
 func _init() -> void:
@@ -73,6 +82,7 @@ func _physics_process(delta: float) -> void:
 			fov = Tunables.f(&"camera", &"car_fov")
 			distance = Tunables.f(&"camera", &"car_distance")
 		Mode.LIMP:
+			height -= _hips_above_feet
 			distance = Tunables.f(&"camera", &"limp_distance")
 	if is_instance_valid(target):
 		global_position = target.global_position
@@ -110,6 +120,19 @@ func _on_entered_vehicle(v: Node3D) -> void:
 
 
 func _on_left_vehicle(_v: Node3D) -> void:
+	target = _player
+	mode = Mode.FOOT
+
+
+func _on_went_limp() -> void:
+	var hips := _player.knockdown.follow_node()
+	if mode != Mode.LIMP:    # hit again while getting up, it is following his hips already
+		_hips_above_feet = hips.global_position.y - _player.global_position.y
+	target = hips
+	mode = Mode.LIMP
+
+
+func _on_got_up() -> void:
 	target = _player
 	mode = Mode.FOOT
 
