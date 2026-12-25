@@ -35,3 +35,21 @@ func test_keyboard_walks_the_player_where_the_mouse_points_the_camera() -> void:
 	await wait_physics_frames(2)
 	assert_gt(main.player.global_position.x - from.x, 1.0)    # a quarter turn right of -Z is +X
 	assert_false(Input.is_action_pressed(&"move_forward"))
+
+func test_a_pedestrian_walks_each_route() -> void:
+	var main: Node3D = load("res://main.tscn").instantiate()
+	add_child_autofree(main)
+	await wait_physics_frames(120)
+	var routes: Array[PackedVector3Array] = main.area.pedestrian_routes()
+	assert_eq(main.pedestrians.size(), routes.size())
+	var from: Array[Vector3] = []
+	for i in main.pedestrians.size():
+		var ped: Pedestrian = main.pedestrians[i]
+		assert_eq(ped.route, routes[i])
+		from.append(ped.global_position)
+	await wait_physics_frames(360)
+	for i in main.pedestrians.size():
+		var ped: Pedestrian = main.pedestrians[i]
+		assert_eq(ped.mode, Pedestrian.Mode.ROUTE)
+		# 3 s at 1.3 m/s, less for turning a corner on the way.
+		assert_between(ped.global_position.distance_to(from[i]), 2.0, 4.5, "pedestrian %d" % i)

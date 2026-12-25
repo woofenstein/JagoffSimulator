@@ -1,8 +1,12 @@
 extends Node3D
-## Builds the test area and puts the player, the camera and the daylight in it.
+## Builds the test area and puts the player, the pedestrians, the camera and the daylight in it.
+
+## The route point the pedestrians start at: on both routes, one near the player.
+const PEDESTRIAN_START := 3
 
 var area: TestArea
 var player: Player
+var pedestrians: Array[Pedestrian] = []
 var camera_rig: CameraRig
 
 
@@ -14,6 +18,7 @@ func _ready() -> void:
 	player = Player.new()
 	player.transform = area.spawn_point(&"player")
 	add_child(player)
+	_add_pedestrians()
 	camera_rig = CameraRig.new()
 	add_child(camera_rig)
 	camera_rig.target = player
@@ -26,6 +31,17 @@ func _ready() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and (event as InputEventKey).keycode == KEY_ESCAPE:
 		get_tree().quit()
+
+
+## TEMPORARY: one on each route, until Task 15 assembles the scene.
+func _add_pedestrians() -> void:
+	for route in area.pedestrian_routes():
+		var ped := Pedestrian.new()
+		ped.route = route
+		ped.route_index = PEDESTRIAN_START
+		ped.position = route[PEDESTRIAN_START]
+		add_child(ped)
+		pedestrians.append(ped)
 
 
 func _add_daylight() -> void:

@@ -55,6 +55,11 @@ func _physics_process(delta: float) -> void:
 	super(delta)
 
 
+## A pedestrian's shove only ever staggers him, however hard.
+func can_be_knocked_down_by(source: Node) -> bool:
+	return not (is_instance_valid(source) and source is Pedestrian)
+
+
 func _decide(delta: float) -> void:
 	if intent.attack != &"":
 		attacker.start(intent.attack)    # drink delays his feet, not his fists
