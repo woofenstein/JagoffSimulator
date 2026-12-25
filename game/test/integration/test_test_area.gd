@@ -85,6 +85,16 @@ func test_potholes_are_dips_of_the_listed_depth() -> void:
 		var smooth := _ground_y(0.0, z)
 		assert_almost_eq(smooth - _ground_y(h.x, z), h.w, 0.02)
 
+func test_top_landing_and_wall_heights() -> void:
+	var angle := atan(TestArea.HILL_GRADE)
+	var top_z := TestArea.HILL_START_Z - TestArea.HILL_LEN * cos(angle)
+	var top_y := TestArea.CURB_H + TestArea.HILL_LEN * sin(angle)
+	assert_almost_eq(_ground_y(0.0, top_z + 0.5), top_y - 0.5 * TestArea.HILL_GRADE, 0.02, "end of the slope")
+	assert_almost_eq(_ground_y(0.0, top_z - 0.5), top_y, 0.02, "start of the landing")
+	assert_almost_eq(_ground_y(0.0, top_z - TestArea.TOP_LANDING + 0.5), top_y, 0.02, "end of the landing")
+	var west_wall_x := TestArea.STRAIGHT_X0 - TestArea.APRON - TestArea.WALL_T * 0.5
+	assert_almost_eq(_ground_y(west_wall_x, 20.0), TestArea.WALL_H, 0.02, "wall top")
+
 func test_car_spawns_sit_on_the_surface() -> void:
 	for spawn: StringName in [&"player", &"car_hill", &"car_cross", &"car_straight", &"bike"]:
 		var o := area.spawn_point(spawn).origin

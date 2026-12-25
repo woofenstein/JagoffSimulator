@@ -129,9 +129,9 @@ func ramp_base(grade_pct: int) -> Transform3D:
 func pedestrian_routes() -> Array[PackedVector3Array]:
 	var south: Array[Vector2] = []
 	for i in 9:
-		south.append(Vector2(-60.0 + 15.0 * i, 5.9))
+		south.append(Vector2(-60.0 + 15.0 * i, 5.75))
 	for i in 9:
-		south.append(Vector2(60.0 - 15.0 * i, 6.7))
+		south.append(Vector2(60.0 - 15.0 * i, 6.85))
 	var hill: Array[Vector2] = [
 		Vector2(39, -5.9), Vector2(26, -5.9), Vector2(13, -5.9), Vector2(5.9, -5.9),
 		Vector2(5.9, HILL_START_Z), Vector2(5.9, -20), Vector2(5.9, -33), Vector2(5.9, -46),

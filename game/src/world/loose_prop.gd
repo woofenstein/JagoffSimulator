@@ -19,9 +19,9 @@ static func make(kind_name: StringName) -> LooseProp:
 	prop.add_to_group(StringName("prop_" + kind_name))
 	match kind_name:
 		&"cone":
-			prop._add_cylinder_shape(0.18, 0.7)
-			prop._add_cylinder_mesh(0.03, 0.16, 0.7, Vector3.ZERO, 0.75)
-			prop._add_box_mesh(Vector3(0.36, 0.04, 0.36), Vector3(0, -0.33, 0), 0.35)
+			prop._add_cylinder_shape(0.18, 0.6)
+			prop._add_cylinder_mesh(0.03, 0.16, 0.6, Vector3.ZERO, 0.75)
+			prop._add_box_mesh(Vector3(0.36, 0.04, 0.36), Vector3(0, -0.28, 0), 0.35)
 		&"trash_can":
 			prop._add_cylinder_shape(0.3, 1.0)
 			prop._add_cylinder_mesh(0.3, 0.27, 0.96, Vector3(0, -0.02, 0), 0.45)
