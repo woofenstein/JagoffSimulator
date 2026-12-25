@@ -87,8 +87,9 @@ const DEFAULTS: Dictionary = {
 		"react_shove_back_weight": {"value": 0.2, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
 		"back_away_distance": {"value": 6.0, "min": 1.0, "max": 20.0, "step": 0.5, "unit": "m"},
 		"shove_back_range": {"value": 8.0, "min": 1.0, "max": 20.0, "step": 0.5, "unit": "m"},
-		"shove_back_approach": {"value": 1.0, "min": 0.5, "max": 2.0, "step": 0.05, "unit": "m"},
+		"shove_back_approach": {"value": 1.0, "min": 0.5, "max": 1.6, "step": 0.05, "unit": "m"},
 		"shove_back_scale": {"value": 0.7, "min": 0.1, "max": 1.5, "step": 0.05, "unit": "-"},
+		"patience": {"value": 2.0, "min": 1.0, "max": 5.0, "step": 0.1, "unit": "-"},
 	},
 	"camera": {
 		"foot_distance": {"value": 3.4, "min": 1.5, "max": 8.0, "step": 0.1, "unit": "m"},

@@ -364,8 +364,9 @@ func test_gives_up_the_shove_when_the_offender_is_no_longer_there_to_shove() -> 
 		await _wait_for_mode(Pedestrian.Mode.ROUTE, 3.0)
 		await _wait_for_standing(player)
 
-func test_gives_up_on_someone_he_cannot_catch() -> void:
-	Tunables.set_value(&"player", &"walk_speed", 1.3)    # stays 5 m ahead, in range, for ever
+## Sets `ped` after the player, who stays 5 m ahead of him and in range for ever.
+func _start_hopeless_chase() -> void:
+	Tunables.set_value(&"player", &"walk_speed", 1.3)
 	Tunables.set_value(&"npc", &"shove_back_range", 6.0)
 	ped.global_position = Vector3(-60, 0, 22)
 	player.global_position = Vector3(-55, 0, 22)
@@ -376,7 +377,17 @@ func test_gives_up_on_someone_he_cannot_catch() -> void:
 	player.intent.move = Vector2(0, 1)
 	await wait_physics_frames(120)
 	assert_eq(ped.mode, Pedestrian.Mode.SHOVING_BACK)
-	await _wait_for_mode(Pedestrian.Mode.YELLING, 12.0)
+
+func test_gives_up_on_someone_he_cannot_catch() -> void:
+	await _start_hopeless_chase()
+	var more := await _wait_for_mode(Pedestrian.Mode.YELLING, 12.0)
+	assert_almost_eq(1.0 + more, 2.0 * 6.0 / 1.3, 0.2)
+
+func test_less_patience_ends_a_chase_under_way_sooner() -> void:
+	await _start_hopeless_chase()
+	Tunables.set_value(&"npc", &"patience", 1.0)
+	var more := await _wait_for_mode(Pedestrian.Mode.YELLING, 12.0)
+	assert_almost_eq(1.0 + more, 1.0 * 6.0 / 1.3, 0.2)
 
 func test_copes_with_every_kind_of_offender() -> void:
 	for reaction: int in Pedestrian.Reaction.values():
@@ -539,11 +550,16 @@ func test_backed_against_a_wall_he_stops_and_yells() -> void:
 	await _wait_for_mode(Pedestrian.Mode.ROUTE, 2.0)
 
 func test_random_reactions_follow_the_weights() -> void:
-	for key: StringName in [&"react_yell_weight", &"react_shove_back_weight"]:
-		Tunables.set_value(&"npc", key, 0.0)
-	Tunables.set_value(&"npc", &"react_back_away_weight", 1.0)
-	_hit(STAGGER)
-	assert_eq(ped.mode, Pedestrian.Mode.BACKING_AWAY)
+	var modes := {
+		&"react_yell_weight": Pedestrian.Mode.YELLING,
+		&"react_back_away_weight": Pedestrian.Mode.BACKING_AWAY,
+		&"react_shove_back_weight": Pedestrian.Mode.SHOVING_BACK,
+	}
+	for only: StringName in modes:
+		for key: StringName in modes:
+			Tunables.set_value(&"npc", key, 1.0 if key == only else 0.0)
+		_hit(STAGGER)
+		assert_eq(ped.mode, modes[only], only)
 
 func test_a_pedestrian_can_floor_another_but_not_the_player() -> void:
 	assert_false(player.can_be_knocked_down_by(ped))

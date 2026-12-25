@@ -19,9 +19,6 @@ const LOOK_AHEAD := RADIUS * 2.0
 ## How close, over the ground, he goes to a corner of his path before he turns. The mesh keeps
 ## only a little further from walls than he is wide, so cutting one would run him into it.
 const CORNER := RADIUS * 0.25
-## Someone he backs away from or walks up to may cost him this many times as long as the
-## distance takes at walking speed. Then he gives up.
-const PATIENCE := 2.0
 ## What he walks round. The navigation mesh sees to the rest.
 const OBSTACLES := Layers.CHARACTER | Layers.PROP | Layers.VEHICLE
 ## He goes left round something only if that is clearly shorter: it is this far off square to
@@ -274,8 +271,9 @@ func _face_offender() -> void:
 		_wish_dir = _flat_to(_offender.global_position).normalized()
 
 
+## True once he has spent `npc.patience` times as long on it as `distance` takes at walking speed.
 func _is_out_of_patience(distance: float) -> bool:
-	return _react_time > PATIENCE * distance / Tunables.f(&"npc", &"walk_speed")
+	return _react_time > Tunables.f(&"npc", &"patience") * distance / Tunables.f(&"npc", &"walk_speed")
 
 
 # --- Getting about
