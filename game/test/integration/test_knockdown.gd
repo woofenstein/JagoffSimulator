@@ -15,6 +15,8 @@ var _popped := ""
 var _lay_head := Vector3.ZERO
 var _lay_hips := Vector3.ZERO
 var _lay_feet := Vector3.ZERO
+## And his two hands.
+var _lay_hands: Array[Vector3] = []
 
 func before_each() -> void:
 	Tunables.reset_to_defaults()
@@ -599,17 +601,18 @@ func test_body_mass_is_read_at_each_knockdown() -> void:
 ## Lays `ch` out limp: on his back, head to +Z, then rolled about his own length. On the flat,
 ## or with his hips over `hips_over` (x and z; the height is the ground's). With `pose` set to
 ## `sit` he is folded at the hips and knees instead of laid out straight.
-func _lay_out(roll_deg: float, hips_over: Vector3 = _flat(), pose: StringName = &"lay") -> void:
+func _lay_out(roll_deg: float, hips_over: Vector3 = _flat(), pose: StringName = &"lay",
+		yaw_deg: float = 0.0) -> void:
 	var ground := Vector3(hips_over.x, _ground_y(hips_over.x, hips_over.z), hips_over.z)
 	ch.global_position = ground
 	# The pose is taken through the rig, so it lies the way he faces. A get-up leaves him
-	# facing wherever it ended: start every layout from the same facing.
-	ch.facing_yaw = 0.0
+	# facing wherever it ended: every layout says which way it starts (0: head to +Z).
+	ch.facing_yaw = deg_to_rad(yaw_deg)
 	ch.rig.play(pose, 0.0)
 	await wait_physics_frames(3)
 	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
 	var hips := _hips_body().global_position
-	var roll := Basis(Vector3.BACK, deg_to_rad(roll_deg))
+	var roll := Basis(Vector3.BACK.rotated(Vector3.UP, deg_to_rad(yaw_deg)), deg_to_rad(roll_deg))
 	for bone: PhysicalBone3D in ch.rig.find_children("*", "PhysicalBone3D", true, false):
 		var was := bone.global_transform
 		bone.global_transform = Transform3D(roll * was.basis,
@@ -643,8 +646,8 @@ func _height_over_ground(point: Vector3) -> float:
 ## [3] how far along the ground he stands from where his hips lay: the clip stands him at its
 ##     own origin, towards his feet; the blend into standing leaves him over his hips.
 func _watch_get_up(roll_deg: float, hips_over: Vector3 = _flat(),
-		pose: StringName = &"lay") -> Array[float]:
-	await _lay_out(roll_deg, hips_over, pose)
+		pose: StringName = &"lay", yaw_deg: float = 0.0) -> Array[float]:
+	await _lay_out(roll_deg, hips_over, pose, yaw_deg)
 	var skeleton := ch.rig.skeleton
 	var result: Array[float] = [INF, 0.0, 0.0, 0.0]
 	# A lambda keeps its own copy of plain locals, so what it gathers goes in a dictionary.
@@ -669,6 +672,7 @@ func _watch_get_up(roll_deg: float, hips_over: Vector3 = _flat(),
 				_lay_head = seen["lay"][skeleton.find_bone("Head")]
 				_lay_hips = seen["lay"][skeleton.find_bone("pelvis")]
 				_lay_feet = 0.5 * (seen["lay"][skeleton.find_bone("foot_l")] + seen["lay"][skeleton.find_bone("foot_r")])
+				_lay_hands = [seen["lay"][skeleton.find_bone("hand_l")], seen["lay"][skeleton.find_bone("hand_r")]]
 			for bone in now.size():
 				if first:
 					var was_moving: float = seen["moved"][bone]
@@ -1251,52 +1255,173 @@ func test_knock_down_before_setup_says_so() -> void:
 # The cross street has a kerb along z = 5.4 and another along z = -5.4: road at 0.15 between
 # them, sidewalk at 0.30 outside. He is always laid out with his head to +Z, so at the first
 # kerb his head is towards the sidewalk and at the second towards the road.
+func test_thrown_a_long_way_he_gets_up_where_he_lies_and_is_not_swung_out_from_where_he_was_hit() -> void:
+	# The rig, and with it the skeleton's root bone, stays where he was knocked down while
+	# the ragdoll flies. The get-up must start from his body alone: carried across from the
+	# old place, the root would swing all of him metres out and back on the way up.
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	var skeleton := ch.rig.skeleton
+	var pelvis := skeleton.find_bone("pelvis")
+	var hits: Array[Vector3] = [Vector3(1500, 300, 0), Vector3(0, 300, -1500), Vector3(-1000, 300, 1000)]
+	for hit in hits:
+		ch.global_position = flat
+		ch.facing_yaw = 1.0
+		await wait_physics_frames(3)
+		ch.receive_hit(hit, ch.global_position + Vector3.UP, self)
+		var seen := {"strayed": 0.0, "step": 0.0, "last": Vector3.ZERO, "tick": 0, "updates": 0}
+		var watch := func() -> void:
+			if ch.knockdown.state != Knockdown.State.GETTING_UP:
+				return
+			var hips: Vector3 = (skeleton.global_transform * skeleton.get_bone_global_pose(pelvis)).origin
+			var from_spot := hips - ch.global_position
+			seen["strayed"] = maxf(seen["strayed"], Vector2(from_spot.x, from_spot.z).length())
+			if seen["updates"] > 0:
+				var ticks := maxi(Engine.get_physics_frames() - int(seen["tick"]), 1)
+				seen["step"] = maxf(seen["step"], hips.distance_to(seen["last"]) / ticks)
+			seen["last"] = hips
+			seen["tick"] = Engine.get_physics_frames()
+			seen["updates"] += 1
+		skeleton.skeleton_updated.connect(watch)
+		await _wait_for_standing(8.0)
+		skeleton.skeleton_updated.disconnect(watch)
+		var thrown := ch.global_position.distance_to(flat)
+		gut.p("thrown %.1f m: while getting up his hips were never more than %.2f m (along the ground) from where he stood, and moved at most %.3f m in a tick" % [
+			thrown, seen["strayed"], seen["step"]])
+		assert_gt(thrown, 5.0, "he was thrown a long way")
+		assert_gt(int(seen["updates"]), 100, "the get-up was watched")
+		# The clip stands him 0.35 m from where his hips lay; nothing puts them further off.
+		assert_lt(float(seen["strayed"]), 0.6, "his hips stay over where he lay and where he stands")
+		assert_lt(float(seen["step"]), 0.08, "no pop")
+
 const ROAD := 0.15
 const SIDEWALK := 0.30
+## The kerbs of the cross street run along X at z = +KERB_LINE and -KERB_LINE, the road
+## between them. From the line the kerb's face slopes up over KERB_FACE to the sidewalk.
+const KERB_LINE := 5.4
+const KERB_FACE := 0.15
+## A capsule standing on the road nearer the kerb line than this overlaps the face and is
+## pushed out of it when it comes on (0.02 to 0.08 m in a tick; so is one standing on the
+## face). That is not what these tests are about: they keep his standing point clear of it.
+const KERB_POP_REACH := 0.14
+## Where a ragdoll dropped across a kerb settles shifts by up to 0.10 m with whatever the
+## physics engine did earlier in the run. Every layout is placed so that the joints its name
+## speaks of and the point he stands on are at least 0.12 m clear of the kerb's edges when
+## this script is run alone, and must come out at least this clear, whatever ran before.
+const LAYOUT_CLEAR := 0.02
 
-## Lays him out, watches him get up and asserts it is clean. `lies` is the height of the
-## ground his head, hips and feet must be lying over when the get-up begins, so each layout
-## is the one its name says; empty for no check.
+## Metres `point` is past the kerb line, away from the road: negative over the road, more
+## than `KERB_FACE` over the sidewalk.
+func _past_kerb_line(point: Vector3) -> float:
+	return absf(point.z) - KERB_LINE
+
+## Fails unless `point`, a part of him as he lay, is where the layout's name says, clear of
+## the kerb's edges: over the "road", over the "sidewalk", past the kerb line at all ("kerb":
+## over the face or the sidewalk), or short of the sidewalk ("off the sidewalk").
+func _assert_lay(what: String, part: String, point: Vector3, where: String) -> void:
+	var past := _past_kerb_line(point)
+	var said := "%s: his %s lay over the %s" % [what, part, where]
+	match where:
+		"road":
+			assert_lt(past, -LAYOUT_CLEAR, said)
+			assert_almost_eq(_ground_y(point.x, point.z), ROAD, 0.01, said)
+		"sidewalk":
+			assert_gt(past, KERB_FACE + LAYOUT_CLEAR, said)
+			assert_almost_eq(_ground_y(point.x, point.z), SIDEWALK, 0.01, said)
+		"kerb":
+			assert_gt(past, LAYOUT_CLEAR, said)
+		"off the sidewalk":
+			assert_lt(past, KERB_FACE - LAYOUT_CLEAR, "%s: his %s lay off the sidewalk" % [what, part])
+		_:
+			fail_test("no such place: %s" % where)
+
+## Lays him out, watches him get up and asserts it is clean. `lies` says where the parts of
+## him it names ("head", "hips", "feet", "hands") must be lying when the get-up begins (see
+## `_assert_lay`), so each layout is the one its name says; empty for no check, and then
+## nothing is asked of where he stands either.
 func _assert_gets_up_cleanly(what: String, roll_deg: float, hips_over: Vector3,
-		pose: StringName = &"lay", lies: Array[float] = []) -> void:
-	var seen := await _watch_get_up(roll_deg, hips_over, pose)
+		pose: StringName = &"lay", lies: Dictionary = {}, yaw_deg: float = 0.0) -> void:
+	var seen := await _watch_get_up(roll_deg, hips_over, pose, yaw_deg)
 	gut.p("%s: furthest any joint sank %.3f m (%s), a toe %.3f m; largest move in one tick %.3f m (%s); first frame %.3f m" % [
 		what, seen[0], _sank, _toe_sank, seen[1], _popped, seen[2]])
-	gut.p("    lay with head at z %.2f over ground %.2f, hips at z %.2f over %.2f, feet at z %.2f over %.2f; stood at z %.2f on %.2f, %.2f m from his hips" % [
-		_lay_head.z, _ground_y(_lay_head.x, _lay_head.z), _lay_hips.z, _ground_y(_lay_hips.x, _lay_hips.z),
-		_lay_feet.z, _ground_y(_lay_feet.x, _lay_feet.z), ch.global_position.z, ch.global_position.y, seen[3]])
 	if not lies.is_empty():
-		assert_almost_eq(_ground_y(_lay_head.x, _lay_head.z), lies[0], 0.01, "%s: where his head lay" % what)
-		# Hips put near the kerb line can settle on its edge, between the two levels.
-		assert_almost_eq(_ground_y(_lay_hips.x, _lay_hips.z), lies[1], 0.05, "%s: where his hips lay" % what)
-		assert_almost_eq(_ground_y(_lay_feet.x, _lay_feet.z), lies[2], 0.01, "%s: where his feet lay" % what)
+		gut.p("    lay, metres past the kerb line: head %.2f, hips %.2f, feet %.2f, hands %.2f and %.2f; stood %.2f past it on ground %.2f, %.2f m from his hips" % [
+			_past_kerb_line(_lay_head), _past_kerb_line(_lay_hips), _past_kerb_line(_lay_feet),
+			_past_kerb_line(_lay_hands[0]), _past_kerb_line(_lay_hands[1]),
+			_past_kerb_line(ch.global_position), ch.global_position.y, seen[3]])
+		var parts := {"head": [_lay_head], "hips": [_lay_hips], "feet": [_lay_feet], "hands": _lay_hands}
+		for part: String in lies:
+			for point: Vector3 in parts[part]:
+				_assert_lay(what, part, point, lies[part])
+		var stood := _past_kerb_line(ch.global_position)
+		assert_true(stood < -(KERB_POP_REACH + LAYOUT_CLEAR) or stood > KERB_FACE + LAYOUT_CLEAR,
+			"%s: he stood clear of the kerb's face (%.2f m past the kerb line)" % [what, stood])
 	assert_gt(seen[0], -0.01, "%s: no joint under the surface beneath it (%s)" % [what, _sank])
 	assert_lt(seen[1], 0.08, "%s: no pop" % what)
 	assert_lt(seen[2], 0.01, "%s: the get-up starts in the pose he lay in" % what)
 
 func test_across_a_kerb_hips_on_the_sidewalk_legs_over_the_road() -> void:
-	assert_almost_eq(_ground_y(-36, 5.0), 0.15, 0.01, "road")
-	assert_almost_eq(_ground_y(-36, 6.0), 0.30, 0.01, "sidewalk")
-	var lies: Array[float] = [SIDEWALK, SIDEWALK, ROAD]
-	await _assert_gets_up_cleanly("kerb, legs over the road, face down", 180.0, Vector3(-36, 0, 5.65), &"lay", lies)
-	await _assert_gets_up_cleanly("kerb, legs over the road, on his back", 0.0, Vector3(-40, 0, 5.65), &"lay", lies)
-	await _assert_gets_up_cleanly("kerb, legs over the road, on his side", 90.0, Vector3(-44, 0, 5.65), &"lay", lies)
+	assert_almost_eq(_ground_y(-36, 5.0), ROAD, 0.01, "road")
+	assert_almost_eq(_ground_y(-36, 6.0), SIDEWALK, 0.01, "sidewalk")
+	var lies := {"head": "sidewalk", "hips": "sidewalk", "feet": "road"}
+	await _assert_gets_up_cleanly("kerb, legs over the road, face down", 180.0, Vector3(-36, 0, 5.90), &"lay", lies)
+	await _assert_gets_up_cleanly("kerb, legs over the road, on his back", 0.0, Vector3(-40, 0, 5.90), &"lay", lies)
+	await _assert_gets_up_cleanly("kerb, legs over the road, on his side", 90.0, Vector3(-44, 0, 5.90), &"lay", lies)
 
-func test_across_a_kerb_hips_on_the_road_chest_over_the_sidewalk() -> void:
-	var lies: Array[float] = [SIDEWALK, ROAD, ROAD]
-	await _assert_gets_up_cleanly("kerb, chest over the sidewalk, face down", 180.0, Vector3(-28, 0, 5.15), &"lay", lies)
-	await _assert_gets_up_cleanly("kerb, chest over the sidewalk, on his back", 0.0, Vector3(-32, 0, 5.15), &"lay", lies)
-	await _assert_gets_up_cleanly("kerb, chest over the sidewalk, on his side", 90.0, Vector3(-44, 0, 5.15), &"lay", lies)
+func test_across_a_kerb_hips_on_the_road_chest_over_the_kerb() -> void:
+	# From his hips to his head is 0.45 m, and between where a capsule can stand on the road
+	# and the sidewalk are 0.29 m of kerb: with his hips well clear of that on the road, his
+	# head is over the kerb's face or just past it.
+	var lies := {"head": "kerb", "hips": "road", "feet": "road"}
+	await _assert_gets_up_cleanly("kerb, chest over the kerb, face down", 180.0, Vector3(-28, 0, 5.12), &"lay", lies)
+	await _assert_gets_up_cleanly("kerb, chest over the kerb, on his back", 0.0, Vector3(-32, 0, 5.12), &"lay", lies)
+	await _assert_gets_up_cleanly("kerb, chest over the kerb, on his side", 90.0, Vector3(-44, 0, 5.12), &"lay", lies)
 
 func test_across_a_kerb_head_over_the_road() -> void:
 	assert_almost_eq(_ground_y(-36, -5.0), ROAD, 0.01, "road")
 	assert_almost_eq(_ground_y(-36, -6.0), SIDEWALK, 0.01, "sidewalk")
-	var on_sidewalk: Array[float] = [ROAD, SIDEWALK, SIDEWALK]
-	await _assert_gets_up_cleanly("kerb, head over the road, on his back", 0.0, Vector3(-36, 0, -5.65), &"lay", on_sidewalk)
-	await _assert_gets_up_cleanly("kerb, head over the road, face down", 180.0, Vector3(-40, 0, -5.65), &"lay", on_sidewalk)
-	var on_road: Array[float] = [ROAD, ROAD, SIDEWALK]
-	await _assert_gets_up_cleanly("kerb, feet over the sidewalk, on his back", 0.0, Vector3(-28, 0, -5.15), &"lay", on_road)
-	await _assert_gets_up_cleanly("kerb, feet over the sidewalk, face down", 180.0, Vector3(-32, 0, -5.15), &"lay", on_road)
+	var on_sidewalk := {"head": "road", "hips": "sidewalk", "feet": "sidewalk"}
+	await _assert_gets_up_cleanly("kerb, head over the road, on his back", 0.0, Vector3(-36, 0, -5.72), &"lay", on_sidewalk)
+	await _assert_gets_up_cleanly("kerb, head over the road, face down", 180.0, Vector3(-40, 0, -5.72), &"lay", on_sidewalk)
+	var on_road := {"head": "road", "hips": "road", "feet": "sidewalk"}
+	await _assert_gets_up_cleanly("kerb, feet over the sidewalk, on his back", 0.0, Vector3(-28, 0, -5.05), &"lay", on_road)
+	await _assert_gets_up_cleanly("kerb, feet over the sidewalk, face down", 180.0, Vector3(-32, 0, -5.05), &"lay", on_road)
+
+func test_along_a_kerb_on_his_back_no_hand_goes_under_it() -> void:
+	# Head, hips and feet on the road, one hand by the kerb line; or all of him on the
+	# sidewalk. Under his hips and where he would stand the ground is level, but the `get_up`
+	# clip spreads his hands wider than he lies and puts them on the level of his feet: under
+	# the kerb, or in the air beyond the sidewalk's edge.
+	var on_road := {"head": "road", "hips": "road", "feet": "road", "hands": "off the sidewalk"}
+	await _assert_gets_up_cleanly("along the kerb on the road, head to +X", 0.0, Vector3(-36, 0, 5.10), &"lay", on_road, 90.0)
+	await _assert_gets_up_cleanly("along the kerb on the road, head to -X", 0.0, Vector3(-40, 0, 5.10), &"lay", on_road, -90.0)
+	var on_sidewalk := {"head": "sidewalk", "hips": "sidewalk", "feet": "sidewalk", "hands": "sidewalk"}
+	await _assert_gets_up_cleanly("along the kerb on the sidewalk, head to +X", 0.0, Vector3(-28, 0, 6.05), &"lay", on_sidewalk, 90.0)
+	await _assert_gets_up_cleanly("along the kerb on the sidewalk, head to -X", 0.0, Vector3(-32, 0, 6.05), &"lay", on_sidewalk, -90.0)
+
+func test_the_get_up_clip_keeps_every_joint_within_the_reach_the_floor_is_checked_over() -> void:
+	# `Knockdown.CLIP_REACH` is where the ground is looked at before the clip is used. If
+	# the clip is ever replaced by one that reaches further, this says so.
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.global_position = flat
+	ch.facing_yaw = 0.0
+	await wait_physics_frames(3)
+	ch.rig.play(&"get_up", 0.0)
+	var skeleton := ch.rig.skeleton
+	var reach := Knockdown.CLIP_REACH
+	var low := Vector2(INF, INF)
+	var high := -low
+	for tick in 300:      # the clip is shorter than this, and then holds its last pose
+		await get_tree().physics_frame
+		for bone in skeleton.get_bone_count():
+			var joint := ch.rig.global_transform.affine_inverse() \
+				* skeleton.global_transform * skeleton.get_bone_global_pose(bone).origin
+			low = low.min(Vector2(joint.x, joint.z))
+			high = high.max(Vector2(joint.x, joint.z))
+	gut.p("the clip takes its joints from x %.2f to %.2f and from z %.2f to %.2f about where he stands" % [
+		low.x, high.x, low.y, high.y])
+	assert_gt(high.y - low.y, 1.0, "the clip was watched: lying down, he is longer than this")
+	assert_true(reach.has_point(low) and reach.has_point(high),
+		"every joint stays within CLIP_REACH %s" % reach)
 
 func test_on_his_back_on_the_hill_he_still_gets_up_with_the_clip() -> void:
 	# A slope is one floor. The rule that keeps the clip off kerbs and steps must not take
@@ -1309,12 +1434,15 @@ func test_on_his_back_on_the_hill_he_still_gets_up_with_the_clip() -> void:
 	assert_gt(seen[3], 0.15, "got up with the clip, which stands him towards his feet")
 	assert_gt(seen[0], -0.01, "no joint under the road (%s)" % _sank)
 	assert_lt(seen[1], 0.08, "no pop")
+	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")
 
 func test_folded_up_he_gets_up_cleanly_on_the_flat_and_at_a_kerb() -> void:
 	# Bent at the hips and knees as if sitting, then dropped on his side or upside down.
 	await _assert_gets_up_cleanly("folded, on his side, flat", 90.0, _flat(), &"sit")
 	await _assert_gets_up_cleanly("folded, upside down, flat", 180.0, _flat() + Vector3(4, 0, 0), &"sit")
-	var beside: Array[float] = [ROAD, ROAD, ROAD]
-	await _assert_gets_up_cleanly("folded, on his side, on the road beside the kerb", -90.0, Vector3(-40, 0, 5.15), &"sit", beside)
-	var across: Array[float] = [SIDEWALK, SIDEWALK, ROAD]
-	await _assert_gets_up_cleanly("folded, on his side, hips on the sidewalk, feet over the road", 90.0, Vector3(-36, 0, 5.80), &"sit", across)
+	var beside := {"head": "road", "hips": "road", "feet": "road"}
+	await _assert_gets_up_cleanly("folded, on his side, on the road beside the kerb", -90.0, Vector3(-40, 0, 5.05), &"sit", beside)
+	# Folded, he is too short to have his hips well onto the sidewalk and his feet well out
+	# over the road (and nearer the edge he slides off it): his feet are past the edge.
+	var across := {"head": "sidewalk", "hips": "sidewalk", "feet": "off the sidewalk"}
+	await _assert_gets_up_cleanly("folded, on his side, hips on the sidewalk, feet past its edge", 90.0, Vector3(-36, 0, 5.80), &"sit", across)

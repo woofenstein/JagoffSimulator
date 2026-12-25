@@ -45,9 +45,18 @@ const ON_BACK_MAX_DEG := 60.0
 ## The ragdoll body that stands for the chest in that comparison.
 const CHEST_BODY := ^"chest"
 ## The `get_up` clip is made for one level floor: his hands push on the plane his feet will
-## stand on. How far off that plane the ground under his hips may be for the clip to be used.
-## Less than any kerb or step, more than the unevenness of a slope.
+## stand on, wherever the clip puts them. How far off that plane the ground may be, under him
+## and under everything the clip reaches, for the clip to be used. Less than any kerb or
+## step, more than the unevenness of a slope.
 const CLIP_LEVEL := 0.05
+## Everywhere the `get_up` clip takes a joint, on the ground around where he will stand, as
+## he will face (the rig faces -Z): x from -0.6 to 0.6 m, z from -0.75 to 0.9 m. Measured on
+## the clip (x -0.58 to 0.44, z -0.73 to 0.87) and rounded out. At any height: a hand in the
+## air counts too, so near an edge the clip is passed over a little more often than it need be.
+const CLIP_REACH := Rect2(-0.6, -0.75, 1.2, 1.65)
+## How far apart the ground is looked at across `CLIP_REACH`. A raised edge narrower than
+## this could be missed; a kerb or a step is not.
+const CLIP_REACH_STEP := 0.2
 ## Radius of the hurtbox, as a share of his height: from the hips, half-way to the head and
 ## half-way to the feet.
 const HURTBOX_SHARE := 0.25
@@ -61,6 +70,10 @@ var _simulator: PhysicalBoneSimulator3D
 var _bones: Array[PhysicalBone3D] = []
 ## The physics body driving each skeleton bone, or null.
 var _body_of_bone: Array[PhysicalBone3D] = []
+## True for each skeleton bone that goes where the ragdoll goes: it has a body, or hangs from
+## a bone that has. The rest (the skeleton's root) are above every body and stay with the
+## rig, where he was knocked down, however far he is thrown.
+var _on_a_body: Array[bool] = []
 var _hips: PhysicalBone3D
 var _capsule: CollisionShape3D
 var _blend: GetUpBlend
@@ -91,6 +104,10 @@ func setup(body: CharacterBase, area: TestArea) -> void:
 	_body_of_bone.resize(_skeleton.get_bone_count())
 	for bone in _bones:
 		_body_of_bone[bone.get_bone_id()] = bone
+	_on_a_body.resize(_skeleton.get_bone_count())
+	for bone in _on_a_body.size():    # a bone always comes after its parent
+		var parent := _skeleton.get_bone_parent(bone)
+		_on_a_body[bone] = _body_of_bone[bone] != null or (parent >= 0 and _on_a_body[parent])
 	RagdollBuilder.set_colliding(_simulator, false)
 	_blend = GetUpBlend.new()
 	_blend.name = "GetUpBlend"
@@ -256,8 +273,9 @@ func _tick_limp(delta: float) -> void:
 ## Ends the limp. `lost` means he is out of the world or his body is no longer anywhere.
 ##
 ## Where he lies, if a capsule fits there or close by, the limp pose is blended into the
-## animation: the `get_up` clip if he is on his back as that clip starts and on one level
-## floor, standing otherwise (the only get-up clip there is starts face-up, on flat ground).
+## animation: the `get_up` clip if he is on his back as that clip starts and everything the
+## clip reaches is one level floor, standing otherwise (the only get-up clip there is starts
+## face-up, on flat ground).
 ## Put back at a safe point instead, he gets up from the clip's own starting pose: he was
 ## moved, so there is no pose to carry over.
 func _get_up(lost: bool) -> void:
@@ -281,7 +299,8 @@ func _get_up(lost: bool) -> void:
 			var on_back := _clip_start(limp)
 			if not on_back.is_empty():
 				var under := _ground_below(on_back["origin"])
-				if not under.is_empty() and _level_with(ground, under) and _fits(under["position"]):
+				if not under.is_empty() and _fits(under["position"]) \
+						and _is_one_floor(under, on_back["yaw"], limp):
 					spot = under
 					key = &"get_up"
 					yaw = on_back["yaw"]
@@ -308,7 +327,7 @@ func _get_up(lost: bool) -> void:
 	else:
 		rig.play(key)
 	if carried:
-		_blend.begin(limp, spot["position"], spot["normal"])
+		_blend.begin(limp, spot["position"], spot["normal"], _on_a_body)
 	state = State.GETTING_UP
 
 
@@ -362,12 +381,35 @@ func _ground_below(from: Vector3) -> Dictionary:
 	return _body.get_world_3d().direct_space_state.intersect_ray(ray)
 
 
-## True if the ground at `here` lies on the plane of the ground at `there` (both as a ray
-## reports them): one floor, flat or sloping, with no kerb or step between the two.
-func _level_with(here: Dictionary, there: Dictionary) -> bool:
-	var normal: Vector3 = there["normal"]
-	var apart: Vector3 = here["position"] - there["position"]
-	return absf(apart.dot(normal)) <= CLIP_LEVEL
+## True if the ground is one floor, flat or sloping, with no kerb, step or edge: under every
+## joint as he lies in `limp`, and everywhere the `get_up` clip would take one if he stood at
+## `spot` (the ground there, as a ray reports it) facing `yaw`. The clip's hands reach wider
+## than he lies, so where he lies is not enough to go by.
+func _is_one_floor(spot: Dictionary, yaw: float, limp: Array[Transform3D]) -> bool:
+	var origin: Vector3 = spot["position"]
+	var normal: Vector3 = spot["normal"]
+	var over: Array[Vector3] = []
+	for bone in limp.size():
+		if _on_a_body[bone]:    # the others are still where he was knocked down
+			over.append(limp[bone].origin)
+	var turn := Basis(Vector3.UP, yaw)
+	var across := ceili(CLIP_REACH.size.x / CLIP_REACH_STEP)
+	var along := ceili(CLIP_REACH.size.y / CLIP_REACH_STEP)
+	for i in across + 1:
+		for j in along + 1:
+			var reached := CLIP_REACH.position + CLIP_REACH.size * Vector2(float(i) / across, float(j) / along)
+			over.append(origin + turn * Vector3(reached.x, 0.0, reached.y))
+	for at in over:
+		# Looked for from the height of the floor there, were it all one plane.
+		var apart := at - origin
+		at.y = origin.y - (normal.x * apart.x + normal.z * apart.z) / maxf(normal.y, 0.001)
+		var ground := _ground_below(at)
+		if ground.is_empty():
+			return false
+		var hit: Vector3 = ground["position"]
+		if absf((hit - origin).dot(normal)) > CLIP_LEVEL:
+			return false
+	return true
 
 
 ## True if a standing capsule with its foot at `point` touches nothing on the layers in `mask`.
