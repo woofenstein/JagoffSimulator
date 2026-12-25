@@ -102,8 +102,7 @@ func test_hit_again_while_limp_and_while_getting_up_still_stands() -> void:
 	await wait_physics_frames(60)
 	ch.receive_hit(Vector3(0, 0, 500), ch.knockdown.hips_position(), self)
 	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
-	while ch.knockdown.state != Knockdown.State.GETTING_UP:
-		await wait_physics_frames(1)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)    # the plan's loop here had no limit
 	ch.receive_hit(Vector3(-500, 0, 0), ch.knockdown.hips_position(), self)
 	assert_eq(ch.knockdown.state, Knockdown.State.LIMP)
 	await _wait_for_standing(8.0)
@@ -159,6 +158,15 @@ func _wait_for_state(state: Knockdown.State, max_s: float, who: CharacterBase = 
 		await get_tree().physics_frame
 		ticks += 1
 
+## For a wait loop with a body: true while `ticks` physics ticks are no more than `max_s`,
+## then fails the test and returns false, so a character that never changes state cannot hang
+## the run.
+func _within(ticks: int, max_s: float) -> bool:
+	if ticks * TICK > max_s:
+		fail_test("still waiting after %.2f s" % max_s)
+		return false
+	return true
+
 func _vehicle(mass: float) -> RigidBody3D:
 	var car := RigidBody3D.new()
 	car.mass = mass
@@ -198,9 +206,11 @@ func test_stands_up_where_he_came_to_rest() -> void:
 	ch.global_position = Vector3(0, _ground_y(0, -60) + 0.1, -60)
 	ch.receive_hit(Vector3(0, 0, 600), ch.global_position + Vector3.UP, self)
 	var lay := Vector3.ZERO
-	while ch.knockdown.state == Knockdown.State.LIMP:
+	var ticks := 0
+	while ch.knockdown.state == Knockdown.State.LIMP and _within(ticks, 7.0):
 		lay = ch.knockdown.hips_position()
 		await get_tree().physics_frame
+		ticks += 1
 	await _wait_for_standing(2.0)
 	var stood := ch.global_position
 	_log("hill: metres from where he lay to where he stood", Vector2(stood.x - lay.x, stood.z - lay.z).length())
@@ -318,21 +328,25 @@ func test_limp_or_rising_player_cannot_walk_jump_stumble_or_push() -> void:
 	p.intent.run = true
 	p.intent.jump = true
 	p.receive_hit(Vector3(460, 0, 0), p.global_position + Vector3.UP, self)
-	while p.knockdown.state == Knockdown.State.LIMP:
+	var ticks := 0
+	while p.knockdown.state == Knockdown.State.LIMP and _within(ticks, 7.0):
 		assert_eq(p.velocity, Vector3.ZERO, "limp")
 		assert_false(p.is_controllable())
 		await get_tree().physics_frame
+		ticks += 1
 	# A cone right where a step forward would carry him.
 	var cone := LooseProp.make(&"cone")
 	area.add_child(cone)
 	cone.global_position = p.global_position + Vector3(0, cone.half_height + 0.005, -0.6)
 	var stood_at := p.global_position
 	var cone_at := cone.global_position
-	while p.knockdown.state == Knockdown.State.GETTING_UP:
+	ticks = 0
+	while p.knockdown.state == Knockdown.State.GETTING_UP and _within(ticks, 2.0):
 		assert_eq(p.velocity, Vector3.ZERO, "getting up")
 		assert_eq(p.global_position, stood_at, "getting up")
 		assert_false(p.is_controllable())
 		await get_tree().physics_frame
+		ticks += 1
 	assert_lt(cone.global_position.distance_to(cone_at), 0.02, "cone untouched while he got up")
 	# Standing again with the stick still held, he sets off.
 	assert_true(p.is_controllable())
@@ -402,7 +416,9 @@ func test_shown_skeleton_matches_the_follow_node_and_never_pops() -> void:
 	var worst_step := 0.0
 	var worst_gap := 0.0
 	var seen := 0
-	while ch.knockdown.state != Knockdown.State.STANDING:
+	var ticks := 0
+	while ch.knockdown.state != Knockdown.State.STANDING and _within(ticks, 8.0):
+		ticks += 1
 		await get_tree().physics_frame
 		await get_tree().process_frame
 		for i in range(maxi(seen, 1), shown.size()):
