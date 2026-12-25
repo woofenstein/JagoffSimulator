@@ -12,6 +12,10 @@ extends Node
 ## on layer `HURTBOX` around the hips that blocks and pushes nothing. A shape query with
 ## `collide_with_areas` or a sensor area finds it; `CharacterBase.character_of()` turns it, or
 ## one of his ragdoll bodies, back into the character.
+##
+## Having no capsule also means anyone can walk onto him. If his capsule comes back on
+## overlapping another character's, the two pass through each other and slide apart at
+## `ragdoll.stand_part_speed` (see `CharacterBase.part_from_those_he_overlaps()`).
 
 signal went_limp
 signal got_up
@@ -311,6 +315,7 @@ func _get_up(lost: bool) -> void:
 func _stand() -> void:
 	_step_clear()
 	_blend.drop()
+	_body.part_from_those_he_overlaps()
 	_capsule.disabled = false
 	_hurtbox.collision_layer = 0
 	_body.rig.play(&"idle")
@@ -324,9 +329,10 @@ func _stand() -> void:
 ## prop may have taken it. Moves him to the nearest free spot, or failing that the safe point,
 ## before the capsule comes back on. He stands on this tick either way.
 ##
-## Another character on his spot does not move him: two capsules that overlap part softly,
-## and somebody walking up to a man on the ground is ordinary. Only once he has to move for
-## something solid is the new spot chosen clear of people too.
+## Another character on his spot does not move him: somebody walking up to a man on the
+## ground is ordinary, and the two slide apart once he is up (see
+## `CharacterBase.part_from_those_he_overlaps()`). Only once he has to move for something
+## solid is the new spot chosen clear of people too.
 func _step_clear() -> void:
 	if _fits(_body.global_position, SOLID):
 		return

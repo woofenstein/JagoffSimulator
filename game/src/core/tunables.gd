@@ -76,6 +76,7 @@ const DEFAULTS: Dictionary = {
 		"vehicle_impulse_scale": {"value": 0.6, "min": 0.1, "max": 2.0, "step": 0.05, "unit": "-"},
 		"max_impulse": {"value": 1800.0, "min": 300.0, "max": 5000.0, "step": 50.0, "unit": "N.s"},
 		"out_of_bounds_y": {"value": -30.0, "min": -200.0, "max": -5.0, "step": 1.0, "unit": "m"},
+		"stand_part_speed": {"value": 1.5, "min": 0.5, "max": 4.0, "step": 0.1, "unit": "m/s"},
 	},
 	"npc": {
 		"walk_speed": {"value": 1.3, "min": 0.5, "max": 3.0, "step": 0.05, "unit": "m/s"},

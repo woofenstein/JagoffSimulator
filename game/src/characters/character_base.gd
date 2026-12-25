@@ -14,6 +14,11 @@ const HEIGHT := 1.78
 const RIG_SCENE: PackedScene = preload("res://src/characters/character_rig.tscn")
 ## Vehicle surfaces that can stop one move: two make a corner, the third is a roof.
 const MAX_VEHICLE_CONTACTS := 4
+## Kept between two capsules that are parting before they collide with each other again.
+## More than the body's safe margin, so nothing is left to push out when they do.
+const PART_CLEAR := 0.01
+## Closer together than this (horizontally), two capsules have no direction apart.
+const PART_NO_DIRECTION := 0.001
 
 var rig: CharacterRig
 ## Takes over when he is hit hard: limp, at rest, getting up.
@@ -34,6 +39,8 @@ var _stagger_left := 0.0
 var _jumping := false
 var _on_vehicle := false
 var _vehicle_query := PhysicsShapeQueryParameters3D.new()
+## Whoever he is parting from: see `part_from_those_he_overlaps()`. Each has him in theirs.
+var _parting: Array[CharacterBase] = []
 
 
 ## The character a collider belongs to, or null: his standing capsule (the character itself),
@@ -70,7 +77,9 @@ func _init() -> void:
 	knockdown.name = "Knockdown"
 	add_child(knockdown)
 	knockdown.went_limp.connect(_stop_dead)
+	knockdown.went_limp.connect(_stop_parting)
 	knockdown.got_up.connect(_stop_dead)
+	tree_exiting.connect(_stop_parting)
 
 
 func _ready() -> void:
@@ -137,6 +146,26 @@ func can_be_knocked_down_by(_source: Node) -> bool:
 	return true
 
 
+## For a capsule about to come on where it may overlap other characters' (he has just got
+## up: he had none, so anyone could walk onto him). Call it first. Two capsules that overlap
+## are otherwise pushed fully apart in a tick, and which of the two is thrown depends on
+## their order in the scene tree. Instead he and each character he overlaps stop colliding
+## with each other and slide apart at `ragdoll.stand_part_speed`, both free to move as they
+## like meanwhile; once clear they collide again.
+func part_from_those_he_overlaps() -> void:
+	for node in get_tree().get_nodes_in_group(&"hittable"):
+		var other := node as CharacterBase
+		if other == null or other == self or _parting.has(other):
+			continue
+		# Not by a physics query: a capsule that came on earlier in this tick may not be in
+		# the physics world yet.
+		if other.knockdown.state == Knockdown.State.STANDING and _capsule_gap(other) < PART_CLEAR:
+			_parting.append(other)
+			other._parting.append(self)
+			add_collision_exception_with(other)
+			other.add_collision_exception_with(self)
+
+
 ## Going limp and standing up again both start from nothing: no slide, no stagger, no jump.
 func _stop_dead() -> void:
 	velocity = Vector3.ZERO
@@ -178,6 +207,8 @@ func _move(delta: float) -> void:
 	var gravity := Tunables.f(&"player", &"gravity")
 	var grounded := _is_grounded()
 	var control := 1.0 if grounded else Tunables.f(&"player", &"air_control")
+	# Before his own move, which then leaves the floor under him as it always does.
+	_part(delta)
 
 	var dir := _wish_dir if is_controllable() else Vector3.ZERO
 	var speed := 0.0
@@ -207,6 +238,58 @@ func _move(delta: float) -> void:
 		_jumping = false
 		rig.play(&"idle")    # `jump` holds until another key is played
 	rig.set_locomotion(Vector2(velocity.x, velocity.z).length())
+
+
+## Metres between the surface of his capsule and that of `other`: negative if they overlap.
+func _capsule_gap(other: CharacterBase) -> float:
+	var apart := other.global_position - global_position
+	var level := Vector2(apart.x, apart.z).length()
+	# Two upright capsules: the straight parts are side by side unless one is above the other.
+	var above := maxf(absf(apart.y) - (HEIGHT - 2.0 * RADIUS), 0.0)
+	return Vector2(level, above).length() - 2.0 * RADIUS
+
+
+## One tick of sliding away from everyone he is parting from; ends it with those he is clear
+## of. A move of its own besides whatever he does this tick, never part of his momentum, and
+## made like any other move of his: along the floor, and walls, props, other characters and
+## vehicles stop it. If that leaves no way apart he stays where he is, still passing through
+## the other, until one of them walks off.
+func _part(delta: float) -> void:
+	if _parting.is_empty():
+		return
+	var away := Vector3.ZERO
+	for other: CharacterBase in _parting.duplicate():
+		if other.knockdown.state != Knockdown.State.STANDING or _capsule_gap(other) >= PART_CLEAR:
+			_stop_parting_from(other)
+			continue
+		var from := global_position - other.global_position
+		from.y = 0.0
+		if from.length() < PART_NO_DIRECTION:
+			# In the same place. Opposite ways, and the same ways every time.
+			from = Vector3.RIGHT if get_instance_id() < other.get_instance_id() else Vector3.LEFT
+		away += from.normalized()
+	if is_on_floor():
+		away = away.slide(get_floor_normal())    # on a slope the speed is along it
+	if away.is_zero_approx():
+		return
+	var own := velocity
+	velocity = away.normalized() * Tunables.f(&"ragdoll", &"stand_part_speed")
+	_stop_at_vehicles(delta)
+	move_and_slide()
+	velocity = own
+
+
+func _stop_parting_from(other: CharacterBase) -> void:
+	_parting.erase(other)
+	other._parting.erase(self)
+	remove_collision_exception_with(other)
+	other.remove_collision_exception_with(self)
+
+
+## He is limp, or leaving the scene: nobody is parting from him any more.
+func _stop_parting() -> void:
+	for other: CharacterBase in _parting.duplicate():
+		_stop_parting_from(other)
 
 
 ## Takes out the part of `velocity` that would carry the capsule into a vehicle this tick. One

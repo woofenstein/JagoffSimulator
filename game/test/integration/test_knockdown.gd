@@ -803,49 +803,350 @@ func test_does_not_stand_inside_a_prop_that_arrives_while_he_gets_up() -> void:
 	assert_lt(can.global_position.distance_to(can_at), 0.02, "and the can is not shoved away")
 	assert_lt(ch.velocity.length(), 1.0)
 
-func test_a_character_who_walks_onto_his_spot_does_not_make_him_jump_when_he_stands() -> void:
+# --- Standing up where somebody else is standing ---
+
+## Ticks looked at before the tick he stands on and after it, in `_watch_them_part`.
+const WATCH_BEFORE := 10
+const WATCH_AFTER := 60
+## The most a capsule nobody is moving may shift in one tick: the body's safe margin.
+const STILL := 0.001
+## What `CharacterBase.PART_CLEAR` keeps between two capsules before they collide again.
+const KEPT_APART := 0.01
+
+## Knocks a new character down at `at` and, while he is getting up, stands `other` (if any)
+## `offset` from the spot he will stand on. Records where he, `other` and his follow node are
+## after every physics tick, from `WATCH_BEFORE` ticks before the tick he stands on until
+## `after` ticks after it: {"riser", "other", "follow"} are the three tracks, {"who"} the
+## riser himself. Index `WATCH_BEFORE` is the tick he stood on. `riser_first` says which of
+## the two is earlier in the scene tree, so moves first in every tick. `wall`, if any, is put
+## `wall_offset` from his spot when `other` is.
+func _watch_them_part(at: Vector3, offset: Vector3, riser_first: bool, other: CharacterBase,
+		after: int = WATCH_AFTER, wall: Node3D = null, wall_offset := Vector3.ZERO) -> Dictionary:
+	var riser := CharacterBase.new()
+	var aside := at + Vector3(0, 0, 2.5)
+	if riser_first:
+		await _spawn(riser, at)
+	if other != null:
+		await _spawn(other, aside)
+	if not riser_first:
+		await _spawn(riser, at)
+	riser.knockdown.knock_down(Vector3.ZERO, riser.global_position)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0, riser)
+	await wait_physics_frames(10)
+	if other != null:
+		other.global_position = riser.global_position + offset
+	if wall != null:
+		wall.global_position = riser.global_position + wall_offset
+	var follow := riser.knockdown.follow_node()
+	var his: Array[Vector3] = []
+	var theirs: Array[Vector3] = []
+	var followed: Array[Vector3] = []
+	var stood := -1
+	var ticks := 0
+	while (stood < 0 or his.size() <= stood + after) and _within(ticks, 3.0 + after * TICK):
+		await get_tree().physics_frame
+		ticks += 1
+		if stood < 0 and riser.knockdown.state == Knockdown.State.STANDING:
+			stood = his.size()
+		his.append(riser.global_position)
+		theirs.append(other.global_position if other != null else Vector3.ZERO)
+		followed.append(follow.global_position)
+	assert_gt(stood, WATCH_BEFORE, "he was watched from well before he stood")
+	var from := maxi(stood - WATCH_BEFORE, 0)
+	return {"who": riser, "riser": his.slice(from), "other": theirs.slice(from),
+		"follow": followed.slice(from)}
+
+## The furthest `track` moves in one tick.
+func _largest_step(track: Array) -> float:
+	var largest := 0.0
+	for i in range(1, track.size()):
+		largest = maxf(largest, (track[i] as Vector3).distance_to(track[i - 1]))
+	return largest
+
+## Metres between the surfaces of two standing capsules on the same floor; negative if they
+## overlap.
+func _between(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length() - 2.0 * CharacterBase.RADIUS
+
+## What the follow node moves in a tick by itself as he stands at `at` with nobody near: the
+## end of the get-up animation settling. Also checks that he himself moves no more than
+## `body_settles` in a tick: not at all, unless told that the ground there shifts him.
+func _follow_settling(at: Vector3, body_settles: float = 0.0) -> float:
+	var alone := await _watch_them_part(at, Vector3.ZERO, true, null)
+	gut.p("nobody near: largest move in one tick, he %.4f m, the follow node %.4f m" % [
+		_largest_step(alone["riser"]), _largest_step(alone["follow"])])
+	assert_lt(_largest_step(alone["riser"]), body_settles + STILL,
+		"with nobody near he stands where he got up")
+	var settling := _largest_step(alone["follow"])
+	(alone["who"] as Node).free()
+	await wait_physics_frames(2)
+	return settling
+
+## Fails unless the tracks `seen` (from `_watch_them_part`) show the riser and `other`, who
+## began `distance` apart, moving apart at no more than `step` metres a tick and ending clear
+## of each other, on the ground, in control, colliding with each other again, and no further
+## from where they began than `reach`. `settling` is from `_follow_settling`; `body_settles`
+## is what the ground there may shift a capsule by itself in a tick.
+func _assert_parted(what: String, seen: Dictionary, other: CharacterBase, step: float,
+		reach: float, settling: float, body_settles: float = 0.0) -> void:
+	var riser: CharacterBase = seen["who"]
+	var his: Array = seen["riser"]
+	var theirs: Array = seen["other"]
+	var most_his := _largest_step(his)
+	var most_theirs := _largest_step(theirs)
+	var most_follow := _largest_step(seen["follow"])
+	var went_his: float = (his[-1] as Vector3).distance_to(his[0])
+	var went_theirs: float = (theirs[-1] as Vector3).distance_to(theirs[0])
+	gut.p("%s: largest move in one tick, he %.4f m, the bystander %.4f m, the follow node %.4f m (bound %.4f); he ended %.3f m from where he stood up, the bystander %.3f m (bound %.3f); %.3f m between the capsules" % [
+		what, most_his, most_theirs, most_follow, step, went_his, went_theirs, reach,
+		_between(his[-1], theirs[-1])])
+	assert_lt(most_his, step + STILL + body_settles, "%s: he never moves more than the bound in a tick" % what)
+	assert_lt(most_theirs, step + STILL + body_settles, "%s: nor does the bystander" % what)
+	assert_lt(most_follow, step + STILL + body_settles + settling, "%s: nor the follow node" % what)
+	assert_gt(maxf(most_his, most_theirs), step * 0.9, "%s: and they do part at that speed" % what)
+	assert_gt(_between(his[-1], theirs[-1]), 0.0, "%s: the capsules end clear of each other" % what)
+	assert_false(_capsule_overlaps(riser, other), "%s: as the physics engine sees them too" % what)
+	assert_lt(went_his, reach, "%s: he ends near where he stood up" % what)
+	assert_lt(went_theirs, reach, "%s: and the bystander near where he was" % what)
+	assert_lt((his[-1] as Vector3).distance_to(his[-10]), STILL, "%s: he has stopped" % what)
+	assert_lt((theirs[-1] as Vector3).distance_to(theirs[-10]), STILL, "%s: so has the bystander" % what)
+	for who: CharacterBase in [riser, other]:
+		assert_almost_eq(who.global_position.y, _ground_y(who.global_position.x, who.global_position.z),
+			0.02, "%s: both on the ground" % what)
+		assert_true(who.is_on_floor(), "%s: standing on it" % what)
+		assert_true(who.is_controllable(), "%s: and in control" % what)
+		assert_eq(who.get_collision_exceptions().size(), 0, "%s: they collide again" % what)
+
+func test_a_bystander_on_his_spot_and_he_part_at_a_bounded_speed_whichever_is_first_in_the_tree() -> void:
 	# A rising character has no capsule, so anyone can walk onto him: the player stepping up
-	# to a man he has just floored. Two capsules that overlap part softly; he must not be
-	# moved aside for it the way he is for a car.
+	# to a man he has just floored. When his capsule comes back on, overlapping, neither may
+	# be thrown: they pass through each other and slide apart at `ragdoll.stand_part_speed`.
 	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
-	var offsets: Array[float] = [0.0, 0.4, 0.62]      # on his spot, half over it, just touching
-	for i in offsets.size():
-		var what := "bystander %.2f m from his spot" % offsets[i]
-		var riser := await _spawn(CharacterBase.new(), flat + Vector3(8.0 * i, 0, 0))
-		var other := await _spawn(CharacterBase.new(), flat + Vector3(8.0 * i, 0, 2.5))
-		riser.knockdown.knock_down(Vector3.ZERO, riser.global_position)
-		await _wait_for_state(Knockdown.State.GETTING_UP, 7.0, riser)
-		await wait_physics_frames(10)
-		other.global_position = riser.global_position + Vector3(offsets[i], 0, 0)
-		var follow := riser.knockdown.follow_node()
-		var body_was := riser.global_position
-		var follow_was := follow.global_position
-		var ticks := 0
-		while riser.knockdown.state != Knockdown.State.STANDING and _within(ticks, 2.0):
-			body_was = riser.global_position
-			follow_was = follow.global_position
+	var step := Tunables.f(&"ragdoll", &"stand_part_speed") * TICK
+	var settling := await _follow_settling(flat)
+	var distances: Array[float] = [0.0, 0.2, 0.4, 0.62]    # on his spot ... just touching
+	for distance in distances:
+		for riser_first: bool in [true, false]:
+			var what := "bystander %.2f m from his spot, %s first in the tree" % [
+				distance, "the riser" if riser_first else "the bystander"]
+			var other := CharacterBase.new()
+			var seen := await _watch_them_part(flat, Vector3(distance, 0, 0), riser_first, other)
+			# Each gives half of what they overlap by, plus half the gap kept between them;
+			# and the one that moves first in a tick may take one step more than the other.
+			var reach := (2.0 * CharacterBase.RADIUS + KEPT_APART - distance) * 0.5 + step + STILL
+			_assert_parted(what, seen, other, step, reach, settling)
+			(seen["who"] as Node).free()
+			other.free()
+			await wait_physics_frames(2)
+
+func test_the_player_is_parted_the_same_way_at_the_speed_set_live() -> void:
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	var settling := await _follow_settling(flat)
+	var speeds: Array[float] = [1.5, 3.0]
+	for speed in speeds:
+		var player := Player.new()
+		player.use_input = false
+		# The player is the usual bystander, and usually the earlier of the two in the tree.
+		var seen := await _watch_them_part(flat, Vector3(0.1, 0, 0.1), false, player, 5)
+		Tunables.set_value(&"ragdoll", &"stand_part_speed", speed)    # while they are parting
+		var his: Array[Vector3] = []
+		var theirs: Array[Vector3] = []
+		his.append((seen["who"] as CharacterBase).global_position)
+		theirs.append(player.global_position)
+		for tick in WATCH_AFTER:
 			await get_tree().physics_frame
-			ticks += 1
-		var body_step := riser.global_position.distance_to(body_was)
-		var follow_step := follow.global_position.distance_to(follow_was)
-		assert_lt(body_step, 0.05, "%s: he stands where he got up" % what)
-		assert_lt(follow_step, 0.05, "%s: and the follow node does not jump" % what)
-		# Then the two part, softly.
-		var stood_at := riser.global_position
-		var other_at := other.global_position
-		var fastest := 0.0
-		for tick in 60:
+			his.append((seen["who"] as CharacterBase).global_position)
+			theirs.append(player.global_position)
+		seen["riser"] = his
+		seen["other"] = theirs
+		seen["follow"] = []
+		var step := speed * TICK
+		var apart := Vector2(0.1, 0.1).length()
+		var reach := (2.0 * CharacterBase.RADIUS + KEPT_APART - apart) * 0.5 + step + STILL
+		_assert_parted("the player, speed set to %.1f m/s as they part" % speed, seen, player,
+			step, reach, settling)
+		(seen["who"] as Node).free()
+		player.free()
+		Tunables.reset_to_defaults()
+		await wait_physics_frames(2)
+
+func test_parting_moves_neither_of_them_into_a_wall_a_vehicle_or_a_prop() -> void:
+	# Something solid 0.03 m behind the bystander, who is 0.2 m to one side of the riser's
+	# spot or exactly on it. Whoever is sent that way can give 0.03 m; the other gives the
+	# rest, alone, at the same bounded speed. (On the same spot the two have no direction
+	# apart and are sent opposite ways along X: one of them into the wall.)
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	var step := Tunables.f(&"ragdoll", &"stand_part_speed") * TICK
+	var settling := await _follow_settling(flat)
+	var layers := {"a wall": Layers.WORLD, "a vehicle": Layers.VEHICLE, "a prop": Layers.PROP}
+	var rows: Array[Array] = []         # [what is in the way, bystander's distance, riser first]
+	for what: String in layers:
+		rows.append([what, 0.2, true])
+		rows.append([what, 0.2, false])
+	rows.append(["a wall", 0.0, true])
+	rows.append(["a vehicle", 0.0, false])
+	for r in rows:
+		var distance: float = r[1]
+		var row := "%s 0.03 m behind the bystander, who is %.1f m from his spot, %s first in the tree" % [
+			r[0], distance, "the riser" if r[2] else "the bystander"]
+		var other := CharacterBase.new()
+		var box := _static_box(Vector3(1.0, 2.0, 3.0), layers[r[0]])
+		box.global_position = flat + Vector3(0, 1.0, 10.0)    # out of the way until then
+		var to_face := distance + CharacterBase.RADIUS + 0.03
+		var seen := await _watch_them_part(flat, Vector3(distance, 0, 0), r[2], other, 100,
+			box, Vector3(to_face + 0.5, 1.0, 0))
+		var face: float = (seen["riser"][0] as Vector3).x + to_face
+		var furthest := -INF
+		for track: String in ["riser", "other"]:
+			for at: Vector3 in seen[track]:
+				furthest = maxf(furthest, at.x)
+		gut.p("%s: the bystander gave %.3f m, the riser %.3f m; the nearer capsule came within %.4f m of it" % [
+			row, (seen["other"][-1] as Vector3).distance_to(seen["other"][0]),
+			(seen["riser"][-1] as Vector3).distance_to(seen["riser"][0]),
+			face - CharacterBase.RADIUS - furthest])
+		assert_lt(furthest, face - CharacterBase.RADIUS + STILL, "%s: neither is pushed into it" % row)
+		assert_false(_capsule_overlaps(other, box), "%s: the bystander does not end inside it" % row)
+		assert_false(_capsule_overlaps(seen["who"], box), "%s: nor the riser" % row)
+		# Blocked, one of them may have to give all of it.
+		var reach := 2.0 * CharacterBase.RADIUS + KEPT_APART - distance + step + STILL
+		_assert_parted(row, seen, other, step, reach, settling)
+		(seen["who"] as Node).free()
+		other.free()
+		box.free()
+		await wait_physics_frames(2)
+
+func test_two_capsules_in_exactly_the_same_place_are_sent_opposite_ways() -> void:
+	# With no direction apart each is sent along X, and it must not be the same way for both:
+	# against a wall on that side neither would ever leave. Both orders in the tree, since
+	# which of the two is sent at the wall goes by which was made first.
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	var step := Tunables.f(&"ragdoll", &"stand_part_speed") * TICK
+	for wall_side: float in [1.0, -1.0]:
+		var wall := _static_box(Vector3(1.0, 2.0, 3.0))
+		wall.global_position = flat + Vector3(wall_side * (CharacterBase.RADIUS + 0.002 + 0.5), 1.0, 0)
+		var two: Array[CharacterBase] = [
+			await _spawn(CharacterBase.new(), flat + Vector3(0, 0, 4)),
+			await _spawn(CharacterBase.new(), flat)]
+		two[0].global_position = two[1].global_position
+		two[0].part_from_those_he_overlaps()        # before either moves again
+		var tracks: Array[Array] = [[two[0].global_position], [two[1].global_position]]
+		for tick in 100:
 			await get_tree().physics_frame
-			fastest = maxf(fastest, maxf(riser.velocity.length(), other.velocity.length()))
-		gut.p("%s: he moved %.3f m on the tick he stood, the follow node %.3f m; in the next half second he moved %.3f m and the bystander %.3f m, fastest %.2f m/s" % [
-			what, body_step, follow_step, riser.global_position.distance_to(stood_at),
-			other.global_position.distance_to(other_at), fastest])
-		assert_lt(riser.global_position.distance_to(stood_at), 0.3, "%s: he is not thrown" % what)
-		assert_lt(other.global_position.distance_to(other_at), 0.3, "%s: nor the bystander" % what)
-		assert_lt(fastest, 1.0, "%s: neither is launched" % what)
-		for who: CharacterBase in [riser, other]:
-			assert_almost_eq(who.global_position.y, _ground_y(who.global_position.x, who.global_position.z), 0.05,
-				"%s: both on the ground" % what)
+			for i in 2:
+				tracks[i].append(two[i].global_position)
+		var what := "same place, wall on the %s" % ("+X side" if wall_side > 0.0 else "-X side")
+		gut.p("%s: they gave %.3f m and %.3f m, largest move in one tick %.4f m and %.4f m; %.3f m between the capsules" % [
+			what, (tracks[0][-1] as Vector3).distance_to(tracks[0][0]),
+			(tracks[1][-1] as Vector3).distance_to(tracks[1][0]),
+			_largest_step(tracks[0]), _largest_step(tracks[1]),
+			_between(two[0].global_position, two[1].global_position)])
+		assert_gt(_between(two[0].global_position, two[1].global_position), 0.0, "%s: they part" % what)
+		for i in 2:
+			assert_lt(_largest_step(tracks[i]), step + STILL, "%s: at no more than the bound" % what)
+			assert_false(_capsule_overlaps(two[i], wall), "%s: and not into the wall" % what)
+			assert_eq(two[i].get_collision_exceptions().size(), 0, "%s: colliding again" % what)
+		for node: Node in [two[0], two[1], wall]:
+			node.free()
+		await wait_physics_frames(2)
+
+func test_on_the_hill_they_part_along_the_slope_at_the_same_bounded_speed() -> void:
+	# The bound is on the move along the slope, up it or down it, not only on its level part.
+	# A capsule put on a slope with its foot at the height a ray reports also shifts a little
+	# by itself when it comes on (about 0.007 m here): that is not the parting, so it is
+	# measured with nobody near and allowed for.
+	var hill := Vector3(0, _ground_y(0, -40), -40)
+	var step := Tunables.f(&"ragdoll", &"stand_part_speed") * TICK
+	var slope_shifts := 0.01
+	var settling := await _follow_settling(hill, slope_shifts)
+	for riser_first: bool in [true, false]:
+		var what := "on the hill, bystander 0.2 m down the slope from his spot, %s first in the tree" % (
+			"the riser" if riser_first else "the bystander")
+		var other := CharacterBase.new()
+		var seen := await _watch_them_part(hill, Vector3(0, 0, 0.2), riser_first, other)
+		var his: Array = seen["riser"]
+		var theirs: Array = seen["other"]
+		var fastest := 0.0        # after the tick the capsule came on and the one after
+		for track: Array in [his, theirs]:
+			fastest = maxf(fastest, _largest_step(track.slice(WATCH_BEFORE + 2)))
+		gut.p("%s: he went %s, the bystander %s; largest move in a tick once the capsule had settled %.4f m" % [
+			what, (his[-1] as Vector3) - (his[0] as Vector3),
+			(theirs[-1] as Vector3) - (theirs[0] as Vector3), fastest])
+		assert_lt(fastest, step + STILL, "%s: up or down the slope, never more than the bound" % what)
+		var reach := (2.0 * CharacterBase.RADIUS + KEPT_APART - 0.2) * 0.5 + step + slope_shifts
+		_assert_parted(what, seen, other, step, reach, settling, slope_shifts)
+		(seen["who"] as Node).free()
+		other.free()
+		await wait_physics_frames(2)
+
+func test_two_who_are_put_back_at_the_same_safe_point_on_the_same_tick_part_too() -> void:
+	# Neither has a capsule while he gets up, so each is given the very same spot.
+	var step := Tunables.f(&"ragdoll", &"stand_part_speed") * TICK
+	var two: Array[CharacterBase] = [ch, await _spawn(CharacterBase.new(), _flat())]
+	for i in 2:
+		# No ground. Apart, so the two ragdolls fall alike instead of into each other.
+		two[i].global_position = Vector3(5000, 10, 5000 + 10 * i)
+	for who in two:
+		who.receive_hit(Vector3(400, 0, 0), who.global_position, self)
+	await _wait_for_state(Knockdown.State.GETTING_UP, 8.0, two[0])
+	assert_eq(two[1].knockdown.state, Knockdown.State.GETTING_UP, "both lost on the same tick")
+	assert_lt(two[0].global_position.distance_to(two[1].global_position), 0.001,
+		"and given the same spot (if this fails the case no longer arises: drop the test)")
+	var began := two[0].global_position
+	var tracks: Array[Array] = [[], []]
+	var stood := -1
+	var ticks := 0
+	while (stood < 0 or ticks < stood + WATCH_AFTER) and _within(ticks, 4.0):
+		await get_tree().physics_frame
+		ticks += 1
+		if stood < 0 and two[0].knockdown.state == Knockdown.State.STANDING:
+			stood = ticks
+			assert_eq(two[1].knockdown.state, Knockdown.State.STANDING, "both stand on the same tick")
+		for i in 2:
+			tracks[i].append(two[i].global_position)
+	gut.p("two on one safe point: largest move in one tick %.4f m and %.4f m (bound %.4f); they ended %.3f m and %.3f m from it, %.3f m between the capsules" % [
+		_largest_step(tracks[0]), _largest_step(tracks[1]), step,
+		two[0].global_position.distance_to(began), two[1].global_position.distance_to(began),
+		_between(two[0].global_position, two[1].global_position)])
+	# The safe point for somewhere that far off is beside the wall at the edge of the area,
+	# which stops one of them after 0.27 m: the other may have to give the rest.
+	var reach := 2.0 * CharacterBase.RADIUS + KEPT_APART + step + STILL
+	for i in 2:
+		assert_lt(_largest_step(tracks[i]), step + STILL, "neither moves more than the bound in a tick")
+		assert_lt(two[i].global_position.distance_to(began), reach, "both end near the safe point")
+		assert_true(two[i].is_on_floor(), "on the ground")
+		assert_true(two[i].is_controllable(), "and in control")
+		assert_eq(two[i].get_collision_exceptions().size(), 0, "colliding with each other again")
+	assert_gt(_between(two[0].global_position, two[1].global_position), 0.0, "clear of each other")
+	assert_false(_capsule_overlaps(two[0], two[1]))
+
+func test_parting_ends_when_one_of_them_goes_limp_or_leaves() -> void:
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	# Knocked down while they part: the two are done with each other.
+	var other := CharacterBase.new()
+	var seen := await _watch_them_part(flat, Vector3(0.1, 0, 0), true, other, 3)
+	var riser: CharacterBase = seen["who"]
+	assert_eq(riser.get_collision_exceptions().size(), 1, "parting: he passes through the bystander")
+	assert_eq(other.get_collision_exceptions().size(), 1, "and the bystander through him")
+	other.knockdown.knock_down(Vector3.ZERO, other.global_position)
+	assert_eq(riser.get_collision_exceptions().size(), 0, "bystander limp: nothing left on him")
+	assert_eq(other.get_collision_exceptions().size(), 0, "nor on the bystander")
+	var stays := riser.global_position
+	await wait_physics_frames(10)
+	assert_lt(riser.global_position.distance_to(stays), STILL, "and he is moved no further")
+	riser.free()
+	other.free()
+	await wait_physics_frames(2)
+	# Taken out of the scene while they part.
+	other = CharacterBase.new()
+	seen = await _watch_them_part(flat, Vector3(0.1, 0, 0), false, other, 3)
+	riser = seen["who"]
+	assert_eq(other.get_collision_exceptions().size(), 1)
+	riser.free()
+	assert_eq(other.get_collision_exceptions().size(), 0, "riser gone: nothing left on the bystander")
+	stays = other.global_position
+	await wait_physics_frames(10)
+	assert_lt(other.global_position.distance_to(stays), STILL, "and he is moved no further")
+	assert_true(other.is_controllable())
 
 ## The characters a sphere at `at` finds on `mask`, each once: how an attack or a car's sensor
 ## looks for people. Areas count, because a downed character's hurtbox is one.
