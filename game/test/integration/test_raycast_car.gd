@@ -1,0 +1,903 @@
+extends GutTest
+
+const HZ := 120
+const G := 9.81
+
+var area: TestArea
+var car: RaycastCar
+
+## Leaves the car freshly placed with no tick run on it, exactly as _respawn() does, so a run
+## from here and a run after _respawn() start from the same state.
+func before_each() -> void:
+	Tunables.reset_to_defaults()
+	area = TestArea.new()
+	add_child_autofree(area)
+	area.build()
+	car = _spawn_car()
+	car.parked = false
+	_respawn()
+
+func after_each() -> void:
+	for action: StringName in [&"accelerate", &"brake_reverse", &"steer_left", &"steer_right", &"handbrake"]:
+		Input.action_release(action)
+
+func _spawn_car() -> RaycastCar:
+	var c := RaycastCar.new()
+	area.add_child(c)
+	return c
+
+## Stands the car at rest on the surface at `t`, with nothing pressed.
+func _place(t: Transform3D) -> void:
+	car.intent = DriveIntent.new()
+	car.place(t)
+
+func _respawn() -> void:
+	_place(area.spawn_point(&"car_straight"))
+
+func _ticks(count: int) -> void:
+	for i in count:
+		await get_tree().physics_frame
+
+## Holds these controls for exactly `seconds` of physics ticks, wherever in a frame it is called
+## from: it waits for the next tick to begin before pressing anything.
+func _drive(throttle: float, brake: float, steer: float, handbrake: bool, seconds: float) -> void:
+	await get_tree().physics_frame
+	car.intent.throttle = throttle
+	car.intent.brake = brake
+	car.intent.steer = steer
+	car.intent.handbrake = handbrake
+	await _ticks(roundi(seconds * HZ))
+
+## Sends the car along its own forward at `speed`, as if it had got there by itself.
+func _launch(speed: float) -> void:
+	car.linear_velocity = -car.global_transform.basis.z * speed
+
+func _log(what: String, value: float) -> void:
+	gut.p("%s: %.3f" % [what, value])
+
+## Roll about the car's own forward axis, in degrees.
+func _roll_deg() -> float:
+	return rad_to_deg(car.rotation.z)
+
+func _upright() -> float:
+	return car.global_transform.basis.y.dot(Vector3.UP)
+
+func _is_sane() -> bool:
+	return car.global_position.is_finite() and car.linear_velocity.is_finite() \
+		and car.angular_velocity.is_finite()
+
+## Full throttle for 4 s, then full right lock for 1.5 s with or without the handbrake. Returns
+## the yaw change in radians (negative is to the right), summed tick by tick so that a turn of
+## more than half a circle is not lost.
+func _yaw_change_after(handbrake: bool) -> float:
+	await _drive(1, 0, 0, false, 4.0)
+	car.intent.throttle = 0.0
+	car.intent.steer = 1.0
+	car.intent.handbrake = handbrake
+	var total := 0.0
+	var last := car.rotation.y
+	for i in roundi(1.5 * HZ):
+		await get_tree().physics_frame
+		total += angle_difference(last, car.rotation.y)
+		last = car.rotation.y
+	return total
+
+# --- the brief's twelve ---
+
+func test_settles_at_ride_height_and_stays_still() -> void:
+	await wait_physics_frames(360)
+	assert_eq(car.wheels_on_ground(), 4)
+	var p := car.global_position
+	await wait_physics_frames(600)
+	assert_lt(car.global_position.distance_to(p), 0.05)
+	assert_lt(car.angular_velocity.length(), 0.02)
+
+func test_accelerates_with_weight() -> void:
+	await _drive(1, 0, 0, false, 2.0)
+	_log("speed after 2 s", car.forward_speed())
+	assert_between(car.forward_speed(), 4.0, 14.0)         # not instant
+	await _drive(1, 0, 0, false, 8.0)
+	_log("speed after 10 s", car.forward_speed())
+	assert_between(car.forward_speed(), 22.0, 45.0)
+
+func test_top_speed_is_in_a_plausible_range() -> void:
+	_place(area.spawn_point(&"car_straight"))
+	await _drive(1, 0, 0, false, 40.0)                     # stays inside the 2500 m straight
+	_log("speed after 40 s", car.forward_speed())
+	_log("distance used", car.global_position.x - area.spawn_point(&"car_straight").origin.x)
+	assert_between(car.forward_speed(), 35.0, 65.0)
+
+func test_braking_takes_distance() -> void:
+	await _drive(1, 0, 0, false, 6.0)
+	var v0 := car.forward_speed()
+	var x0 := car.global_position
+	await _drive(0, 1, 0, false, 8.0)
+	assert_lt(car.speed(), 0.3)
+	var d := car.global_position.distance_to(x0)
+	_log("braking from", v0)
+	_log("braking distance", d)
+	assert_between(d, v0 * v0 / (2.0 * 11.0), v0 * v0 / (2.0 * 5.0))   # 0.5 g to 1.1 g
+
+func test_steering_turns_and_the_body_leans_outward() -> void:
+	await _drive(1, 0, 0, false, 4.0)
+	var yaw0 := car.rotation.y
+	await _drive(0.4, 0, 1, false, 1.5)
+	_log("roll in the turn, deg", _roll_deg())
+	assert_lt(car.rotation.y, yaw0 - 0.15)                 # right turn is negative yaw
+	assert_gt(absf(car.rotation.z), deg_to_rad(1.0))       # visible body roll
+	# rotation.z is the roll about the car's own forward axis whatever its heading (Euler
+	# order YXZ). A right turn leans the body to the left, which is positive here.
+	assert_gt(car.rotation.z, 0.0, "it leans out of the turn, not into it")
+
+func test_handbrake_makes_it_rotate_more() -> void:
+	var plain := await _yaw_change_after(false)
+	_respawn()
+	var slid := await _yaw_change_after(true)
+	_log("yaw change without the handbrake", plain)
+	_log("yaw change with the handbrake", slid)
+	assert_gt(absf(slid), absf(plain) * 1.3)
+
+func test_reverses() -> void:
+	await _drive(0, 1, 0, false, 3.0)
+	assert_lt(car.forward_speed(), -1.5)
+
+func test_parked_car_holds_on_the_hill() -> void:
+	_place(area.spawn_point(&"car_hill"))
+	car.parked = true
+	await wait_physics_frames(240)
+	var p := car.global_position
+	await wait_physics_frames(1200)
+	assert_lt(car.global_position.distance_to(p), 0.1)
+
+func test_climbs_the_22_percent_hill() -> void:
+	_place(area.spawn_point(&"car_hill"))
+	var y0 := car.global_position.y
+	await _drive(1, 0, 0, false, 6.0)
+	_log("height gained in 6 s", car.global_position.y - y0)
+	assert_gt(car.global_position.y - y0, 5.0)
+
+func test_survives_potholes_and_curbs_at_speed() -> void:
+	_place(area.spawn_point(&"car_cross"))
+	for i in 120 * 5:                                       # about 60 m of the 130 m ahead
+		car.intent.throttle = 0.8
+		car.intent.steer = sin(i * 0.02) * 0.3
+		await wait_physics_frames(1)
+		assert_lt(car.angular_velocity.length(), 12.0)
+		assert_lt(absf(car.linear_velocity.y), 15.0)
+	assert_gt(car.global_transform.basis.y.dot(Vector3.UP), 0.3)    # not on its roof
+
+func test_tunable_changes_apply_while_driving() -> void:
+	await _drive(1, 0, 0, false, 3.0)
+	var v1 := car.forward_speed()
+	Tunables.set_value(&"car", &"mass", 2600.0)
+	Tunables.set_value(&"car", &"engine_peak_torque", 100.0)
+	await wait_physics_frames(2)
+	assert_almost_eq(car.mass, 2600.0, 0.1)
+	await _drive(1, 0, 0, false, 3.0)
+	assert_lt(car.forward_speed() - v1, v1 * 0.5)          # gains far less than the first 3 s
+
+func test_drunk_level_does_not_change_the_car() -> void:
+	await _drive(1, 0, 0.3, false, 3.0)
+	var a := car.global_position
+	_respawn()
+	Tunables.set_value(&"drunk", &"level", 1.0)
+	await _drive(1, 0, 0.3, false, 3.0)
+	_log("distance between the two runs", car.global_position.distance_to(a))
+	assert_lt(car.global_position.distance_to(a), 0.05)
+
+# --- what it is ---
+
+func test_is_a_parked_vehicle_body_on_the_vehicle_layer() -> void:
+	var fresh := _spawn_car()
+	assert_true(fresh.parked, "a new car starts parked")
+	assert_true(fresh.is_in_group(&"vehicle"))
+	assert_eq(fresh.collision_layer, Layers.VEHICLE)
+	assert_eq(fresh.collision_mask, Layers.WORLD | Layers.VEHICLE | Layers.PROP)
+	assert_not_null(fresh.intent)
+
+func test_place_stands_it_at_rest_at_its_ride_height() -> void:
+	var surface := area.spawn_point(&"car_straight")
+	var highest := 0.0
+	var lowest := INF
+	var fastest := 0.0
+	for i in 240:
+		await get_tree().physics_frame
+		highest = maxf(highest, car.global_position.y)
+		lowest = minf(lowest, car.global_position.y)
+		fastest = maxf(fastest, car.speed())
+	_log("ride height", car.ride_height())
+	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.005)
+	assert_lt(highest - lowest, 0.005, "it was placed where it rests, so it does not bob")
+	assert_lt(fastest, 0.05)
+	assert_eq(car.wheels_on_ground(), 4)
+	assert_gt(_upright(), cos(deg_to_rad(1.0)))
+
+func test_centre_of_mass_is_com_height_above_the_ground() -> void:
+	await _ticks(120)
+	assert_almost_eq(car.to_global(car.center_of_mass).y, Tunables.f(&"car", &"com_height"), 0.01)
+	Tunables.set_value(&"car", &"com_height", 0.7)
+	await _ticks(120)
+	assert_almost_eq(car.to_global(car.center_of_mass).y, 0.7, 0.01)
+
+func test_wheel_and_suspension_tunables_change_the_ride_height_live() -> void:
+	await _ticks(60)
+	var before := car.global_position.y
+	Tunables.set_value(&"car", &"wheel_radius", 0.40)
+	Tunables.set_value(&"car", &"suspension_travel", 0.25)
+	await _ticks(360)
+	assert_almost_eq(car.global_position.y - before, 0.15, 0.015)
+	assert_almost_eq(car.global_position.y, car.ride_height(), 0.01)
+	assert_eq(car.wheels_on_ground(), 4)
+
+# --- straight-line behaviour against what the tunables predict ---
+
+func test_pull_away_matches_the_engine_and_the_mass() -> void:
+	await _drive(1, 0, 0, false, 1.0)
+	# 240 N.m * 3.06 * 3.4 / 0.32 m = 7803 N, less 220 N rolling resistance, on 1450 kg.
+	_log("speed after 1 s", car.forward_speed())
+	assert_almost_eq(car.forward_speed(), (7803.0 - 220.0) / 1450.0, 0.5)
+
+func test_coasting_loses_speed_to_drag_and_rolling_resistance_only() -> void:
+	await _ticks(60)
+	_launch(30.0)
+	await _ticks(12)
+	var v0 := car.forward_speed()
+	await _ticks(HZ)
+	var lost := v0 - car.forward_speed()
+	_log("speed lost coasting 1 s from 30 m/s", lost)
+	assert_almost_eq(lost, (0.46 * v0 * v0 + 220.0) / 1450.0, 0.04)
+
+func test_stands_still_with_nothing_pressed() -> void:
+	await _ticks(240)
+	var p := car.global_position
+	var yaw := car.rotation.y
+	var fastest := 0.0
+	for i in 600:
+		await get_tree().physics_frame
+		fastest = maxf(fastest, car.speed())
+	assert_lt(fastest, 0.005, "it jitters")
+	assert_lt(car.global_position.distance_to(p), 0.001, "it creeps")
+	assert_almost_eq(car.rotation.y, yaw, 0.0005)
+
+func test_front_wheel_drive_pulls_away_slower() -> void:
+	await _drive(1, 0, 0, false, 2.0)
+	var rear := car.forward_speed()
+	_respawn()
+	Tunables.set_value(&"car", &"drive_bias", 0.0)
+	await _drive(1, 0, 0, false, 2.0)
+	_log("rear-wheel drive after 2 s", rear)
+	_log("front-wheel drive after 2 s", car.forward_speed())
+	# Pulling away lifts load off the front wheels, so they can put less of the engine down.
+	assert_lt(car.forward_speed(), rear - 0.8)
+	assert_gt(car.forward_speed(), 4.0)
+
+## Sideslip in degrees: the angle between where the car points and where it is going.
+func _sideslip_deg() -> float:
+	var basis := car.global_transform.basis
+	return rad_to_deg(atan2(car.linear_velocity.dot(basis.x), absf(car.linear_velocity.dot(-basis.z))))
+
+## The rear axle has an open differential, so the unloaded inside wheel limits the push and the
+## outside wheel keeps its cornering grip.
+func test_flooring_it_out_of_a_slow_corner_does_not_spin_it() -> void:
+	await _ticks(30)
+	_launch(6.0)
+	var widest := 0.0
+	for i in 4 * HZ:
+		car.intent.throttle = 1.0
+		car.intent.steer = 0.5
+		await get_tree().physics_frame
+		widest = maxf(widest, absf(_sideslip_deg()))
+	_log("most sideslip flooring it in first with half lock, deg", widest)
+	_log("speed at the end", car.speed())
+	assert_lt(widest, 10.0)
+	assert_gt(car.speed(), 8.0)
+
+## With an open differential a driven wheel that carries little limits the push to both.
+func test_pulls_away_with_a_driven_wheel_down_a_pothole() -> void:
+	# Rear right wheel in the middle of the 1.2 m wide, 0.14 m deep pothole at (-28, 1.5).
+	var spawn := area.spawn_point(&"car_cross")
+	_place(Transform3D(spawn.basis, Vector3(-28.0 + RaycastCar.WHEELBASE * 0.5, spawn.origin.y, 1.5 - RaycastCar.TRACK * 0.5)))
+	await _ticks(2 * HZ)
+	gut.p("squeeze of each spring at rest, m: %.3f %.3f %.3f %.3f" % [car.wheel_compression(0),
+		car.wheel_compression(1), car.wheel_compression(2), car.wheel_compression(3)])
+	assert_lt(car.wheel_compression(RaycastCar.REAR_RIGHT), car.wheel_compression(RaycastCar.REAR_LEFT) - 0.03,
+		"the wheel is down the hole")
+	var from := car.global_position
+	await _drive(1, 0, 0, false, 2.0)
+	_log("distance covered in 2 s from rest with a wheel in the hole", car.global_position.distance_to(from))
+	assert_gt(car.global_position.distance_to(from), 4.0)
+
+func test_rear_biased_brakes_take_longer_to_stop() -> void:
+	var normal := await _stopping_distance()
+	_respawn()
+	Tunables.set_value(&"car", &"brake_front_bias", 0.4)
+	var rear_biased := await _stopping_distance()
+	_log("stopping distance from 20 m/s, 65 % front", normal)
+	_log("stopping distance from 20 m/s, 40 % front", rear_biased)
+	assert_gt(rear_biased, normal * 1.15)
+
+func _stopping_distance() -> float:
+	await _ticks(30)
+	_launch(20.0)
+	await _ticks(6)
+	var from := car.global_position
+	await _drive(0, 1, 0, false, 5.0)
+	assert_lt(car.speed(), 0.1)
+	return car.global_position.distance_to(from)
+
+# --- reverse ---
+
+func test_a_brake_held_to_a_stop_holds_and_a_fresh_press_reverses() -> void:
+	await _drive(1, 0, 0, false, 2.0)
+	car.intent.throttle = 0.0
+	car.intent.brake = 1.0
+	var slowest := INF
+	for i in 6 * HZ:
+		await get_tree().physics_frame
+		slowest = minf(slowest, car.forward_speed())
+	_log("fastest it rocked back as it stopped", slowest)
+	assert_gt(slowest, -0.3, "holding the brake through the stop must not back it up")
+	assert_lt(car.speed(), 0.02)
+	await _drive(0, 0, 0, false, 0.1)
+	await _drive(0, 1, 0, false, 2.0)
+	assert_lt(car.forward_speed(), -1.0)
+
+## After a spin the car can be travelling backwards in a forward gear.
+func test_the_brake_stops_a_car_that_is_sliding_backwards() -> void:
+	await _ticks(30)
+	_launch(-12.0)
+	car.intent.brake = 1.0
+	var fastest_back := 0.0
+	var from := car.global_position
+	for i in 4 * HZ:
+		await get_tree().physics_frame
+		fastest_back = minf(fastest_back, car.forward_speed())
+	_log("stopping distance sliding backwards from 12 m/s", car.global_position.distance_to(from))
+	assert_gt(fastest_back, -12.1, "it must brake, not drive backwards")
+	assert_lt(car.speed(), 0.02)
+	assert_lt(car.global_position.distance_to(from), 12.0 * 12.0 / (2.0 * 5.0))
+
+func test_the_brake_stops_a_car_that_is_sliding_sideways() -> void:
+	await _ticks(30)
+	car.linear_velocity = car.global_transform.basis.x * 12.0
+	car.intent.brake = 1.0
+	var from := car.global_position
+	await _ticks(4 * HZ)
+	_log("stopping distance sliding sideways from 12 m/s", car.global_position.distance_to(from))
+	assert_lt(car.speed(), 0.02, "it must brake, not drive off backwards")
+	assert_lt(car.global_position.distance_to(from), 12.0 * 12.0 / (2.0 * 5.0))
+	assert_gt(_upright(), 0.9)
+
+func test_accelerate_stops_a_reversing_car_then_drives_it_forward() -> void:
+	await _drive(0, 1, 0, false, 3.0)
+	var back := car.forward_speed()
+	assert_lt(back, -1.5)
+	await _drive(1, 0, 0, false, 0.5)
+	assert_gt(car.forward_speed(), back + 1.0, "accelerate brakes it first")
+	await _drive(1, 0, 0, false, 3.5)
+	assert_gt(car.forward_speed(), 3.0)
+
+# --- steering ---
+
+func test_steering_moves_at_steer_rate_and_gives_less_lock_at_speed() -> void:
+	await _ticks(30)
+	await _drive(0, 0, 1, false, 0.1)
+	assert_almost_eq(rad_to_deg(car.steer_angle()), 14.0, 1.5)       # 140 deg/s for 0.1 s
+	await _drive(0, 0, 1, false, 0.5)
+	assert_almost_eq(rad_to_deg(car.steer_angle()), 34.0, 0.1)       # steer_max at rest
+	await _drive(0, 0, -1, false, 1.0)
+	assert_almost_eq(rad_to_deg(car.steer_angle()), -34.0, 0.1)
+	await _drive(0, 0, 0, false, 0.5)
+	assert_almost_eq(car.steer_angle(), 0.0, 0.001)
+	_launch(15.0)                                                    # half of steer_speed_ref
+	await _drive(0, 0, 1, false, 0.3)
+	var expected := lerpf(34.0, 7.0, car.speed() / 30.0)
+	assert_almost_eq(rad_to_deg(car.steer_angle()), expected, 0.5)
+
+func test_turning_circle_at_walking_pace_matches_the_wheelbase() -> void:
+	await _ticks(30)
+	_launch(2.0)
+	car.intent.steer = 1.0
+	await _ticks(HZ)
+	var total := 0.0
+	var last := car.rotation.y
+	for i in 2 * HZ:
+		car.intent.throttle = 0.15 if car.forward_speed() < 2.0 else 0.0
+		await get_tree().physics_frame
+		total += angle_difference(last, car.rotation.y)
+		last = car.rotation.y
+	var radius := car.speed() / (absf(total) / 2.0)
+	_log("radius of the path of the centre of mass at full lock", radius)
+	# The lock at 2 m/s is 32.2 degrees, so the rear axle goes round 2.70 / tan(32.2) = 4.29 m
+	# from the centre and the centre of mass, 1.45 m ahead of it, 4.53 m.
+	var lock := deg_to_rad(lerpf(34.0, 7.0, 2.0 / 30.0))
+	var rear := RaycastCar.WHEELBASE / tan(lock)
+	assert_almost_eq(radius, Vector2(rear, RaycastCar.WHEELBASE * 0.5 + RaycastCar.COM_FORWARD).length(), 0.25)
+
+func test_a_stiffer_anti_roll_bar_leans_less() -> void:
+	Tunables.set_value(&"car", &"anti_roll", 0.0)
+	var soft := await _roll_in_a_steady_turn()
+	_respawn()
+	Tunables.set_value(&"car", &"anti_roll", 40000.0)
+	var stiff := await _roll_in_a_steady_turn()
+	_log("roll with no anti-roll bar, deg", soft)
+	_log("roll with the stiffest, deg", stiff)
+	assert_gt(soft, 1.0)
+	assert_lt(stiff, soft * 0.6)
+
+## Mean roll in degrees over the last second of a 4 s right turn at about 15 m/s.
+func _roll_in_a_steady_turn() -> float:
+	await _ticks(30)
+	_launch(15.0)
+	var sum := 0.0
+	for i in 4 * HZ:
+		car.intent.steer = 0.2
+		car.intent.throttle = 0.35 if car.speed() < 15.0 else 0.0
+		await get_tree().physics_frame
+		if i >= 3 * HZ:
+			sum += _roll_deg()
+	return sum / HZ
+
+func test_a_spin_at_speed_ends_calmly() -> void:
+	await _ticks(30)
+	_launch(28.0)
+	car.intent.steer = 1.0
+	car.intent.handbrake = true
+	var fastest_turn := 0.0
+	for i in 5 * HZ:
+		await get_tree().physics_frame
+		fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+	_log("fastest rotation in the spin, rad/s", fastest_turn)
+	assert_true(_is_sane())
+	assert_lt(fastest_turn, 6.0)
+	assert_gt(fastest_turn, 0.5, "it did come round")
+	assert_gt(_upright(), 0.9)
+	assert_lt(car.speed(), 8.0, "sliding scrubs the speed off")
+
+# --- the hill ---
+
+func test_holds_on_the_hill_with_the_brake_held() -> void:
+	_place(area.spawn_point(&"car_hill"))
+	await _drive(1, 0, 0, false, 2.0)
+	await _drive(0, 1, 0, false, 3.0)
+	assert_lt(car.speed(), 0.02)
+	var p := car.global_position
+	var slowest := INF
+	for i in 6 * HZ:
+		await get_tree().physics_frame
+		slowest = minf(slowest, car.forward_speed())
+	_log("moved in 6 s on the brake", car.global_position.distance_to(p))
+	assert_lt(car.global_position.distance_to(p), 0.005)
+	assert_gt(slowest, -0.01)
+
+func test_rolls_back_down_the_hill_in_gear_until_accelerated() -> void:
+	_place(area.spawn_point(&"car_hill"))
+	await _drive(0, 0, 0, false, 2.0)
+	_log("speed after rolling back 2 s", car.forward_speed())
+	# 22 % grade: g * sin(12.4 deg) = 2.1 m/s2, less rolling resistance.
+	assert_between(car.forward_speed(), -4.3, -3.0)
+	await _drive(1, 0, 0, false, 3.0)
+	assert_gt(car.forward_speed(), 2.0)
+
+func test_parking_a_rolling_car_on_the_hill_stops_it_for_good() -> void:
+	_place(area.spawn_point(&"car_hill"))
+	await _drive(0, 0, 0, false, 1.0)
+	assert_lt(car.forward_speed(), -1.0)
+	car.parked = true
+	await _ticks(3 * HZ)
+	assert_lt(car.speed(), 0.001)
+	assert_true(car.sleeping, "held")
+	var p := car.global_position
+	car.intent.throttle = 1.0                              # nobody is driving a parked car
+	await _ticks(5 * HZ)
+	assert_lt(car.global_position.distance_to(p), 0.001)
+	assert_eq(car.wheels_on_ground(), 4)
+	car.parked = false
+	await _ticks(HZ)
+	assert_gt(car.forward_speed(), 1.0, "unparked, it drives again")
+
+func test_a_parked_car_put_down_too_high_settles_before_it_is_held() -> void:
+	car.parked = true
+	var surface := area.spawn_point(&"car_straight")
+	car.global_position = surface.origin + Vector3.UP * (car.ride_height() + 0.5)
+	await _ticks(3 * HZ)
+	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.02)
+	assert_true(car.sleeping)
+
+func test_a_parked_car_gives_way_to_a_car_that_hits_it() -> void:
+	var other := _spawn_car()
+	other.place(area.spawn_point(&"car_straight").translated(Vector3(40, 0, 0)))
+	await _ticks(HZ)
+	assert_true(other.sleeping, "the parked car is held")
+	var start := other.global_position
+	await _ticks(10)
+	_launch(12.0)
+	car.global_position.x = start.x - 6.0
+	var struck_at := -1.0
+	var after_hit := 0.0
+	for i in 6 * HZ:
+		await get_tree().physics_frame
+		if struck_at < 0.0 and other.speed() > 0.2:
+			struck_at = car.forward_speed()
+			after_hit = other.speed()
+	_log("speed of the moving car one tick after the hit", struck_at)
+	_log("speed given to the parked car", after_hit)
+	_log("distance the parked car was pushed", other.global_position.distance_to(start))
+	assert_gt(struck_at, 0.0, "the parked car was never moved")
+	assert_gt(other.global_position.distance_to(start), 0.5, "it is not an immovable wall")
+	assert_true(_is_sane())
+	assert_gt(other.global_transform.basis.y.dot(Vector3.UP), 0.95)
+	# The first car has rolled up against it and rests there. It stays put on its locked wheels.
+	var rest := other.global_position
+	await _ticks(2 * HZ)
+	assert_lt(other.global_position.distance_to(rest), 0.002, "it creeps or sinks")
+	assert_lt(other.speed(), 0.01)
+	# Left alone again, it is held asleep.
+	car.global_position += Vector3(0, 0, 8)
+	await _ticks(2 * HZ)
+	assert_true(other.sleeping, "it is held again where it stopped")
+	assert_lt(other.global_position.distance_to(rest), 0.002)
+
+func test_a_parked_car_stands_firm_against_a_car_pushing_on_it() -> void:
+	var other := _spawn_car()
+	other.place(area.spawn_point(&"car_straight").translated(Vector3(5.0, 0, 0)))
+	await _ticks(HZ)
+	var start := other.global_position
+	# Nose against its tail from 0.4 m away, full throttle: the bump shifts it, then the push
+	# (7.8 kN) is less than its four locked wheels can hold (10 kN).
+	await _drive(1, 0, 0, false, 2.5)
+	_log("parked car shifted by the bump", other.global_position.distance_to(start))
+	var rest := other.global_position
+	var fastest := 0.0
+	for i in 4 * HZ:
+		await get_tree().physics_frame
+		fastest = maxf(fastest, other.speed())
+	_log("parked car moved under 4 s of steady push", other.global_position.distance_to(rest))
+	_log("parked car's fastest speed under the push", fastest)
+	assert_true(_is_sane())
+	assert_lt(other.global_position.distance_to(start), 1.0)
+	assert_lt(other.global_position.distance_to(rest), 0.0005, "it creeps under the push")
+	assert_lt(fastest, 0.001, "it shivers under the push")
+	assert_lt(car.speed(), 0.01)
+
+# --- rough ground ---
+
+func test_contact_normal_ignores_faces_that_are_not_ground() -> void:
+	var up := Vector3(0, cos(0.2), sin(0.2))
+	assert_eq(RaycastCar.contact_normal(Vector3(0, 0, -1), up), up, "the side of a slab")
+	assert_eq(RaycastCar.contact_normal(Vector3(1, 0, 0), up), up)
+	assert_eq(RaycastCar.contact_normal(-up, up), up, "the underside of something")
+	var chamfer := Vector3(0, 1, -1).normalized()
+	assert_eq(RaycastCar.contact_normal(chamfer, up), chamfer, "a 45 degree kerb face is ground")
+	assert_eq(RaycastCar.contact_normal(Vector3.UP, up), Vector3.UP)
+
+## The hill road is built of slabs that meet at x = 1.0. A ray that lands on the join comes back
+## with the right height but a sideways normal.
+func test_a_wheel_on_a_seam_in_the_road_keeps_the_road_normal() -> void:
+	var slope := area.spawn_point(&"car_hill")
+	var road_up := slope.basis.y
+	# Right wheels (0.775 m out) exactly on the seam.
+	_place(Transform3D(slope.basis, Vector3(1.0 - 0.775, area._hill_y(-30.0), -30.0)))
+	var space := car.get_world_3d().direct_space_state
+	var bad_raw := 0
+	var worst := 1.0
+	var sideways := 0.0
+	for i in 3 * HZ:
+		car.intent.throttle = 0.6
+		await get_tree().physics_frame
+		for w in 4:
+			if car.wheel_grounded(w):
+				worst = minf(worst, car.wheel_normal(w).dot(road_up))
+		# What a plain ray reports under the right front wheel.
+		var from := car.to_global(Vector3(0.775, 0.0, -1.35))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+			from, from - car.global_transform.basis.y, Layers.WORLD))
+		if not hit.is_empty() and (hit.normal as Vector3).dot(road_up) < 0.5:
+			bad_raw += 1
+		sideways = maxf(sideways, absf(car.linear_velocity.x))
+	_log("ticks on which a plain ray gave a sideways normal", bad_raw)
+	_log("largest sideways speed", sideways)
+	assert_gt(bad_raw, 0, "the wheel never met the seam, so this proves nothing")
+	assert_gt(worst, 0.999, "a wheel took its normal from the side of a slab")
+	assert_lt(sideways, 0.02)
+	assert_gt(car.forward_speed(), 1.0)
+
+func test_crossing_the_hill_crest_does_not_kick_it() -> void:
+	var slope := area.spawn_point(&"car_hill")
+	for speed: float in [2.0, 9.0]:
+		var z: float = area._hill_top_z() + 6.0
+		_place(Transform3D(slope.basis, Vector3(-1.5, area._hill_y(z), z)))
+		await _ticks(30)
+		_launch(speed)
+		var hardest := 0.0
+		var fastest_turn := 0.0
+		var last := car.linear_velocity
+		for i in roundi(14.0 / speed * HZ):
+			car.intent.throttle = 0.5 if car.forward_speed() < speed else 0.0
+			await get_tree().physics_frame
+			hardest = maxf(hardest, (car.linear_velocity - last).length() * HZ)
+			last = car.linear_velocity
+			fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+		_log("crest at %.0f m/s: hardest jolt, m/s2" % speed, hardest)
+		_log("crest at %.0f m/s: fastest rotation, rad/s" % speed, fastest_turn)
+		assert_lt(car.global_position.z, area._hill_top_z() - 2.0, "it got over the crest")
+		assert_lt(hardest, 3.0 * G)
+		assert_lt(fastest_turn, 1.5)
+		assert_gt(_upright(), 0.97)
+
+func test_a_pothole_under_one_side_is_felt_and_ridden_out() -> void:
+	# The right wheels go through the 1.2 m wide, 0.14 m deep pothole at (-28, 1.5).
+	var spawn := area.spawn_point(&"car_cross")
+	_place(Transform3D(spawn.basis, Vector3(-50.0, spawn.origin.y, 1.5 - 0.775)))
+	await _ticks(30)
+	_launch(14.0)
+	var dipped := 0.0
+	var leaned := 0.0
+	var fastest_turn := 0.0
+	var steepest := 0.0
+	while car.global_position.x < -15.0 and car.speed() > 1.0:
+		car.intent.throttle = 0.3
+		await get_tree().physics_frame
+		if car.global_position.x > -30.0 and car.global_position.x < -25.0:
+			dipped = maxf(dipped, 0.18 - car.wheel_compression(1))
+		leaned = maxf(leaned, absf(_roll_deg()))
+		fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+		steepest = maxf(steepest, absf(car.linear_velocity.y))
+	_log("pothole: the right front wheel dropped, m", dipped)
+	_log("pothole: most roll, deg", leaned)
+	_log("pothole: fastest rotation, rad/s", fastest_turn)
+	_log("pothole: fastest vertical speed, m/s", steepest)
+	assert_gt(car.global_position.x, -15.0, "it came out the other side")
+	assert_gt(leaned, 0.3, "the body shows the hole")
+	assert_lt(leaned, 6.0)
+	assert_lt(fastest_turn, 2.0)
+	assert_lt(steepest, 1.5)
+	assert_gt(car.forward_speed(), 10.0)
+
+func test_two_wheels_up_the_kerb_and_back_down_is_a_bump_not_a_crash() -> void:
+	# Along the cross street, angling right until the right wheels are on the south sidewalk
+	# (0.15 m up), then steering back to the road.
+	var spawn := area.spawn_point(&"car_cross")
+	_place(Transform3D(spawn.basis.rotated(Vector3.UP, deg_to_rad(-12.0)), Vector3(-25.0, spawn.origin.y, 1.5)))
+	await _ticks(30)
+	_launch(10.0)
+	var leaned := 0.0
+	var fastest_turn := 0.0
+	var steepest := 0.0
+	var lowest_up := 1.0
+	var mounted := false
+	for i in 5 * HZ:
+		mounted = mounted or _roll_deg() > 3.0
+		car.intent.throttle = 0.2
+		car.intent.steer = -0.35 if mounted and car.global_position.z > 1.5 else 0.0
+		await get_tree().physics_frame
+		leaned = maxf(leaned, _roll_deg())
+		fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+		steepest = maxf(steepest, absf(car.linear_velocity.y))
+		lowest_up = minf(lowest_up, _upright())
+	_log("kerb, two wheels: most lean to the left, deg", leaned)
+	_log("kerb, two wheels: fastest rotation, rad/s", fastest_turn)
+	_log("kerb, two wheels: fastest vertical speed, m/s", steepest)
+	_log("kerb, two wheels: speed at the end", car.speed())
+	assert_true(mounted, "the right wheels never got onto the sidewalk")
+	assert_lt(car.global_position.z, 3.5, "it came back to the road")
+	assert_eq(car.wheels_on_ground(), 4)
+	assert_lt(fastest_turn, 2.5)
+	assert_lt(steepest, 2.0)
+	assert_gt(lowest_up, 0.97)
+	assert_gt(car.speed(), 6.0)
+
+func test_square_over_the_sidewalk_at_speed_is_hard_but_survivable() -> void:
+	# From the road straight at the south sidewalk: up the 0.15 m kerb with both front wheels at
+	# once, across 1.8 m of sidewalk, and 0.30 m down its outer edge to the ground.
+	var road_y := area.spawn_point(&"car_cross").origin.y
+	for speed: float in [8.0, 14.0]:
+		_place(Transform3D(Basis(Vector3.UP, PI), Vector3(-20.0, road_y, 0.0)))
+		await _ticks(30)
+		_launch(speed)
+		var fastest_turn := 0.0
+		var steepest := 0.0
+		var hardest := 0.0
+		var lowest_up := 1.0
+		var last := car.linear_velocity
+		for i in 3 * HZ:
+			if car.global_position.z > 14.0:
+				break
+			await get_tree().physics_frame
+			fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+			steepest = maxf(steepest, absf(car.linear_velocity.y))
+			hardest = maxf(hardest, (car.linear_velocity - last).length() * HZ)
+			last = car.linear_velocity
+			lowest_up = minf(lowest_up, _upright())
+		gut.p("kerb, square on at %.0f m/s: rotation %.2f rad/s, vertical %.2f m/s, jolt %.1f g, leaves at %.2f m/s" % [
+			speed, fastest_turn, steepest, hardest / G, car.speed()])
+		assert_gt(car.global_position.z, 14.0, "it got across")
+		assert_lt(fastest_turn, 2.5)
+		assert_lt(steepest, 2.5)
+		assert_lt(hardest, 9.0 * G)
+		assert_gt(lowest_up, 0.97)
+		assert_gt(car.speed(), speed * 0.75, "a kerb costs speed but does not stop it")
+		assert_lt(car.speed(), speed, "and it does cost speed")
+
+func test_drives_from_the_street_onto_the_hill_without_grounding() -> void:
+	var foot := Transform3D(Basis.IDENTITY, Vector3(-1.5, TestArea.CURB_H, 4.0))
+	_place(foot)
+	await _ticks(30)
+	_launch(12.0)
+	var hardest := 0.0
+	var last := car.linear_velocity
+	for i in 3 * HZ:
+		car.intent.throttle = 0.6
+		await get_tree().physics_frame
+		hardest = maxf(hardest, (car.linear_velocity - last).length() * HZ)
+		last = car.linear_velocity
+	_log("hill foot at 12 m/s: hardest jolt, m/s2", hardest)
+	assert_lt(car.global_position.z, -25.0)
+	assert_gt(car.forward_speed(), 8.0, "the nose did not dig into the hill")
+	assert_lt(hardest, 3.0 * G)
+
+func test_lands_from_a_drop_on_its_wheels_without_bouncing_away() -> void:
+	var surface := area.spawn_point(&"car_straight")
+	car.global_position.y += 1.0
+	var landed := false
+	var rebound := 0.0
+	for i in 4 * HZ:
+		await get_tree().physics_frame
+		if car.wheels_on_ground() == 4:
+			landed = true
+		if landed:
+			rebound = maxf(rebound, car.global_position.y - surface.origin.y - car.ride_height())
+	_log("rebound above the ride height after a 1 m drop", rebound)
+	assert_true(landed)
+	assert_lt(rebound, 0.12)
+	assert_eq(car.wheels_on_ground(), 4)
+	assert_lt(car.speed(), 0.02)
+	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.01)
+
+func test_loose_props_in_its_way_do_not_launch_it() -> void:
+	var surface := area.spawn_point(&"car_straight")
+	var on_side := Basis(Vector3.RIGHT, PI / 2.0)
+	var props: Array[LooseProp] = []
+	var starts: Array[Vector3] = []
+	var ahead := 25.0
+	# Standing and lying, on the centre line and in front of the right wheels.
+	for kind: StringName in [&"cone", &"trash_can", &"chair"]:
+		for lying: bool in [false, true]:
+			for offset: float in [0.0, 0.775]:
+				var prop := LooseProp.make(kind)
+				area.add_child(prop)
+				var height: float = 0.2 if kind == &"cone" else 0.32
+				if not lying:
+					height = prop.half_height
+				elif kind == &"chair":
+					height = 0.235
+				prop.global_transform = Transform3D(on_side if lying else Basis.IDENTITY,
+					surface.origin + Vector3(ahead, height + 0.01, offset))
+				props.append(prop)
+				starts.append(prop.global_position)
+				ahead += 9.0
+	await _ticks(HZ)
+	_launch(20.0)
+	var highest := 0.0
+	var steepest := 0.0
+	var fastest_turn := 0.0
+	while car.global_position.x < surface.origin.x + ahead + 10.0 and car.speed() > 1.0:
+		car.intent.throttle = 0.6 if car.forward_speed() < 20.0 else 0.0
+		await get_tree().physics_frame
+		highest = maxf(highest, car.global_position.y - surface.origin.y - car.ride_height())
+		steepest = maxf(steepest, absf(car.linear_velocity.y))
+		fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+	var moved := 0
+	for i in props.size():
+		if props[i].global_position.distance_to(starts[i]) > 0.5:
+			moved += 1
+	_log("props: of %d, knocked away" % props.size(), moved)
+	_log("props: highest the car rose, m", highest)
+	_log("props: fastest vertical speed, m/s", steepest)
+	_log("props: fastest rotation, rad/s", fastest_turn)
+	_log("props: speed at the end", car.forward_speed())
+	assert_gte(moved, 6, "it has to have hit them")
+	assert_lt(highest, 0.08)
+	assert_lt(steepest, 1.0)
+	assert_lt(fastest_turn, 1.0)
+	assert_gt(car.forward_speed(), 15.0)
+	assert_gt(_upright(), 0.99)
+
+func test_on_its_roof_or_its_side_nothing_blows_up() -> void:
+	var surface := area.spawn_point(&"car_straight")
+	for roll_deg: float in [180.0, 90.0]:
+		_respawn()
+		car.global_transform = Transform3D(
+			surface.basis.rotated(surface.basis.z, deg_to_rad(roll_deg)), surface.origin + Vector3.UP * 2.2)
+		var fastest := 0.0
+		for i in 4 * HZ:
+			car.intent.throttle = 1.0
+			car.intent.steer = 1.0
+			car.intent.handbrake = i % 60 < 30
+			await get_tree().physics_frame
+			fastest = maxf(fastest, car.speed())
+			if not _is_sane():
+				break
+		_log("rolled %.0f: fastest it moved" % roll_deg, fastest)
+		_log("rolled %.0f: upright at the end" % roll_deg, _upright())
+		assert_true(_is_sane())
+		assert_lt(fastest, 9.0, "no faster than the fall and a tumble")
+		assert_lt(car.global_position.distance_to(surface.origin), 8.0)
+
+func test_extreme_slider_values_stay_drivable() -> void:
+	var setups: Array[Dictionary] = [
+		{&"mass": 800.0}, {&"mass": 2600.0}, {&"tire_grip": 0.4},
+		{&"mass": 2600.0, &"spring_rate": 10000.0, &"damper": 500.0},
+		{&"mass": 800.0, &"spring_rate": 90000.0, &"damper": 12000.0, &"anti_roll": 40000.0},
+		{&"wheel_radius": 0.25, &"suspension_travel": 0.08},
+		{&"wheel_radius": 0.45, &"suspension_travel": 0.35},
+		{&"tire_peak_slip": 3.0, &"tire_slide_grip_fraction": 0.3, &"steer_rate": 400.0},
+		{&"engine_peak_torque": 700.0, &"brake_force": 30000.0, &"handbrake_rear_grip": 0.05},
+		{&"com_height": 0.9, &"drag": 1.2, &"rolling_resistance": 800.0},
+	]
+	for setup in setups:
+		Tunables.reset_to_defaults()
+		for key: StringName in setup:
+			Tunables.set_value(&"car", key, setup[key])
+		_respawn()
+		var fastest_turn := 0.0
+		var steepest := 0.0
+		var sane := true
+		for i in 7 * HZ:
+			car.intent.throttle = 1.0 if i < 3 * HZ else 0.0
+			car.intent.steer = 0.0 if i < 2 * HZ else 0.5
+			car.intent.brake = 1.0 if i >= 4 * HZ else 0.0
+			car.intent.handbrake = i >= 3 * HZ and i < 4 * HZ
+			await get_tree().physics_frame
+			sane = sane and _is_sane()
+			fastest_turn = maxf(fastest_turn, car.angular_velocity.length())
+			steepest = maxf(steepest, absf(car.linear_velocity.y))
+		gut.p("%s: turn %.2f rad/s, vertical %.2f m/s, upright %.2f, speed %.2f" % [
+			setup, fastest_turn, steepest, _upright(), car.speed()])
+		assert_true(sane, str(setup))
+		assert_lt(fastest_turn, 8.0, str(setup))
+		assert_lt(steepest, 3.0, str(setup))
+		assert_lt(car.speed(), 1.0, "%s: braked to a stop" % setup)
+		assert_eq(car.wheels_on_ground(), 4, str(setup))
+		assert_gt(car.wheel_compression(RaycastCar.FRONT_LEFT), 0.0, str(setup))
+		assert_lt(car.wheel_compression(RaycastCar.FRONT_LEFT),
+			Tunables.f(&"car", &"suspension_travel") + Tunables.f(&"car", &"wheel_radius") * 0.5,
+			"%s: it sits on its bump stops at worst, not on its floor" % setup)
+		assert_lt(car.global_position.distance_to(area.spawn_point(&"car_straight").origin), 120.0, str(setup))
+
+# --- input ---
+
+func test_read_drive_turns_the_driving_actions_into_an_intent() -> void:
+	var idle := InputReader.read_drive()
+	assert_eq([idle.throttle, idle.brake, idle.steer, idle.handbrake], [0.0, 0.0, 0.0, false])
+	Input.action_press(&"accelerate", 0.6)
+	Input.action_press(&"brake_reverse", 0.3)
+	Input.action_press(&"steer_right", 0.5)
+	Input.action_press(&"handbrake")
+	var pressed := InputReader.read_drive()
+	assert_almost_eq(pressed.throttle, 0.6, 0.001)
+	assert_almost_eq(pressed.brake, 0.3, 0.001)
+	assert_almost_eq(pressed.steer, 0.5, 0.001)
+	assert_true(pressed.handbrake)
+	Input.action_release(&"steer_right")
+	Input.action_press(&"steer_left")
+	assert_almost_eq(InputReader.read_drive().steer, -1.0, 0.001)
+
+func test_every_driving_action_has_a_key_and_a_gamepad_binding() -> void:
+	for action: StringName in [&"accelerate", &"brake_reverse", &"steer_left", &"steer_right", &"handbrake"]:
+		var keys := 0
+		var pads := 0
+		for event in InputMap.action_get_events(action):
+			if event is InputEventKey:
+				keys += 1
+			elif event is InputEventJoypadButton or event is InputEventJoypadMotion:
+				pads += 1
+		assert_gt(keys, 0, "%s has no key" % action)
+		assert_gt(pads, 0, "%s has no gamepad binding" % action)
+
+func test_an_out_of_range_intent_is_treated_as_full_and_no_more() -> void:
+	await _drive(1, 0, 0, false, 1.0)
+	var honest := car.forward_speed()
+	_respawn()
+	await _drive(5, -3, 0, false, 1.0)
+	assert_almost_eq(car.forward_speed(), honest, 0.01)

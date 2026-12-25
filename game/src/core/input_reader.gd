@@ -19,3 +19,12 @@ static func read_player() -> PlayerIntent:
 		if Input.is_action_just_pressed(action):
 			intent.attack = ATTACKS[action]
 	return intent
+
+
+static func read_drive() -> DriveIntent:
+	var intent := DriveIntent.new()
+	intent.throttle = Input.get_action_strength(&"accelerate")
+	intent.brake = Input.get_action_strength(&"brake_reverse")
+	intent.steer = Input.get_axis(&"steer_left", &"steer_right")
+	intent.handbrake = Input.is_action_pressed(&"handbrake")
+	return intent
