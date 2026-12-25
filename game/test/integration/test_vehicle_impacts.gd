@@ -1546,11 +1546,12 @@ func test_a_prop_knocked_into_him_and_the_car_behind_it_are_one_arrival() -> voi
 					else:
 						assert_eq(staggers[0], 1, "%s: nudged once" % which)
 						assert_eq(limps[0], 0, which)
-					# Stopped, not slowed. He falls where the chair was going, the chair ends
-					# on top of him under a corner of the nose, and the car is lifted over
-					# the two (0.05 to 0.07 m, a wheel or two off the road for a quarter of a
-					# second). That has cost it up to a fifth of its speed, 3.99 of 5 m/s,
-					# depending on what ran before; as this script stands, 0.98 or more.
+					# Stopped, not slowed. He falls where the chair was going, so it cannot go
+					# aside: the two can ride the nose together (6 m, in the run traced) and
+					# then go under it with the chair on top of him, and the car is lifted
+					# over them, up to 0.19 m with two or three wheels off the road. That run
+					# cost it a fifth of its speed, 3.99 of 5 m/s (this test alone, with only
+					# the two nearest chair rows run). As this script stands: 0.98 or more.
 					assert_gt(slowest, speed * 0.6, "%s: he stopped the car through it" % which)
 					man.knockdown.went_limp.disconnect(limped)
 					man.staggered.disconnect(staggered)
