@@ -18,6 +18,11 @@ const LIMB_RADIUS := 0.12
 ## The highest step a low joint is carried over, and how far above and below a joint its
 ## ground is looked for. Two limbs thick: more than a kerb. Anything taller is a wall.
 const STEP_UP := 2.0 * LIMB_RADIUS
+## The ground a joint is held over is followed gradually: a step of `STEP_UP` is taken up over
+## this share of the whole get-up.
+const STEP_SHARE := 0.08
+## Two rotations whose quaternions' dot product is beyond this are taken as the same.
+const NEARLY_SAME := 0.9999
 
 ## Each bone's pose relative to its parent when the get-up began. Empty when nothing is
 ## carried.
@@ -31,6 +36,9 @@ var _floor := PackedFloat32Array()
 var _top := 0.0
 ## How far the whole body was raised on the last tick.
 var _lift := 0.0
+## The rotation each bone was turning towards on the last tick. Empty until the first tick.
+## A rotation can be reached two ways round; this keeps each bone to the way it set out.
+var _toward: Array[Quaternion] = []
 ## This tick's poses, part-way from `_from` to the animation.
 var _blended: Array[Transform3D] = []
 ## The ground he will stand on.
@@ -68,6 +76,7 @@ func begin(limp: Array[Transform3D], ground_point: Vector3, ground_normal: Vecto
 			_from_clearance[bone] = at.y - ground
 			_top = maxf(_top, ground)
 	_blended = _from.duplicate()
+	_toward = []
 	active = true
 
 
@@ -83,13 +92,14 @@ func drop() -> void:
 ## it than the lower of those two heights, so nothing is raised at the first moment or the
 ## last, and there is no jump at either end.
 ##
-## `ease_speed` (m/s) is how fast the ground a joint is held over may rise or fall.
-## `time_left` is the seconds until the blend ends.
-func advance(weight: float, ease_speed: float, time_left: float, delta: float) -> void:
+## `whole` is the length of the get-up in seconds and `time_left` what is left of it.
+func advance(weight: float, whole: float, time_left: float, delta: float) -> void:
 	var skeleton := get_skeleton()
 	var skeleton_pose := skeleton.global_transform
 	var space := skeleton.get_world_3d().direct_space_state
-	var ease := ease_speed * delta
+	# How fast (m/s) the ground a joint is held over may rise or fall, and how far in a tick.
+	var follow_speed := STEP_UP / (STEP_SHARE * whole)
+	var follow_step := follow_speed * delta
 	var world: Array[Transform3D] = []
 	world.resize(_from.size())
 	# Poses are worked out before the body is raised, and a joint the blend takes deep under
@@ -97,8 +107,11 @@ func advance(weight: float, ease_speed: float, time_left: float, delta: float) -
 	# shown: raised as on the last tick.
 	var raised := _lift
 	var lift := 0.0
+	var setting_out := _toward.is_empty()
+	if setting_out:
+		_toward.resize(_from.size())
 	for bone in _from.size():
-		_blended[bone] = _from[bone].interpolate_with(skeleton.get_bone_pose(bone), weight)
+		_blended[bone] = _part_way(bone, skeleton.get_bone_pose(bone), weight, setting_out)
 		var parent := skeleton.get_bone_parent(bone)
 		world[bone] = (world[parent] if parent >= 0 else skeleton_pose) * _blended[bone]
 		var at := world[bone].origin
@@ -112,7 +125,7 @@ func advance(weight: float, ease_speed: float, time_left: float, delta: float) -
 		if is_nan(_floor[bone]):
 			# Ground has come within reach. Start from where it asks nothing of the joint.
 			_floor[bone] = minf(ground, at.y + raised - LIMB_RADIUS)
-		_floor[bone] = move_toward(_floor[bone], ground, ease)
+		_floor[bone] = move_toward(_floor[bone], ground, follow_step)
 		# Where the animation has this joint, which is where it will be when the blend ends,
 		# and how high that is over the ground there. Only looked up if it could be low.
 		var ends := (skeleton_pose * skeleton.get_bone_global_pose(bone)).origin
@@ -124,7 +137,7 @@ func advance(weight: float, ease_speed: float, time_left: float, delta: float) -
 		var least := minf(minf(_from_clearance[bone], ends_at), LIMB_RADIUS)
 		lift = maxf(lift, _floor[bone] + least - at.y)
 	# Whatever the ground did in the last moments, he is back in the animation when it ends.
-	lift = maxf(minf(lift, ease_speed * time_left), 0.0)
+	lift = maxf(minf(lift, follow_speed * time_left), 0.0)
 	_lift = lift
 	if lift <= 0.0:
 		return
@@ -132,6 +145,25 @@ func advance(weight: float, ease_speed: float, time_left: float, delta: float) -
 	for bone in _from.size():
 		if skeleton.get_bone_parent(bone) < 0:
 			_blended[bone].origin += raise
+
+
+## A bone's pose `weight` of the way from how it lay to `target`.
+##
+## The turn sets out the shorter way round and then keeps to that way. The animation it turns
+## towards is moving, and for a bone that lay about half a turn from it the shorter way can
+## change sides from one tick to the next: taken afresh each tick, the bone and everything
+## hanging from it would jump across.
+func _part_way(bone: int, target: Transform3D, weight: float, setting_out: bool) -> Transform3D:
+	var from := _from[bone]
+	var start := from.basis.get_rotation_quaternion()
+	var to := target.basis.get_rotation_quaternion()
+	if to.dot(start if setting_out else _toward[bone]) < 0.0:
+		to = -to
+	_toward[bone] = to
+	# `slerpni` goes the way it is given, but gives up when the two are almost the same.
+	var turn := start.slerpni(to, weight) if absf(start.dot(to)) < NEARLY_SAME else start.slerp(to, weight)
+	var size := from.basis.get_scale().lerp(target.basis.get_scale(), weight)
+	return Transform3D(Basis(turn) * Basis.from_scale(size), from.origin.lerp(target.origin, weight))
 
 
 ## A bone's pose as it is shown, in skeleton space.

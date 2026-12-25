@@ -40,6 +40,10 @@ const SOLID_OR_SOMEONE := SOLID | Layers.CHARACTER
 const ON_BACK_MAX_DEG := 60.0
 ## The ragdoll body that stands for the chest in that comparison.
 const CHEST_BODY := ^"chest"
+## The `get_up` clip is made for one level floor: his hands push on the plane his feet will
+## stand on. How far off that plane the ground under his hips may be for the clip to be used.
+## Less than any kerb or step, more than the unevenness of a slope.
+const CLIP_LEVEL := 0.05
 ## Radius of the hurtbox, as a share of his height: from the hips, half-way to the head and
 ## half-way to the feet.
 const HURTBOX_SHARE := 0.25
@@ -159,9 +163,7 @@ func _physics_process(delta: float) -> void:
 			if _up_time >= whole:
 				_stand()
 			elif _blend.is_carrying():
-				# The ground a joint is held over may change by the ground search's whole
-				# reach over one get-up, no faster.
-				_blend.advance(_blend_weight(), GROUND_REACH / whole, whole - _up_time, delta)
+				_blend.advance(_blend_weight(), whole, whole - _up_time, delta)
 	_follow.global_position = hips_position()
 
 
@@ -250,9 +252,10 @@ func _tick_limp(delta: float) -> void:
 ## Ends the limp. `lost` means he is out of the world or his body is no longer anywhere.
 ##
 ## Where he lies, if a capsule fits there or close by, the limp pose is blended into the
-## animation: the `get_up` clip if he is on his back as that clip starts, standing otherwise
-## (the only get-up clip there is starts face-up). Put back at a safe point instead, he gets up
-## from the clip's own starting pose: he was moved, so there is no pose to carry over.
+## animation: the `get_up` clip if he is on his back as that clip starts and on one level
+## floor, standing otherwise (the only get-up clip there is starts face-up, on flat ground).
+## Put back at a safe point instead, he gets up from the clip's own starting pose: he was
+## moved, so there is no pose to carry over.
 func _get_up(lost: bool) -> void:
 	var hips := _hips.global_position
 	if not hips.is_finite():
@@ -274,7 +277,7 @@ func _get_up(lost: bool) -> void:
 			var on_back := _clip_start(limp)
 			if not on_back.is_empty():
 				var under := _ground_below(on_back["origin"])
-				if not under.is_empty() and _fits(under["position"]):
+				if not under.is_empty() and _level_with(ground, under) and _fits(under["position"]):
 					spot = under
 					key = &"get_up"
 					yaw = on_back["yaw"]
@@ -293,7 +296,13 @@ func _get_up(lost: bool) -> void:
 	rig.transform = Transform3D.IDENTITY
 	_body.facing_yaw = yaw
 	_up_time = 0.0
-	rig.play(key)
+	if key == &"idle":
+		# No cross-fade from the pose held under the ragdoll: the blend from how he lay is
+		# the fade, and it needs one animation to turn towards, not two. (The clip starts in
+		# that pose, so there it makes no difference, and its fade is also its fade out.)
+		rig.play(key, 0.0)
+	else:
+		rig.play(key)
 	if carried:
 		_blend.begin(limp, spot["position"], spot["normal"])
 	state = State.GETTING_UP
@@ -345,6 +354,14 @@ func _ground_below(from: Vector3) -> Dictionary:
 	var ray := PhysicsRayQueryParameters3D.create(
 		from + Vector3.UP * GROUND_RAY_LIFT, from + Vector3.DOWN * GROUND_REACH, Layers.WORLD)
 	return _body.get_world_3d().direct_space_state.intersect_ray(ray)
+
+
+## True if the ground at `here` lies on the plane of the ground at `there` (both as a ray
+## reports them): one floor, flat or sloping, with no kerb or step between the two.
+func _level_with(here: Dictionary, there: Dictionary) -> bool:
+	var normal: Vector3 = there["normal"]
+	var apart: Vector3 = here["position"] - there["position"]
+	return absf(apart.dot(normal)) <= CLIP_LEVEL
 
 
 ## True if a standing capsule with its foot at `point` touches nothing on the layers in `mask`.
