@@ -12,8 +12,9 @@ extends Area3D
 ## Having run into him, a body cannot do so again until the two have been apart for
 ## `ragdoll.impact_rearm_time`: one meeting is one impact, however many ticks it lasts.
 ##
-## A prop that a vehicle is pushing along is the vehicle arriving: it knocks him down or moves
-## him aside as the vehicle would, whatever the prop weighs.
+## A prop that a vehicle is pushing along into him is the vehicle arriving, if he is in that
+## vehicle's way: it knocks him down or moves him aside as the vehicle would, whatever the prop
+## weighs. Beside its way, where the vehicle itself would miss him, the prop is only a prop.
 ##
 ## It works while he stands and while he is getting up. While he is limp nothing runs into him:
 ## his ragdoll bodies meet the vehicle or the prop themselves, and an impact on top of that
@@ -33,6 +34,8 @@ const ON_REACH := 0.45
 
 var _body: CharacterBase
 var _query := PhysicsShapeQueryParameters3D.new()
+## The sensor's own shape again, looking for vehicles only: see `in_the_way_of()`.
+var _path := PhysicsShapeQueryParameters3D.new()
 ## Seconds apart, by instance id, for each body that has run into him and may not again yet.
 var _spent: Dictionary = {}
 ## What his hips touch while he is limp, and where they were a tick ago, if that is known.
@@ -57,6 +60,8 @@ func _init() -> void:
 	position.y = CharacterBase.HEIGHT * 0.5
 	_query.shape = capsule
 	_query.collision_mask = collision_mask
+	_path.shape = capsule
+	_path.collision_mask = Layers.VEHICLE
 	var hips := SphereShape3D.new()
 	hips.radius = ON_REACH
 	_on.shape = hips
@@ -105,11 +110,13 @@ func _physics_process(delta: float) -> void:
 
 
 ## `other` touches the sensor at `point`, where its surface faces along `normal`. Returns the
-## vehicle that is pushing `other` into him, if one is: it is what meets him, and it is touching
-## him for as long as what it pushes is.
+## vehicle that is pushing `other` into him, if one is and he is in its way: it is what meets
+## him, and it is touching him for as long as what it pushes is.
 func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> RigidBody3D:
 	var prop := other as LooseProp
 	var behind: RigidBody3D = prop.pushing_vehicle() if prop != null else null
+	if behind != null and not in_the_way_of(behind):
+		behind = null
 	if behind != null:
 		# A prop on the nose of a car does not stand between him and the car. He cannot be
 		# pushed by a prop, so the car would be stopped by him through it; and a chair, too
@@ -142,6 +149,29 @@ func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> RigidBody3D:
 	# No faster than the thing itself is going: what he adds by running at it does not count.
 	_body.receive_impact((its - his).limit_length(its.length()), point, other)
 	return behind
+
+
+## True if `vehicle`, going on the way it is going, would itself reach him: the sensor, taken
+## back along that way as far as the vehicle, meets it. A prop the corner of a car clips and
+## sends into a man on the pavement does not make that car arrive at him.
+func in_the_way_of(vehicle: RigidBody3D) -> bool:
+	var going := Vector3(vehicle.linear_velocity.x, 0.0, vehicle.linear_velocity.z)
+	if going.length() < LooseProp.AT_REST:
+		return false    # standing still, it is on its way to nobody
+	var heading := going.normalized()
+	var ahead := (global_position - vehicle.global_position).dot(heading)
+	if ahead <= 0.0:
+		return false    # he is behind it
+	var space := get_world_3d().direct_space_state
+	_path.transform = global_transform
+	_path.motion = -heading * ahead
+	var reached := space.cast_motion(_path)[1]
+	if reached >= 1.0:
+		return false
+	# Some vehicle is in the way back. Is it this one?
+	_path.transform.origin += _path.motion * reached
+	var found := space.get_rest_info(_path)
+	return not found.is_empty() and found["collider_id"] == vehicle.get_instance_id()
 
 
 ## A limp body does not ride a vehicle that is on the move. Lying on it or folded over its nose,

@@ -464,16 +464,34 @@ func test_a_prop_forgets_who_sent_it_once_it_lies_still() -> void:
 # --- the sliders, read live ---
 
 func test_min_speed_and_min_mass_are_read_live() -> void:
-	for raised: Array in [[&"impact_min_speed", 3.0], [&"impact_min_prop_mass", 10.0]]:
+	# A can that reaches him at about 2 m/s: with the sliders as they come, with the least speed
+	# above that, and with the least mass above its 9 kg.
+	var staggers: Array[int] = []
+	for raised: Array in [[], [&"impact_min_speed", 3.0], [&"impact_min_prop_mass", 10.0]]:
 		Tunables.reset_to_defaults()
-		Tunables.set_value(&"ragdoll", raised[0], raised[1])
-		var can := _can_at(ped.global_position + Vector3(1.5, 0, 0))
-		can.linear_velocity = Vector3(-2.5, 0, 0)
-		watch_signals(ped)
-		await _ticks(90)
-		assert_signal_not_emitted(ped, "staggered", "with %s at %s" % raised)
-		can.free()
+		if not raised.is_empty():
+			Tunables.set_value(&"ragdoll", raised[0], raised[1])
+		var can := _can_at(ped.global_position + Vector3(0.75, 0, 0))
 		await _ticks(2)
+		var count: Array[int] = [0]
+		var counted := _count.bind(count)
+		ped.staggered.connect(counted)
+		can.linear_velocity = Vector3(-2.5, 0, 0)
+		var reached := false
+		var arrived := 0.0
+		for i in 90:
+			if not reached:
+				arrived = can.linear_velocity.length()
+			await get_tree().physics_frame
+			reached = reached or ped.impact_sensor.overlaps_body(can)
+		assert_true(reached, "the can has to have reached him, with %s" % [raised])
+		assert_between(arrived, 1.0, 2.9, "and at a speed between the two settings of the slider")
+		ped.staggered.disconnect(counted)
+		staggers.append(count[0])
+		can.free()
+		await _ticks(60)
+	_log("a can arriving at about 2 m/s staggers him, times: as it comes, least speed 3 m/s, least mass 10 kg", staggers)
+	assert_eq(staggers, [1, 0, 0] as Array[int])
 
 
 func test_nudge_speed_is_read_live() -> void:
@@ -732,21 +750,64 @@ func test_a_prop_struck_by_the_car_is_sent_no_faster_than_a_car_can_send_it() ->
 			prop.free()
 
 
+## A chair standing well clear of everything, made with the sliders as they are now.
+func _chair_aside() -> LooseProp:
+	var chair := LooseProp.make(&"chair")
+	area.add_child(chair)
+	chair.global_position = _ahead(6.0, 4.0) + Vector3.UP * (chair.half_height + 0.005)
+	return chair
+
+
 func test_prop_friction_is_read_live() -> void:
+	# The chair exists before the slider moves, and the slider moves again while it slides.
 	var slid: Array[float] = []
-	for friction: float in [0.1, 1.0]:
-		Tunables.set_value(&"props", &"friction", friction)
-		var chair := LooseProp.make(&"chair")
-		area.add_child(chair)
-		chair.global_position = _ahead(6.0, 4.0) + Vector3.UP * (chair.half_height + 0.005)
+	for later: float in [0.1, 1.0]:
+		Tunables.reset_to_defaults()
+		var chair := _chair_aside()
 		var from := chair.global_position
 		await _ticks(30)
+		Tunables.set_value(&"props", &"friction", 0.1)
 		chair.linear_velocity = car.global_transform.basis.x * 3.0
+		await _ticks(12)
+		Tunables.set_value(&"props", &"friction", later)
 		await _ticks(3 * HZ)
 		slid.append(chair.global_position.distance_to(from))
 		chair.free()
-	_log("a chair set sliding at 3 m/s goes, with friction 0.1 and 1.0, m", slid)
-	assert_gt(slid[0], slid[1] * 2.0)
+	_log("a chair sliding at 3 m/s with friction 0.1 goes, when it stays 0.1 and when it becomes 1.0 after 0.1 s, m", slid)
+	assert_gt(slid[0], slid[1] * 1.5)
+
+
+func test_a_prop_lying_asleep_takes_a_new_slider_value_at_once() -> void:
+	# Every prop in the city is asleep until something touches it.
+	var chair := _chair_aside()
+	for i in 5 * HZ:
+		if chair.sleeping:
+			break
+		await get_tree().physics_frame
+	assert_true(chair.sleeping, "it has to have gone to sleep")
+	Tunables.set_value(&"props", &"friction", 1.0)
+	Tunables.set_value(&"props", &"drag", 3.0)
+	await _ticks(2)
+	assert_true(chair.sleeping, "and changing a slider does not wake it")
+	assert_almost_eq(chair.physics_material_override.friction, 1.0, 0.001)
+	assert_almost_eq(chair.linear_damp, 3.0, 0.001)
+	chair.free()
+
+
+func test_a_moving_prop_follows_the_sliders_when_they_are_reset_or_loaded() -> void:
+	# `reset_to_defaults()` and `load_from()` announce nothing, so a prop that is moving looks.
+	Tunables.set_value(&"props", &"friction", 1.0)
+	Tunables.set_value(&"props", &"drag", 3.0)
+	var chair := _chair_aside()
+	await _ticks(30)
+	chair.linear_velocity = car.global_transform.basis.x * 3.0
+	await _ticks(2)
+	assert_almost_eq(chair.physics_material_override.friction, 1.0, 0.001)
+	Tunables.reset_to_defaults()
+	await _ticks(2)
+	assert_almost_eq(chair.physics_material_override.friction, Tunables.f(&"props", &"friction"), 0.001)
+	assert_almost_eq(chair.linear_damp, Tunables.f(&"props", &"drag"), 0.001)
+	chair.free()
 
 
 # --- the camera ---
@@ -803,19 +864,23 @@ func test_the_camera_stays_with_him_while_he_is_thrown_and_when_he_gets_up() -> 
 
 
 func test_prop_drag_is_read_live() -> void:
+	# The cone exists before the slider moves, and the slider moves again while it flies.
 	var went: Array[float] = []
-	for drag: float in [0.0, 3.0]:
-		Tunables.set_value(&"props", &"drag", drag)
+	for later: float in [0.0, 3.0]:
+		Tunables.reset_to_defaults()
 		var cone := LooseProp.make(&"cone")
 		area.add_child(cone)
 		cone.global_position = _ahead(6.0, 4.0) + Vector3.UP * 3.0
 		var from := cone.global_position
 		await _ticks(2)
+		Tunables.set_value(&"props", &"drag", 0.0)
 		cone.linear_velocity = car.global_transform.basis.x * 10.0
+		await _ticks(6)
+		Tunables.set_value(&"props", &"drag", later)
 		await _ticks(HZ / 2)
 		went.append(car.global_transform.basis.x.dot(cone.global_position - from))
 		cone.free()
-	_log("a cone thrown at 10 m/s goes in half a second, with drag 0 and 3, m", went)
+	_log("a cone thrown at 10 m/s with no drag goes in 0.55 s, when it stays 0 and when it becomes 3 after 0.05 s, m", went)
 	assert_gt(went[0], went[1] * 1.5)
 
 
@@ -876,6 +941,139 @@ func test_a_prop_is_pushed_by_a_vehicle_only_while_one_drives_into_it() -> void:
 	car.intent.brake = 1.0
 	await _ticks(HZ)
 	assert_null(can.pushing_vehicle(), "the car has stopped")
+
+
+func test_a_prop_clipped_by_the_car_does_not_floor_a_bystander_the_car_would_miss() -> void:
+	var half_width := RaycastCar.BODY_SIZE.x * 0.5
+	var reached := 0
+	var staggered := 0
+	for kind: StringName in [&"chair", &"trash_can"]:
+		for speed: float in [5.0, 12.0]:
+			for clear: float in [0.25, 0.5]:
+				var which := "%s, car at %.0f m/s, he stands %.2f m clear of its side" % [kind, speed, clear]
+				car.place(area.spawn_point(&"car_straight"))
+				var man := _pedestrian(_ahead(14.0, half_width + CharacterBase.RADIUS + clear))
+				var prop := LooseProp.make(kind)
+				area.add_child(prop)
+				# A hand's breadth of it is in the car's way; it stands 0.9 m short of him.
+				prop.global_position = _ahead(13.1, half_width + 0.1) + Vector3.UP * (prop.half_height + 0.005)
+				await _ticks(30)
+				var limps: Array[int] = [0]
+				var staggers: Array[int] = [0]
+				man.knockdown.went_limp.connect(_count.bind(limps))
+				man.staggered.connect(_count.bind(staggers))
+				_launch(speed)
+				var touched := false
+				var nearest_hull := INF
+				for i in roundi((14.0 / speed + 1.0) * HZ):
+					await _hold(speed)
+					touched = touched or man.impact_sensor.overlaps_body(prop)
+					var local := car.to_local(man.global_position)
+					if absf(local.z) < RaycastCar.BODY_SIZE.z * 0.5:
+						nearest_hull = minf(nearest_hull, absf(local.x) - half_width - CharacterBase.RADIUS)
+				gut.p("    %s: the prop reached him %s; limp %d, staggers %d; the car's side passed %.2f m from him" % [
+					which, touched, limps[0], staggers[0], nearest_hull])
+				assert_eq(limps[0], 0, "%s: a prop does not knock anyone down" % which)
+				assert_lte(staggers[0], 1, which)
+				assert_gt(nearest_hull, ImpactSensor.MARGIN, "%s: the car itself has to miss him" % which)
+				if kind == &"chair":
+					assert_eq(staggers[0], 0, "%s: and a chair is too light to count" % which)
+				reached += 1 if touched else 0
+				staggered += staggers[0]
+				man.free()
+				prop.free()
+				await _ticks(5)
+	assert_gte(reached, 6, "the prop has to have reached him in most of the eight")
+	assert_gte(staggered, 2, "and a can that does staggers him")
+
+
+func test_who_is_in_the_way_of_a_moving_car() -> void:
+	var half_width := RaycastCar.BODY_SIZE.x * 0.5
+	var beside := half_width + CharacterBase.RADIUS
+	# Ahead of it: dead ahead, off its side by less than the sensor reaches, and by more.
+	var ahead := _pedestrian(_ahead(10.0))
+	var grazed := _pedestrian(_ahead(12.0, -(beside + ImpactSensor.MARGIN - 0.05)))
+	var clear := _pedestrian(_ahead(14.0, beside + ImpactSensor.MARGIN + 0.05))
+	var behind := _pedestrian(_ahead(-6.0))
+	await _ticks(5)
+	for who: Pedestrian in [ahead, grazed, clear, behind]:
+		assert_false(who.impact_sensor.in_the_way_of(car), "a car standing still is on its way to nobody")
+	_launch(5.0)
+	assert_true(ahead.impact_sensor.in_the_way_of(car), "dead ahead")
+	assert_true(grazed.impact_sensor.in_the_way_of(car), "within reach of its side as it passes")
+	assert_false(clear.impact_sensor.in_the_way_of(car), "clear of its side")
+	assert_false(behind.impact_sensor.in_the_way_of(car), "behind it")
+	_launch(-5.0)
+	assert_true(behind.impact_sensor.in_the_way_of(car), "behind it, and it is reversing")
+	assert_false(ahead.impact_sensor.in_the_way_of(car), "ahead of it, and it is reversing")
+	car.linear_velocity = Vector3.ZERO
+	for who: Pedestrian in [ahead, grazed, clear, behind]:
+		who.free()
+
+
+func test_a_parked_car_behind_him_does_not_put_him_in_the_way_of_one_that_passes() -> void:
+	# He stands at the nose of a parked car, clear of the lane. What matters is whether the car
+	# that clipped the can would reach him, not whether some car lies back along its way.
+	var half_width := RaycastCar.BODY_SIZE.x * 0.5
+	for speed: float in [5.0, 12.0]:
+		car.place(area.spawn_point(&"car_straight"))
+		var right := half_width + CharacterBase.RADIUS + 0.25
+		var man := _pedestrian(_ahead(14.0, right))
+		var parked := RaycastCar.new()
+		area.add_child(parked)
+		var behind_him := 14.0 - CharacterBase.RADIUS - 0.05 - RaycastCar.BODY_SIZE.z * 0.5
+		parked.place(Transform3D(car.global_transform.basis,
+			car.to_global(Vector3(right + half_width - 0.05, 0.0, -behind_him))))
+		var can := _can_at(_ahead(13.4, half_width + 0.1))
+		await _ticks(60)
+		var limps: Array[int] = [0]
+		var staggers: Array[int] = [0]
+		man.knockdown.went_limp.connect(_count.bind(limps))
+		man.staggered.connect(_count.bind(staggers))
+		_launch(speed)
+		var touched := false
+		for i in roundi((14.0 / speed + 1.0) * HZ):
+			await _hold(speed)
+			touched = touched or man.impact_sensor.overlaps_body(can)
+		gut.p("    car at %.0f m/s: the can reached him %s; limp %d, staggers %d" % [speed, touched, limps[0], staggers[0]])
+		assert_true(touched, "the can has to have reached him")
+		assert_eq(limps[0], 0, "at %.0f m/s" % speed)
+		assert_lte(staggers[0], 1)
+		man.free()
+		can.free()
+		parked.free()
+		await _ticks(5)
+
+
+func test_a_props_list_of_contacts_has_room_for_the_car_among_everything_else() -> void:
+	# The list counts points of contact, not bodies: the road alone is four of them for a can.
+	# A full list drops what does not fit, and the car is what `pushing_vehicle()` looks for.
+	var most := 0
+	for kind: StringName in [&"trash_can", &"chair"]:
+		car.place(area.spawn_point(&"car_straight"))
+		var prop := LooseProp.make(kind)
+		area.add_child(prop)
+		prop.global_position = _ahead(6.0) + Vector3.UP * (prop.half_height + 0.005)
+		var other := _can_at(_ahead(8.2, 0.1))
+		var man := _pedestrian(_ahead(7.0))
+		await _ticks(30)
+		man.knockdown.knock_down(car.global_transform.basis.z * 40.0, man.global_position + Vector3.UP * 1.4)
+		await _ticks(150)
+		_launch(4.0)
+		var full := 0
+		for i in 3 * HZ:
+			await _hold(4.0)
+			var count := PhysicsServer3D.body_get_direct_state(prop.get_rid()).get_contact_count()
+			most = maxi(most, count)
+			if count >= prop.max_contacts_reported:
+				full += 1
+		assert_eq(full, 0, "%s: ticks on which its list was full" % kind)
+		prop.free()
+		other.free()
+		man.free()
+		await _ticks(5)
+	_log("most points of contact on a prop between a car, a limp body and a can", most)
+	assert_gt(most, 6, "it has to have been crowded")
 
 
 func test_a_thrown_can_staggers_him_whatever_part_of_a_tick_it_arrives_in() -> void:

@@ -14,8 +14,11 @@ const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 ## Slower than this (m/s) it is no longer on its way from whoever struck it, and a vehicle
 ## touching it is not pushing it.
 const AT_REST := 0.2
-## Contacts it keeps count of at once.
-const MAX_CONTACTS := 6
+## Points of contact it keeps count of at once. Points, not bodies: the road alone is four of
+## them under a standing can, and a list that is full drops what does not fit, which can be
+## the vehicle `pushing_vehicle()` looks for. Between a car, a limp body and another prop the
+## most seen is 15.
+const MAX_CONTACTS := 32
 
 var kind: StringName
 var half_height: float
@@ -38,9 +41,8 @@ static func make(kind_name: StringName) -> LooseProp:
 	prop.collision_layer = Layers.PROP
 	prop.collision_mask = Layers.WORLD | Layers.CHARACTER | Layers.VEHICLE | Layers.PROP | Layers.RAGDOLL
 	prop.physics_material_override = PhysicsMaterial.new()
-	prop.physics_material_override.friction = Tunables.f(&"props", &"friction")
-	prop.linear_damp = Tunables.f(&"props", &"drag")
-	# For `pushing_vehicle()`: the road, a vehicle, a person's limbs and a prop or two.
+	prop._read_sliders()
+	# For `pushing_vehicle()`.
 	prop.contact_monitor = true
 	prop.max_contacts_reported = MAX_CONTACTS
 	prop.add_to_group(&"hittable")
@@ -62,6 +64,24 @@ static func make(kind_name: StringName) -> LooseProp:
 				for z: float in [-0.2, 0.2]:
 					prop._add_box_mesh(Vector3(0.05, 0.45, 0.05), Vector3(x, -0.225, z), 0.3)
 	return prop
+
+func _ready() -> void:
+	# A prop lying asleep is not stepped, so it hears of a slider that moves; one that is
+	# moving looks every tick as well (`_integrate_forces`).
+	Tunables.changed.connect(_on_slider_changed)
+
+func _on_slider_changed(section: StringName, _key: StringName, _value: float) -> void:
+	if section == &"props":
+		_read_sliders()
+
+## `props.friction` and `props.drag` as they stand now. Setting either does not wake it.
+func _read_sliders() -> void:
+	var friction := Tunables.f(&"props", &"friction")
+	if not is_equal_approx(physics_material_override.friction, friction):
+		physics_material_override.friction = friction
+	var drag := Tunables.f(&"props", &"drag")
+	if not is_equal_approx(linear_damp, drag):
+		linear_damp = drag
 
 ## `impulse` in N.s, `at` in world coordinates.
 func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
@@ -94,13 +114,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_angular_before = _angular_now
 	_linear_now = state.linear_velocity
 	_angular_now = state.angular_velocity
-	# Read live. Only a moving prop asks: one lying still takes the new value when it is woken.
-	var friction := Tunables.f(&"props", &"friction")
-	if not is_equal_approx(physics_material_override.friction, friction):
-		physics_material_override.friction = friction
-	var drag := Tunables.f(&"props", &"drag")
-	if not is_equal_approx(linear_damp, drag):
-		linear_damp = drag
+	# `Tunables.reset_to_defaults()` and `load_from()` announce nothing: a moving prop looks.
+	_read_sliders()
 	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
 			or _linear_now.length() < AT_REST):
 		sent_by = null
