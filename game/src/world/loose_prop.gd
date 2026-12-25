@@ -11,8 +11,11 @@ extends RigidBody3D
 
 const MASSES: Dictionary = {&"cone": 1.5, &"trash_can": 9.0, &"chair": 4.0}
 
-## Slower than this (m/s) it is no longer on its way from whoever struck it.
+## Slower than this (m/s) it is no longer on its way from whoever struck it, and a vehicle
+## touching it is not pushing it.
 const AT_REST := 0.2
+## Contacts it keeps count of at once.
+const MAX_CONTACTS := 6
 
 var kind: StringName
 var half_height: float
@@ -20,7 +23,10 @@ var half_height: float
 ## runs into. Null once it has come to rest, and if nobody struck it (a car did).
 var sent_by: Node3D
 
-## How it was moving when the last physics step began.
+## How it was moving after the last physics step, and after the one before: the engine calls
+## `_integrate_forces` when a step is over, so the older pair is how it went into the last step.
+var _linear_now := Vector3.ZERO
+var _angular_now := Vector3.ZERO
 var _linear_before := Vector3.ZERO
 var _angular_before := Vector3.ZERO
 
@@ -34,6 +40,9 @@ static func make(kind_name: StringName) -> LooseProp:
 	prop.physics_material_override = PhysicsMaterial.new()
 	prop.physics_material_override.friction = Tunables.f(&"props", &"friction")
 	prop.linear_damp = Tunables.f(&"props", &"drag")
+	# For `pushing_vehicle()`: the road, a vehicle, a person's limbs and a prop or two.
+	prop.contact_monitor = true
+	prop.max_contacts_reported = MAX_CONTACTS
 	prop.add_to_group(&"hittable")
 	prop.add_to_group(StringName("prop_" + kind_name))
 	match kind_name:
@@ -60,15 +69,31 @@ func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
 	sleeping = false
 	apply_impulse(impulse, at - global_position)
 
+## The vehicle that is touching it and coming at it faster than `AT_REST`, if one is: it is
+## being pushed along, and what it is pushed into is the vehicle's doing. Null if none is: a
+## prop leaning on a parked car is only a prop.
+func pushing_vehicle() -> RigidBody3D:
+	for body: Node3D in get_colliding_bodies():
+		var vehicle := body as RigidBody3D
+		if vehicle == null or not vehicle.is_in_group(&"vehicle"):
+			continue
+		var toward := (global_position - vehicle.global_position).normalized()
+		if vehicle.linear_velocity.dot(toward) > AT_REST:
+			return vehicle
+	return null
+
 ## The velocity that `point` of it (world coordinates) had when the last physics step began. A
 ## prop that struck something that does not give, such as a standing person, in that step has
-## already lost its speed: this is what it struck with.
+## already lost its speed: this is what it struck with. Stale, and near nothing, for a prop
+## that was asleep.
 func velocity_before_step(point: Vector3) -> Vector3:
 	return _linear_before + _angular_before.cross(point - global_position)
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
-	_linear_before = state.linear_velocity
-	_angular_before = state.angular_velocity
+	_linear_before = _linear_now
+	_angular_before = _angular_now
+	_linear_now = state.linear_velocity
+	_angular_now = state.angular_velocity
 	# Read live. Only a moving prop asks: one lying still takes the new value when it is woken.
 	var friction := Tunables.f(&"props", &"friction")
 	if not is_equal_approx(physics_material_override.friction, friction):
@@ -77,7 +102,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if not is_equal_approx(linear_damp, drag):
 		linear_damp = drag
 	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
-			or _linear_before.length() < AT_REST):
+			or _linear_now.length() < AT_REST):
 		sent_by = null
 
 func _add_cylinder_shape(radius: float, height: float) -> void:

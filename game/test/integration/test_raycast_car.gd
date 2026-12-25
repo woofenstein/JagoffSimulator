@@ -973,10 +973,11 @@ func _drive_through_props(speed: float, shift: float) -> Array[float]:
 ## and with tyre-like friction between prop and road it could not slide out from under and
 ## wedged. Over 42 runs of this row (2, 4, 7, 12, 20 and 28 m/s, each shifted by up to 6 cm) the
 ## car rose up to 0.21 m with a wheel off the ground for 2 s, and 29 runs rose more than 0.03 m.
-## Task 12's cure is `props.friction`: at 0.35 the worst of the same 42 runs is 0.008 m, at
-## 0.16 m/s, turning at 0.13 rad/s, with no wheel off the ground at all. At 0.5 one run in 28
-## still rose 0.05 m. A hull that reaches lower cures it too and strikes the foot of the hill.
-## The layouts below give up to 0.021 m, 0.18 m/s and 0.23 rad/s in this script.
+## Task 12's cure is `props.friction`: at 0.35 (with `props.drag` 0.6) the worst of the same 42
+## runs is 0.021 m, at 0.16 m/s, turning at 0.15 rad/s, with no wheel off the ground at all. At
+## 0.5 one run in 28 still rose 0.05 m. A hull that reaches lower cures it too and strikes the
+## foot of the hill. The layouts below give up to 0.005 m, 0.16 m/s and 0.11 rad/s in this
+## script.
 func test_loose_props_in_its_way_do_not_launch_it() -> void:
 	# x: speed in m/s. y: sideways shift of the row in m. Before the cure these were the worst
 	# of the sweep at each speed (0.21, 0.19, 0.16, 0.17 and 0.11 m), and the last was mild.

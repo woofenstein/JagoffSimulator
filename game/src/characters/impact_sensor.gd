@@ -12,9 +12,13 @@ extends Area3D
 ## Having run into him, a body cannot do so again until the two have been apart for
 ## `ragdoll.impact_rearm_time`: one meeting is one impact, however many ticks it lasts.
 ##
-## It works while he stands and while he is getting up. While he is limp it does nothing: his
-## ragdoll bodies meet the vehicle or the prop themselves, and an impact on top of that would
-## push him twice. Riding, he is part of his vehicle and nothing runs into him.
+## A prop that a vehicle is pushing along is the vehicle arriving: it knocks him down or moves
+## him aside as the vehicle would, whatever the prop weighs.
+##
+## It works while he stands and while he is getting up. While he is limp nothing runs into him:
+## his ragdoll bodies meet the vehicle or the prop themselves, and an impact on top of that
+## would push him twice. All it does then is slide him off a moving vehicle he has landed on
+## (`_shed()`). Riding, he is part of his vehicle and nothing runs into him.
 ##
 ## The area is on no layer: it only looks. On `HURTBOX` every blow would find him 0.1 m sooner.
 
@@ -24,11 +28,17 @@ const MARGIN := 0.1
 const MAX_BODIES := 6
 ## Closer to the middle of a vehicle's path than this (m), he has no side to be moved to.
 const NO_SIDE := 0.001
+## A limp body is on a vehicle when it comes this close to the middle of his hips (m).
+const ON_REACH := 0.45
 
 var _body: CharacterBase
 var _query := PhysicsShapeQueryParameters3D.new()
 ## Seconds apart, by instance id, for each body that has run into him and may not again yet.
 var _spent: Dictionary = {}
+## What his hips touch while he is limp, and where they were a tick ago, if that is known.
+var _on := PhysicsShapeQueryParameters3D.new()
+var _hips_before := Vector3.ZERO
+var _hips_known := false
 
 
 func _init() -> void:
@@ -47,6 +57,10 @@ func _init() -> void:
 	position.y = CharacterBase.HEIGHT * 0.5
 	_query.shape = capsule
 	_query.collision_mask = collision_mask
+	var hips := SphereShape3D.new()
+	hips.radius = ON_REACH
+	_on.shape = hips
+	_on.collision_mask = Layers.VEHICLE
 
 
 func setup(body: CharacterBase) -> void:
@@ -56,9 +70,14 @@ func setup(body: CharacterBase) -> void:
 func _physics_process(delta: float) -> void:
 	# The area is what makes a tick cost nothing with no vehicle or prop within reach.
 	var near := has_overlapping_bodies()
+	var limp := _body != null and _body.knockdown.state == Knockdown.State.LIMP
+	if limp and not _body.is_riding():
+		_shed(delta)    # his hips are the foot of the sensor now: the area is no guide
+	else:
+		_hips_known = false
 	if _body == null or not (near or not _spent.is_empty()):
 		return
-	var active := near and _body.knockdown.state != Knockdown.State.LIMP and not _body.is_riding()
+	var active := near and not limp and not _body.is_riding()
 	var touching: Array[int] = []
 	if active:
 		var space := get_world_3d().direct_space_state
@@ -79,26 +98,38 @@ func _physics_process(delta: float) -> void:
 			var other := found as RigidBody3D
 			if other != null:
 				touching.append(other.get_instance_id())
-				_meet(other, contact["point"], contact["normal"])
+				var behind := _meet(other, contact["point"], contact["normal"])
+				if behind != null:
+					touching.append(behind.get_instance_id())
 	_rearm(touching, active, delta)
 
 
-## `other` touches the sensor at `point`, where its surface faces along `normal`.
-func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> void:
+## `other` touches the sensor at `point`, where its surface faces along `normal`. Returns the
+## vehicle that is pushing `other` into him, if one is: it is what meets him, and it is touching
+## him for as long as what it pushes is.
+func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> RigidBody3D:
+	var prop := other as LooseProp
+	var behind: RigidBody3D = prop.pushing_vehicle() if prop != null else null
+	if behind != null:
+		# A prop on the nose of a car does not stand between him and the car. He cannot be
+		# pushed by a prop, so the car would be stopped by him through it; and a chair, too
+		# light to count, would shield him. The car meets him here, a prop's width early.
+		other = behind
+		prop = null
 	var is_vehicle := other.is_in_group(&"vehicle")
 	if not is_vehicle and other.mass <= Tunables.f(&"ragdoll", &"impact_min_prop_mass"):
-		return
+		return null
 	var its := _velocity_at(other, point)
 	var approach := its.dot(normal)
-	if other is LooseProp:
+	if prop != null:
 		# A prop that has already struck his capsule has lost its speed to it. What it had
 		# when the last step began is what it hit him with.
-		var before := (other as LooseProp).velocity_before_step(point)
+		var before := prop.velocity_before_step(point)
 		if before.dot(normal) > approach:
 			its = before
 			approach = before.dot(normal)
 	if approach <= 0.0:
-		return    # standing still, sliding past or leaving
+		return behind    # standing still, sliding past or leaving
 	var standing := _body.knockdown.state == Knockdown.State.STANDING
 	var his := _body.velocity if standing else Vector3.ZERO
 	if is_vehicle and standing:
@@ -106,10 +137,43 @@ func _meet(other: RigidBody3D, point: Vector3, normal: Vector3) -> void:
 	var id := other.get_instance_id()
 	var closing := minf(approach, (its - his).dot(normal))
 	if _spent.has(id) or closing < Tunables.f(&"ragdoll", &"impact_min_speed"):
-		return
+		return behind
 	_spent[id] = 0.0
 	# No faster than the thing itself is going: what he adds by running at it does not count.
 	_body.receive_impact((its - his).limit_length(its.length()), point, other)
+	return behind
+
+
+## A limp body does not ride a vehicle that is on the move. Lying on it or folded over its nose,
+## with his hips above its middle, he is slid off toward the side he is nearer at
+## `ragdoll.vehicle_nudge_speed`: a car that keeps its speed would otherwise carry him for as
+## long as he is limp and floor him again when he gets up in front of it. One lying on the
+## road as it passes over him, or on one that stands still, is left alone.
+func _shed(delta: float) -> void:
+	var hips := _body.knockdown.hips_position()
+	var his := (hips - _hips_before) / delta
+	var known := _hips_known
+	_hips_before = hips
+	_hips_known = true
+	if not known:
+		return
+	_on.transform = Transform3D(Basis.IDENTITY, hips)
+	for found: Dictionary in get_world_3d().direct_space_state.intersect_shape(_on, 2):
+		var vehicle := found["collider"] as RigidBody3D
+		if not is_instance_valid(vehicle) or not vehicle.is_in_group(&"vehicle"):
+			continue
+		var local := vehicle.to_local(hips)
+		if local.y <= 0.0 \
+				or vehicle.linear_velocity.length() < Tunables.f(&"ragdoll", &"impact_min_speed"):
+			continue
+		var right := vehicle.global_transform.basis.x
+		var side := -1.0 if local.x < -NO_SIDE else 1.0
+		var short := Tunables.f(&"ragdoll", &"vehicle_nudge_speed") \
+			- (his - vehicle.linear_velocity).dot(right) * side
+		if short > 0.0:
+			_body.knockdown.knock_down(
+				right * side * short * Tunables.f(&"ragdoll", &"body_mass"), hips)
+		return
 
 
 ## The velocity at which a standing man is moved out of the path of `vehicle`: with its surface
