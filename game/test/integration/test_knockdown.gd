@@ -4,6 +4,10 @@ const TICK := 1.0 / 120.0
 
 var area: TestArea
 var ch: CharacterBase
+## Which joint `_watch_get_up` saw sink furthest, and when.
+var _sank := ""
+## The same for the toes, which are measured apart (see `_watch_get_up`).
+var _toe_sank := 0.0
 
 func before_each() -> void:
 	Tunables.reset_to_defaults()
@@ -585,34 +589,52 @@ func test_body_mass_is_read_at_each_knockdown() -> void:
 
 # --- How the get-up looks: the only clip starts face-up, so each landing gets its own way up ---
 
-## Lays `ch` out limp on the flat: on his back, head to +Z, then rolled about his own length.
-func _lay_out(roll_deg: float) -> void:
-	ch.global_position = Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
-	ch.rig.play(&"lay", 0.0)
+## Lays `ch` out limp: on his back, head to +Z, then rolled about his own length. On the flat,
+## or with his hips over `hips_over` (x and z; the height is the ground's). With `pose` set to
+## `sit` he is folded at the hips and knees instead of laid out straight.
+func _lay_out(roll_deg: float, hips_over: Vector3 = _flat(), pose: StringName = &"lay") -> void:
+	var ground := Vector3(hips_over.x, _ground_y(hips_over.x, hips_over.z), hips_over.z)
+	ch.global_position = ground
+	ch.rig.play(pose, 0.0)
 	await wait_physics_frames(3)
 	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
 	var hips := _hips_body().global_position
 	var roll := Basis(Vector3.BACK, deg_to_rad(roll_deg))
 	for bone: PhysicalBone3D in ch.rig.find_children("*", "PhysicalBone3D", true, false):
-		var pose := bone.global_transform
-		bone.global_transform = Transform3D(roll * pose.basis,
-			hips + Vector3.UP * 0.25 + roll * (pose.origin - hips))
+		var was := bone.global_transform
+		bone.global_transform = Transform3D(roll * was.basis,
+			ground + Vector3.UP * 0.25 + roll * (was.origin - hips))
 
-## Watches the skeleton as it is drawn while he gets up from `_lay_out(roll_deg)`, from the last
-## limp frame until he has stood for a third of a second. Returns, in metres:
-## [0] how far any joint sank (negative: below both the ground and where it lay when the get-up
-##     began; hands and feet have no body of their own, so toes can lie in the ground already),
+## Height of `point` above the WORLD surface directly under it (negative: inside it).
+func _height_over_ground(point: Vector3) -> float:
+	var ray := PhysicsRayQueryParameters3D.create(
+		point + Vector3.UP * 1.5, point + Vector3.DOWN * 3.0, Layers.WORLD)
+	var hit := area.get_world_3d().direct_space_state.intersect_ray(ray)
+	return point.y - hit.get("position", Vector3(0, -99, 0)).y
+
+## Watches the skeleton as it is drawn while he gets up from `_lay_out(roll_deg, hips_over)`,
+## from the last limp frame until he has stood for a third of a second. Returns, in metres:
+## [0] how far any joint sank (negative: below both the surface under it at that moment and
+##     the depth it lay at when the get-up began; hands and feet have no body of their own, so
+##     they can lie in the ground already). `_sank` names the joint. The toes are left out
+##     and go to `_toe_sank`: the standing pose itself can have a toe in a kerb he stands
+##     beside, and the blend has to end in that pose,
 ## [1] the largest move of any joint in one physics tick (a fingertip in the clip reaches 0.036;
 ##     with no blend at all the first frame alone moves a joint 0.29 to 1.8),
 ## [2] the largest move of any joint from the last limp frame to the first frame of the get-up,
+##     beyond what it moved the frame before: a limb can still be swinging when the hips have
+##     come to rest, and the get-up stops it where it is,
 ## [3] how far along the ground he stands from where his hips lay: the clip stands him at its
 ##     own origin, towards his feet; the blend into standing leaves him over his hips.
-func _watch_get_up(roll_deg: float) -> Array[float]:
-	await _lay_out(roll_deg)
+func _watch_get_up(roll_deg: float, hips_over: Vector3 = _flat(),
+		pose: StringName = &"lay") -> Array[float]:
+	await _lay_out(roll_deg, hips_over, pose)
 	var skeleton := ch.rig.skeleton
-	var floor_y := _ground_y(_flat().x, _flat().z)
 	var result: Array[float] = [INF, 0.0, 0.0, 0.0]
-	var seen := {"last": [], "lay": [], "tick": 0, "hips": Vector3.ZERO}    # a lambda keeps its own copy of plain locals
+	# A lambda keeps its own copy of plain locals, so what it gathers goes in a dictionary.
+	var seen := {"last": [], "moved": [], "lay": [], "depth": [], "tick": 0, "hips": Vector3.ZERO}
+	_sank = ""
+	_toe_sank = INF
 	skeleton.skeleton_updated.connect(func() -> void:
 		var now: Array[Vector3] = []
 		for bone in skeleton.get_bone_count():
@@ -623,15 +645,29 @@ func _watch_get_up(roll_deg: float) -> Array[float]:
 			var ticks := maxi(Engine.get_physics_frames() - int(seen["tick"]), 1)
 			if first:
 				seen["lay"] = seen["last"]
+				for at: Vector3 in seen["lay"]:
+					seen["depth"].append(minf(_height_over_ground(at), 0.0))
 			for bone in now.size():
 				if first:
-					result[2] = maxf(result[2], now[bone].distance_to(seen["last"][bone]))
-				var lay: Vector3 = seen["lay"][bone]
+					var was_moving: float = seen["moved"][bone]
+					result[2] = maxf(result[2], now[bone].distance_to(seen["last"][bone]) - was_moving)
+				var depth: float = seen["depth"][bone]
 				var before: Vector3 = seen["last"][bone]
-				result[0] = minf(result[0], now[bone].y - minf(lay.y, floor_y))
+				var sank := _height_over_ground(now[bone]) - depth
+				if skeleton.get_bone_name(bone).begins_with("ball_"):
+					_toe_sank = minf(_toe_sank, sank)
+				elif sank < result[0]:
+					result[0] = sank
+					_sank = "%s, %d %% through" % [skeleton.get_bone_name(bone),
+						roundi(100.0 * ch.knockdown._up_time / Tunables.f(&"ragdoll", &"get_up_time"))]
 				result[1] = maxf(result[1], now[bone].distance_to(before) / ticks)
 		if ch.knockdown.state == Knockdown.State.LIMP:
 			seen["hips"] = ch.knockdown.hips_position()
+			if Engine.get_physics_frames() != int(seen["tick"]) and not seen["last"].is_empty():
+				var moved: Array[float] = []
+				for bone in now.size():
+					moved.append(now[bone].distance_to(seen["last"][bone]))
+				seen["moved"] = moved
 		seen["tick"] = Engine.get_physics_frames()
 		seen["last"] = now)
 	await _wait_for_standing(8.0)
@@ -809,3 +845,33 @@ func test_knock_down_before_setup_says_so() -> void:
 	alone.knock_down(Vector3(500, 0, 0), Vector3.ZERO)
 	assert_push_error("before setup")
 	assert_eq(alone.state, Knockdown.State.STANDING)
+
+# The kerb line is at z = 5.4 on the cross street: road at 0.15 on the near side, sidewalk at
+# 0.30 beyond it. Laid out here his head is to +Z, over the sidewalk.
+
+func _assert_gets_up_cleanly(what: String, roll_deg: float, hips_over: Vector3,
+		pose: StringName = &"lay") -> void:
+	var seen := await _watch_get_up(roll_deg, hips_over, pose)
+	gut.p("%s: furthest any joint sank %.3f m (%s), a toe %.3f m; largest move in one tick %.3f m; first frame %.3f m" % [
+		what, seen[0], _sank, _toe_sank, seen[1], seen[2]])
+	assert_gt(seen[0], -0.01, "%s: no joint under the surface beneath it (%s)" % [what, _sank])
+	assert_lt(seen[1], 0.08, "%s: no pop" % what)
+	assert_lt(seen[2], 0.01, "%s: the get-up starts in the pose he lay in" % what)
+
+func test_across_a_kerb_hips_on_the_sidewalk_legs_over_the_road() -> void:
+	assert_almost_eq(_ground_y(-36, 5.0), 0.15, 0.01, "road")
+	assert_almost_eq(_ground_y(-36, 6.0), 0.30, 0.01, "sidewalk")
+	await _assert_gets_up_cleanly("kerb, legs over the road, face down", 180.0, Vector3(-36, 0, 5.65))
+	await _assert_gets_up_cleanly("kerb, legs over the road, on his back", 0.0, Vector3(-40, 0, 5.65))
+	await _assert_gets_up_cleanly("kerb, legs over the road, on his side", 90.0, Vector3(-44, 0, 5.65))
+
+func test_across_a_kerb_hips_on_the_road_chest_over_the_sidewalk() -> void:
+	await _assert_gets_up_cleanly("kerb, chest over the sidewalk, face down", 180.0, Vector3(-28, 0, 5.15))
+	await _assert_gets_up_cleanly("kerb, chest over the sidewalk, on his back", 0.0, Vector3(-32, 0, 5.15))
+	await _assert_gets_up_cleanly("kerb, chest over the sidewalk, on his side", 90.0, Vector3(-44, 0, 5.15))
+
+func test_folded_up_he_gets_up_cleanly_on_the_flat_and_across_a_kerb() -> void:
+	# Bent at the hips and knees as if sitting, then tipped onto his side, front and back.
+	await _assert_gets_up_cleanly("folded, on his side, flat", 90.0, _flat(), &"sit")
+	await _assert_gets_up_cleanly("folded, tipped forward, flat", 180.0, _flat() + Vector3(4, 0, 0), &"sit")
+	await _assert_gets_up_cleanly("folded, on his side, hips on the road", -90.0, Vector3(-40, 0, 5.15), &"sit")

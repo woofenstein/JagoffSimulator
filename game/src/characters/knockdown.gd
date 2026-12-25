@@ -150,10 +150,13 @@ func _physics_process(delta: float) -> void:
 			_tick_limp(delta)
 		State.GETTING_UP:
 			_up_time += delta
-			if _up_time >= Tunables.f(&"ragdoll", &"get_up_time"):
+			var whole := maxf(Tunables.f(&"ragdoll", &"get_up_time"), 0.001)
+			if _up_time >= whole:
 				_stand()
 			elif _blend.is_carrying():
-				_blend.advance(_blend_weight())
+				# The ground a joint is held over may change by the ground search's whole
+				# reach over one get-up, no faster.
+				_blend.advance(_blend_weight(), GROUND_REACH / whole, whole - _up_time, delta)
 	_follow.global_position = hips_position()
 
 
