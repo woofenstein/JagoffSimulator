@@ -746,6 +746,50 @@ func test_does_not_stand_inside_a_prop_that_arrives_while_he_gets_up() -> void:
 	assert_lt(can.global_position.distance_to(can_at), 0.02, "and the can is not shoved away")
 	assert_lt(ch.velocity.length(), 1.0)
 
+func test_a_character_who_walks_onto_his_spot_does_not_make_him_jump_when_he_stands() -> void:
+	# A rising character has no capsule, so anyone can walk onto him: the player stepping up
+	# to a man he has just floored. Two capsules that overlap part softly; he must not be
+	# moved aside for it the way he is for a car.
+	var flat := Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	var offsets: Array[float] = [0.0, 0.4, 0.62]      # on his spot, half over it, just touching
+	for i in offsets.size():
+		var what := "bystander %.2f m from his spot" % offsets[i]
+		var riser := await _spawn(CharacterBase.new(), flat + Vector3(8.0 * i, 0, 0))
+		var other := await _spawn(CharacterBase.new(), flat + Vector3(8.0 * i, 0, 2.5))
+		riser.knockdown.knock_down(Vector3.ZERO, riser.global_position)
+		await _wait_for_state(Knockdown.State.GETTING_UP, 7.0, riser)
+		await wait_physics_frames(10)
+		other.global_position = riser.global_position + Vector3(offsets[i], 0, 0)
+		var follow := riser.knockdown.follow_node()
+		var body_was := riser.global_position
+		var follow_was := follow.global_position
+		var ticks := 0
+		while riser.knockdown.state != Knockdown.State.STANDING and _within(ticks, 2.0):
+			body_was = riser.global_position
+			follow_was = follow.global_position
+			await get_tree().physics_frame
+			ticks += 1
+		var body_step := riser.global_position.distance_to(body_was)
+		var follow_step := follow.global_position.distance_to(follow_was)
+		assert_lt(body_step, 0.05, "%s: he stands where he got up" % what)
+		assert_lt(follow_step, 0.05, "%s: and the follow node does not jump" % what)
+		# Then the two part, softly.
+		var stood_at := riser.global_position
+		var other_at := other.global_position
+		var fastest := 0.0
+		for tick in 60:
+			await get_tree().physics_frame
+			fastest = maxf(fastest, maxf(riser.velocity.length(), other.velocity.length()))
+		gut.p("%s: he moved %.3f m on the tick he stood, the follow node %.3f m; in the next half second he moved %.3f m and the bystander %.3f m, fastest %.2f m/s" % [
+			what, body_step, follow_step, riser.global_position.distance_to(stood_at),
+			other.global_position.distance_to(other_at), fastest])
+		assert_lt(riser.global_position.distance_to(stood_at), 0.3, "%s: he is not thrown" % what)
+		assert_lt(other.global_position.distance_to(other_at), 0.3, "%s: nor the bystander" % what)
+		assert_lt(fastest, 1.0, "%s: neither is launched" % what)
+		for who: CharacterBase in [riser, other]:
+			assert_almost_eq(who.global_position.y, _ground_y(who.global_position.x, who.global_position.z), 0.05,
+				"%s: both on the ground" % what)
+
 ## The characters a sphere at `at` finds on `mask`, each once: how an attack or a car's sensor
 ## looks for people. Areas count, because a downed character's hurtbox is one.
 func _characters_in_sphere(at: Vector3, radius: float, mask: int) -> Array[CharacterBase]:
@@ -804,21 +848,21 @@ func test_the_hurtbox_of_a_rising_character_pushes_and_blocks_nothing() -> void:
 	ch.global_position = flat
 	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
 	await _wait_for_state(Knockdown.State.GETTING_UP, 7.0)
-	# A cone standing inside the hurtbox, and a walker heading straight through it.
+	# A cone standing inside the hurtbox, and a character standing half a metre from it.
 	var hips := ch.knockdown.hips_position()
 	var cone := LooseProp.make(&"cone")
 	area.add_child(cone)
 	cone.global_position = Vector3(hips.x + 0.25, flat.y + cone.half_height + 0.005, hips.z)
-	var walker := await _spawn(CharacterBase.new(), Vector3(hips.x, flat.y, hips.z + 0.5))
+	var bystander := await _spawn(CharacterBase.new(), Vector3(hips.x, flat.y, hips.z + 0.5))
 	var cone_at := cone.global_position
-	var walker_at := walker.global_position
+	var bystander_at := bystander.global_position
 	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
 	assert_eq(_characters_in_sphere(cone.global_position, 0.05, Layers.HURTBOX), [ch], "the cone is inside it")
 	await wait_physics_frames(40)
 	assert_eq(ch.knockdown.state, Knockdown.State.GETTING_UP)
 	assert_lt(cone.global_position.distance_to(cone_at), 0.02, "cone not moved")
-	assert_lt(walker.global_position.distance_to(walker_at), 0.02, "a character beside him not moved")
-	assert_true(walker.is_on_floor())
+	assert_lt(bystander.global_position.distance_to(bystander_at), 0.02, "a character beside him not moved")
+	assert_true(bystander.is_on_floor())
 
 func test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap() -> void:
 	Tunables.set_value(&"ragdoll", &"max_limp_time", 3.0)

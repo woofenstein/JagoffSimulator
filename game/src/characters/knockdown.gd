@@ -29,6 +29,11 @@ const GROUND_REACH := 3.0
 const GROUND_RAY_LIFT := 0.5
 ## Kept between a standing capsule and anything it must not touch.
 const FIT_MARGIN := 0.02
+## What a capsule must not stand inside. VEHICLE too, though the standing capsule ignores it:
+## he must not get up inside a car.
+const SOLID := Layers.WORLD | Layers.VEHICLE | Layers.PROP
+## What a spot is chosen clear of: other characters as well.
+const SOLID_OR_SOMEONE := SOLID | Layers.CHARACTER
 ## He counts as lying on his back, and gets up with the `get_up` clip, when hips and chest are
 ## both within this many degrees of how that clip starts. Otherwise the limp pose is blended
 ## straight into standing.
@@ -306,11 +311,15 @@ func _stand() -> void:
 
 # --- Where to stand ---
 
-## The spot was free when he began to get up, but he has had no capsule since, so a car, a
-## prop or another character may have taken it. Moves him to the nearest free spot, or failing
-## that the safe point, before the capsule comes back on. He stands on this tick either way.
+## The spot was free when he began to get up, but he has had no capsule since, so a car or a
+## prop may have taken it. Moves him to the nearest free spot, or failing that the safe point,
+## before the capsule comes back on. He stands on this tick either way.
+##
+## Another character on his spot does not move him: two capsules that overlap part softly,
+## and somebody walking up to a man on the ground is ordinary. Only once he has to move for
+## something solid is the new spot chosen clear of people too.
 func _step_clear() -> void:
-	if _fits(_body.global_position):
+	if _fits(_body.global_position, SOLID):
 		return
 	var spot: Dictionary = {}
 	var ground := _ground_below(_body.global_position)
@@ -338,8 +347,8 @@ func _ground_below(from: Vector3) -> Dictionary:
 	return _body.get_world_3d().direct_space_state.intersect_ray(ray)
 
 
-## True if a standing capsule with its foot at `point` touches nothing it could not stand in.
-func _fits(point: Vector3) -> bool:
+## True if a standing capsule with its foot at `point` touches nothing on the layers in `mask`.
+func _fits(point: Vector3, mask: int = SOLID_OR_SOMEONE) -> bool:
 	# Lifted clear of the steepest floor he can stand on, so the ground itself never counts.
 	var slope := deg_to_rad(Tunables.f(&"player", &"max_slope"))
 	var lift := minf(CharacterBase.RADIUS * (1.0 / maxf(cos(slope), 0.001) - 1.0), CharacterBase.RADIUS)
@@ -347,8 +356,7 @@ func _fits(point: Vector3) -> bool:
 	query.shape = _capsule.shape
 	query.transform = Transform3D(Basis.IDENTITY,
 		point + Vector3.UP * (CharacterBase.HEIGHT * 0.5 + lift + FIT_MARGIN))
-	# VEHICLE too, though the standing capsule ignores it: he must not get up inside a car.
-	query.collision_mask = Layers.WORLD | Layers.VEHICLE | Layers.PROP | Layers.CHARACTER
+	query.collision_mask = mask
 	query.exclude = [_body.get_rid()]
 	return _body.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
