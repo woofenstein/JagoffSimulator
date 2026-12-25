@@ -30,9 +30,12 @@ var parked: bool = true:
 		_hold_changed()
 var driver: Player = null
 
-## He has got in and not pressed a pedal yet, so it stands as it did parked: see `is_held()`.
+## He has got in and not pressed a pedal afresh yet, so it stands as it did parked: see `is_held()`.
 var _waits_for_pedal := false
-## The brake and the handbrake have been down since before he got in, as far as is known.
+## Which of the real controls have been down since before he got in. That was for something he
+## did on foot (W also walks, the right trigger runs, Space jumps), so none of them is a press
+## until it has been let go and pressed again.
+var _throttle_from_before := false
 var _brake_from_before := false
 var _handbrake_from_before := false
 ## Where the driver's own origin goes (between his feet, not his hips).
@@ -55,7 +58,7 @@ func speed() -> float:
 
 
 ## True while it is to stand where it is, whatever `intent` says: parked, or with a driver who
-## has not pressed accelerate, the brake or the handbrake since he got in. So a car on a hill
+## has not pressed accelerate, the brake or the handbrake afresh since he got in. So a car on a hill
 ## does not roll away under him before he has done anything.
 func is_held() -> bool:
 	return parked or _waits_for_pedal
@@ -80,8 +83,10 @@ func enter(p: Player) -> bool:
 	intent = DriveIntent.new()
 	_reset_controls()
 	_waits_for_pedal = true
-	_brake_from_before = true
-	_handbrake_from_before = true
+	var down := InputReader.read_drive() if p.use_input else DriveIntent.new()
+	_throttle_from_before = down.throttle > 0.0
+	_brake_from_before = down.brake > 0.0
+	_handbrake_from_before = down.handbrake
 	parked = false
 	p.sit_in(self, _seat, _seat_pose)
 	return true
@@ -153,18 +158,17 @@ func _build_seat(hips: Vector3, hips_in_pose: Vector3, lean: float, pose: String
 
 
 ## Takes `intent` from the real controls while a driver who uses them is aboard, and lets the
-## vehicle go at his first press of a pedal.
+## vehicle go at his first fresh press of a pedal. Accelerate does nothing until it is one.
 func _read_driver() -> void:
 	if is_instance_valid(driver) and driver.use_input:
 		intent = InputReader.read_drive()
-	if not _waits_for_pedal:
-		return
-	# A brake that is down already is no press: it was for something he did on foot, and letting
-	# it go would send him down the hill.
+	_throttle_from_before = _throttle_from_before and intent.throttle > 0.0
 	_brake_from_before = _brake_from_before and intent.brake > 0.0
 	_handbrake_from_before = _handbrake_from_before and intent.handbrake
-	if intent.throttle > 0.0 or (intent.brake > 0.0 and not _brake_from_before) \
-			or (intent.handbrake and not _handbrake_from_before):
+	if _throttle_from_before:
+		intent.throttle = 0.0
+	if _waits_for_pedal and (intent.throttle > 0.0 or (intent.brake > 0.0 and not _brake_from_before) \
+			or (intent.handbrake and not _handbrake_from_before)):
 		_waits_for_pedal = false
 		_hold_changed()
 

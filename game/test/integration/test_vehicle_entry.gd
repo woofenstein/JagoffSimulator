@@ -30,7 +30,7 @@ func before_each() -> void:
 
 
 func after_each() -> void:
-	for action in DRIVE_ACTIONS:
+	for action in DRIVE_ACTIONS + [&"interact"]:
 		Input.action_release(action)
 	Tunables.reset_to_defaults()
 
@@ -80,6 +80,18 @@ func _let_the_car_go() -> void:
 	car.intent.handbrake = false
 	await _ticks(1)
 	assert_false(car.is_held())
+
+
+## Gets in by the real controls, with `action` down since before he pressed `interact`.
+func _get_in_holding(action: StringName, strength: float = 1.0) -> void:
+	player.use_input = true
+	await get_tree().physics_frame
+	Input.action_press(action, strength)
+	await _ticks(12)
+	Input.action_press(&"interact")
+	await _ticks(2)
+	Input.action_release(&"interact")
+	assert_eq(player.vehicle, car, "he got in")
 
 
 func _spawn_second_player_beside_car(distance: float) -> Player:
@@ -291,14 +303,13 @@ func test_a_new_driver_finds_a_clean_gearbox() -> void:
 
 ## S walks him backwards on foot and is also the brake: held as he gets in, it holds the car.
 func test_a_brake_held_from_before_he_got_in_does_not_reverse() -> void:
-	assert_true(car.enter(player))
-	car.intent.brake = 1.0
+	await _get_in_holding(&"brake_reverse")
 	var from := car.global_position
 	await _ticks(120)
 	assert_lt(car.global_position.distance_to(from), 0.05)
-	car.intent.brake = 0.0
+	Input.action_release(&"brake_reverse")
 	await _ticks(2)
-	car.intent.brake = 1.0
+	Input.action_press(&"brake_reverse")
 	await _ticks(120)
 	assert_lt(car.forward_speed(), -0.5)
 
@@ -371,32 +382,78 @@ func test_on_the_hill_a_tap_of_the_handbrake_lets_it_roll() -> void:
 
 ## Nor does letting go of what was down before he got in: only a press of his in the car counts.
 func test_on_the_hill_what_was_held_down_as_he_got_in_does_not_let_it_roll() -> void:
-	for pedal: StringName in [&"brake", &"handbrake"]:
+	for action: StringName in [&"accelerate", &"brake_reverse", &"handbrake"]:
 		_place_car(area.spawn_point(&"car_hill"))
 		await _ticks(120)
 		var from := car.global_position
-		assert_true(car.enter(player))
-		car.intent.set(pedal, 1.0 if pedal == &"brake" else true)
+		await _get_in_holding(action)
 		await _ticks(HZ)
-		assert_lt(car.global_position.distance_to(from), 0.1, "%s held" % pedal)
-		car.intent.set(pedal, 0.0 if pedal == &"brake" else false)
+		assert_lt(car.global_position.distance_to(from), 0.1, "%s held" % action)
+		Input.action_release(action)
 		await _ticks(HZ)
-		assert_lt(car.global_position.distance_to(from), 0.1, "%s let go" % pedal)
-		car.intent.set(pedal, 1.0 if pedal == &"brake" else true)
+		assert_lt(car.global_position.distance_to(from), 0.1, "%s let go" % action)
+		assert_true(car.is_held())
+		Input.action_press(action)
 		await _ticks(12)
-		car.intent.set(pedal, 0.0 if pedal == &"brake" else false)
+		Input.action_release(action)
 		await _ticks(HZ)
-		assert_gt(car.global_position.distance_to(from), 0.5, "%s pressed afresh" % pedal)
+		assert_false(car.is_held())
+		assert_gt(car.global_position.distance_to(from), 0.5, "%s pressed afresh" % action)
+		player.use_input = false
 		car.release_driver(car.exit_transform())
+		await _ticks(2)
+
+## W also walks him up to the car, and the right trigger makes him run to it.
+func test_on_the_hill_walking_up_with_accelerate_down_does_not_let_it_roll() -> void:
+	for hold: Array in [[1.0, 0.05], [1.0, 0.2], [1.0, 0.5], [0.3, 0.5]]:
+		_place_car(area.spawn_point(&"car_hill"))
+		await _ticks(120)
+		var from := car.global_position
+		await _get_in_holding(&"accelerate", hold[0])
+		await _ticks(roundi(hold[1] * HZ))
+		Input.action_release(&"accelerate")
+		await _ticks(3 * HZ)
+		var what := "strength %.1f, let go after %.2f s" % hold
+		gut.p("%s: moved %.4f m" % [what, car.global_position.distance_to(from)])
+		assert_lt(car.global_position.distance_to(from), 0.1, what)
+		assert_true(car.can_exit(), what)
+		player.use_input = false
+		car.release_driver(car.exit_transform())
+		await _ticks(2)
+
+func test_on_the_hill_accelerate_held_throughout_drives_off_only_when_pressed_again() -> void:
+	_place_car(area.spawn_point(&"car_hill"))
+	await _ticks(120)
+	var from := car.global_position
+	await _get_in_holding(&"accelerate")
+	await _ticks(2 * HZ)
+	assert_lt(car.global_position.distance_to(from), 0.01)
+	Input.action_release(&"accelerate")
+	await _ticks(6)
+	Input.action_press(&"accelerate")
+	await _ticks(3 * HZ)
+	assert_gt(car.forward_speed(), 4.0)
+	assert_gt(car.global_position.y - from.y, 1.0)
+
+## Letting the car go with something else does not turn the old press into a new one.
+func test_accelerate_held_from_before_does_not_drive_off_after_a_tap_of_the_handbrake() -> void:
+	await _get_in_holding(&"accelerate")
+	var from := car.global_position
+	Input.action_press(&"handbrake")
+	await _ticks(6)
+	Input.action_release(&"handbrake")
+	await _ticks(HZ)
+	assert_false(car.is_held())
+	assert_lt(car.global_position.distance_to(from), 0.05)
 
 func test_a_brake_held_from_before_does_not_reverse_after_a_touch_of_the_throttle() -> void:
-	assert_true(car.enter(player))
-	car.intent.brake = 1.0
+	await _get_in_holding(&"brake_reverse")
 	await _ticks(30)
-	car.intent.throttle = 0.2
+	Input.action_press(&"accelerate", 0.4)
 	await _ticks(6)
-	car.intent.throttle = 0.0
+	Input.action_release(&"accelerate")
 	await _ticks(HZ)
+	assert_false(car.is_held())
 	assert_false(car._reversing)
 	assert_lt(car.speed(), 0.05)
 

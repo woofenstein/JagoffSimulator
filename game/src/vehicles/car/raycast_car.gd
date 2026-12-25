@@ -115,8 +115,8 @@ var _throttle := 0.0
 var _brake := 0.0
 var _handbrake := false
 var _reversing := false
-## The brake has been down since the car was moving, or since before the driver got in: it stops
-## the car and holds it, and must be let go and pressed again to back up.
+## The brake has been down since the car was moving: it stops the car and holds it, and must
+## be let go and pressed again to back up.
 var _brake_held_from_speed := false
 
 
@@ -199,7 +199,6 @@ func place(surface: Transform3D) -> void:
 	sleeping = false
 	_steer = 0.0
 	_reset_controls()
-	_brake_held_from_speed = false
 	for wheel in _wheels:
 		wheel.reset()
 		wheel.steer = 0.0
@@ -215,8 +214,6 @@ static func contact_normal(hit_normal: Vector3, up: Vector3) -> Vector3:
 func _physics_process(delta: float) -> void:
 	_sync_tunables()
 	_read_driver()
-	if intent.brake <= 0.0:
-		_brake_held_from_speed = false    # also while held: the press that lets it go is a fresh one
 	if is_held() and sleeping:
 		return
 	_cast_wheels()
@@ -243,15 +240,14 @@ func _hold_changed() -> void:
 		sleeping = false
 
 
-## In first gear with no pedal down. One that is already down as he gets in (S also walks him
-## backwards) brakes, but does not reverse until it is pressed afresh. The front wheels stay as
-## the last driver left them and turn from there.
+## In first gear with no pedal down. The front wheels stay as the last driver left them and turn
+## from there.
 func _reset_controls() -> void:
 	_throttle = 0.0
 	_brake = 0.0
 	_handbrake = false
 	_reversing = false
-	_brake_held_from_speed = true
+	_brake_held_from_speed = false
 	_drivetrain.gear = 1
 
 
@@ -364,12 +360,14 @@ func _read_intent(delta: float) -> void:
 	# brake_reverse brakes a moving car, whichever way it is moving (after a spin that can be
 	# backwards or sideways), and holds it once stopped. Pressed afresh on a car that is all but
 	# stopped, it selects reverse and drives it back.
-	if brake > 0.0 and not _reversing and speed() >= REVERSE_SELECT_SPEED:
+	if brake <= 0.0:
+		_brake_held_from_speed = false
+	elif not _reversing and speed() >= REVERSE_SELECT_SPEED:
 		_brake_held_from_speed = true
 	if _reversing:
 		if throttle > 0.0 and along > -REVERSE_SELECT_SPEED:
 			_reversing = false
-	elif brake > 0.0 and throttle <= 0.0 and not _brake_held_from_speed:
+	elif brake > 0.0 and throttle <= 0.0 and not (_brake_held_from_speed or _brake_from_before):
 		_reversing = true
 	_drivetrain.update_gear(along, _reversing)
 	# Backing up, the two pedals swap: brake_reverse drives and accelerate brakes.
