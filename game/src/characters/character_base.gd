@@ -23,6 +23,8 @@ const PART_NO_DIRECTION := 0.001
 var rig: CharacterRig
 ## Takes over when he is hit hard: limp, at rest, getting up.
 var knockdown: Knockdown
+## Throws his shoves, punches and kicks.
+var attacker: Attacker
 ## Radians about +Y. 0 faces -Z, positive is to the left.
 var facing_yaw: float = 0.0:
 	set(value):
@@ -80,6 +82,10 @@ func _init() -> void:
 	knockdown.went_limp.connect(_stop_parting)
 	knockdown.got_up.connect(_stop_dead)
 	tree_exiting.connect(_stop_parting)
+	attacker = Attacker.new()
+	attacker.name = "Attacker"
+	add_child(attacker)
+	attacker.setup(self)
 
 
 func _ready() -> void:
@@ -220,13 +226,18 @@ func _move(delta: float) -> void:
 		speed = _wish_speed * maxf(cos(angle_difference(facing_yaw, wish_yaw)), 0.0)
 	velocity = PlayerMotion.step_velocity(velocity, dir, speed,
 		Tunables.f(&"player", &"accel") * control, Tunables.f(&"player", &"decel") * control, delta)
+	if attacker.is_slowing():
+		# At once: braking from a run would take longer than a punch.
+		var flat := Vector2(velocity.x, velocity.z).limit_length(Tunables.f(&"player", &"walk_speed"))
+		velocity = Vector3(flat.x, velocity.y, flat.y)
 
 	if grounded:
 		velocity.y = 0.0
 		if _wish_jump and is_controllable():
 			velocity.y = PlayerMotion.jump_velocity(Tunables.f(&"player", &"jump_height"), gravity)
 			_jumping = true
-			rig.play(&"jump")
+			if attacker.phase == Attacker.Phase.IDLE:
+				rig.play(&"jump")
 	velocity.y -= gravity * delta
 
 	_stop_at_vehicles(delta)
@@ -236,7 +247,8 @@ func _move(delta: float) -> void:
 
 	if _jumping and _is_grounded():
 		_jumping = false
-		rig.play(&"idle")    # `jump` holds until another key is played
+		if attacker.phase == Attacker.Phase.IDLE:    # an attack plays on, and ends by itself
+			rig.play(&"idle")    # `jump` holds until another key is played
 	rig.set_locomotion(Vector2(velocity.x, velocity.z).length())
 
 

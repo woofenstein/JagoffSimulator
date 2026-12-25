@@ -56,6 +56,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _decide(delta: float) -> void:
+	if intent.attack != &"":
+		attacker.start(intent.attack)    # drink delays his feet, not his fists
 	var level := Tunables.f(&"drunk", &"level")
 	_take_move(Tunables.f(&"drunk", &"input_lag") * level, delta)
 	var stick := _current.move.limit_length(1.0)
