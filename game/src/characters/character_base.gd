@@ -1,0 +1,161 @@
+class_name CharacterBase
+extends CharacterBody3D
+## A person on foot: capsule, rig, momentum, jumping and staggering. The origin is on the ground.
+## On its own it just stands there; subclasses override `_decide()` to make it go somewhere.
+##
+## The body itself never turns. `facing_yaw` turns the rig, and movement follows it, so running
+## one way and wanting another means turning first.
+
+signal staggered
+
+const RADIUS := 0.32
+const HEIGHT := 1.78
+
+const RIG_SCENE: PackedScene = preload("res://src/characters/character_rig.tscn")
+## Vehicle surfaces that can stop one move: two make a corner, the third is a roof.
+const MAX_VEHICLE_CONTACTS := 4
+
+var rig: CharacterRig
+## Radians about +Y. 0 faces -Z, positive is to the left.
+var facing_yaw: float = 0.0:
+	set(value):
+		facing_yaw = value
+		rig.rotation.y = value
+
+# What `_decide()` asks for this tick. Ignored while not controllable.
+var _wish_dir := Vector3.ZERO    # horizontal, length 1 or 0
+var _wish_speed := 0.0
+var _turn_rate := 0.0            # degrees per second
+var _wish_jump := false
+
+var _stagger_left := 0.0
+var _jumping := false
+var _on_vehicle := false
+var _vehicle_query := PhysicsShapeQueryParameters3D.new()
+
+
+func _init() -> void:
+	add_to_group(&"hittable")
+	collision_layer = Layers.CHARACTER
+	# No VEHICLE: with it, a moving car sweeps the capsule along on its nose instead of
+	# passing. _stop_at_vehicles() keeps characters from walking into vehicles.
+	collision_mask = Layers.WORLD | Layers.CHARACTER | Layers.PROP
+	var shape := CapsuleShape3D.new()
+	shape.radius = RADIUS
+	shape.height = HEIGHT
+	var capsule := CollisionShape3D.new()
+	capsule.name = "Capsule"
+	capsule.shape = shape
+	capsule.position.y = HEIGHT * 0.5
+	add_child(capsule)
+	_vehicle_query.shape = shape
+	_vehicle_query.collision_mask = Layers.VEHICLE
+	rig = RIG_SCENE.instantiate()
+	add_child(rig)
+
+
+func _physics_process(delta: float) -> void:
+	_stagger_left = maxf(_stagger_left - delta, 0.0)
+	_decide(delta)
+	_move(delta)
+
+
+func is_controllable() -> bool:
+	return _stagger_left <= 0.0
+
+
+## Knocks the character off balance: it slides along `impulse` (N.s) and cannot act for a while.
+func stagger(impulse: Vector3) -> void:
+	_stagger_left = Tunables.f(&"combat", &"stagger_time")
+	var push := impulse * Tunables.f(&"combat", &"stagger_speed_per_impulse")
+	velocity += Vector3(push.x, 0.0, push.z)
+	_jumping = false    # landing must not cut the stagger animation short
+	rig.play(&"stagger")
+	staggered.emit()
+
+
+## `impulse` in N.s, `at` in world coordinates.
+func receive_hit(impulse: Vector3, _at: Vector3, _source: Node) -> void:
+	stagger(impulse)
+
+
+## Something ran into the character. `rel_velocity` is its velocity relative to the character.
+func receive_impact(rel_velocity: Vector3, at: Vector3, source: Node) -> void:
+	var mass := Tunables.f(&"ragdoll", &"body_mass")
+	if source is RigidBody3D:
+		mass = minf(mass, (source as RigidBody3D).mass)
+	var impulse := rel_velocity * mass * Tunables.f(&"ragdoll", &"vehicle_impulse_scale")
+	receive_hit(impulse.limit_length(Tunables.f(&"ragdoll", &"max_impulse")), at, source)
+
+
+func can_be_knocked_down_by(_source: Node) -> bool:
+	return true
+
+
+## Sets `_wish_dir`, `_wish_speed`, `_turn_rate` and `_wish_jump` for this tick.
+func _decide(_delta: float) -> void:
+	pass
+
+
+func _is_grounded() -> bool:
+	return is_on_floor() or _on_vehicle
+
+
+func _move(delta: float) -> void:
+	floor_max_angle = deg_to_rad(Tunables.f(&"player", &"max_slope"))
+	var gravity := Tunables.f(&"player", &"gravity")
+	var grounded := _is_grounded()
+	var control := 1.0 if grounded else Tunables.f(&"player", &"air_control")
+
+	var dir := _wish_dir if is_controllable() else Vector3.ZERO
+	var speed := 0.0
+	if not dir.is_zero_approx():
+		var wish_yaw := atan2(-dir.x, -dir.z)
+		facing_yaw = PlayerMotion.step_heading(facing_yaw, wish_yaw, _turn_rate * control, delta)
+		# Travel follows the body. The further it still has to turn, the less it pushes on.
+		dir = Vector3.FORWARD.rotated(Vector3.UP, facing_yaw)
+		speed = _wish_speed * maxf(cos(angle_difference(facing_yaw, wish_yaw)), 0.0)
+	velocity = PlayerMotion.step_velocity(velocity, dir, speed,
+		Tunables.f(&"player", &"accel") * control, Tunables.f(&"player", &"decel") * control, delta)
+
+	if grounded:
+		velocity.y = 0.0
+		if _wish_jump and is_controllable():
+			velocity.y = PlayerMotion.jump_velocity(Tunables.f(&"player", &"jump_height"), gravity)
+			_jumping = true
+			rig.play(&"jump")
+	velocity.y -= gravity * delta
+
+	_stop_at_vehicles(delta)
+	move_and_slide()
+
+	if _jumping and _is_grounded():
+		_jumping = false
+		rig.play(&"idle")    # `jump` holds until another key is played
+	rig.set_locomotion(Vector2(velocity.x, velocity.z).length())
+
+
+## Takes out the part of `velocity` that would carry the capsule into a vehicle this tick. One
+## that is already touching or overlapping him only blocks moving further in, never out.
+func _stop_at_vehicles(delta: float) -> void:
+	_on_vehicle = false
+	var space := get_world_3d().direct_space_state
+	var from := global_transform.translated_local(Vector3.UP * HEIGHT * 0.5)
+	for i in MAX_VEHICLE_CONTACTS:
+		_vehicle_query.transform = from
+		_vehicle_query.motion = velocity * delta
+		# [last free, first touching]. Also [1, 1] if already overlapping, so always look for a
+		# contact at the end of the cast.
+		var fractions := space.cast_motion(_vehicle_query)
+		_vehicle_query.transform = from.translated(velocity * delta * fractions[1])
+		var contact := space.get_rest_info(_vehicle_query)
+		if contact.is_empty():
+			return
+		var normal: Vector3 = contact["normal"]
+		if normal.angle_to(Vector3.UP) <= floor_max_angle:
+			_on_vehicle = velocity.y <= 0.0
+		elif is_on_floor():
+			normal = Vector3(normal.x, 0.0, normal.z).normalized()    # never ride up its side
+		if velocity.dot(normal) >= 0.0:
+			return
+		velocity = velocity.slide(normal)

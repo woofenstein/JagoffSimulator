@@ -1,0 +1,21 @@
+class_name InputReader
+extends RefCounted
+## Turns the project's input actions into intents. Call it from a physics tick.
+
+const ATTACKS: Dictionary = {
+	&"attack_shove": &"shove", &"attack_punch": &"punch", &"attack_kick": &"kick"}
+
+
+## Everything but mouse look, which arrives as events; `Player` adds that.
+static func read_player() -> PlayerIntent:
+	var intent := PlayerIntent.new()
+	intent.move = Input.get_vector(&"move_left", &"move_right", &"move_back", &"move_forward")
+	intent.look = Input.get_vector(&"look_left", &"look_right", &"look_down", &"look_up") \
+		* Tunables.f(&"camera", &"stick_sens") / Engine.physics_ticks_per_second
+	intent.run = Input.is_action_pressed(&"run")
+	intent.jump = Input.is_action_just_pressed(&"jump")
+	intent.interact = Input.is_action_just_pressed(&"interact")
+	for action: StringName in ATTACKS:
+		if Input.is_action_just_pressed(action):
+			intent.attack = ATTACKS[action]
+	return intent
