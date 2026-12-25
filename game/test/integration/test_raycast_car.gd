@@ -674,6 +674,57 @@ func test_a_wheel_on_a_seam_in_the_road_keeps_the_road_normal() -> void:
 	assert_lt(sideways, 0.02)
 	assert_gt(car.forward_speed(), 1.0)
 
+## What a plain ray reports under a wheel: the normal of whatever it hits, or zero for nothing.
+func _plain_normal_under(wheel: int) -> Vector3:
+	var side := -1.0 if wheel % 2 == 0 else 1.0
+	var end := -1.0 if wheel < RaycastCar.REAR_LEFT else 1.0
+	var from := car.to_global(Vector3(side * RaycastCar.TRACK * 0.5, 0.0, end * RaycastCar.WHEELBASE * 0.5))
+	var hit := car.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+		from, from - car.global_transform.basis.y, Layers.WORLD))
+	return Vector3.ZERO if hit.is_empty() else (hit.normal as Vector3)
+
+## The flat top of the hill meets the slope along one line. A ray that lands on that line comes
+## back with the right height and the normal of the end face of the slab, which points along
+## the ground. The car stands along the crest with its right wheels on the line.
+func test_wheels_standing_on_the_crest_line_keep_the_road_normal() -> void:
+	var top_z: float = area._hill_top_z()
+	var east := area.spawn_point(&"car_straight").basis
+	# The line is one float wide: find the stance at which a plain ray under the wheel meets it.
+	var on_the_line := false
+	for nudge in range(-60, 61):
+		_place(Transform3D(east, Vector3(0.0, area._hill_y(top_z),
+			top_z - RaycastCar.TRACK * 0.5 + nudge * 0.000002)))
+		if _plain_normal_under(RaycastCar.FRONT_RIGHT).y < 0.5:
+			on_the_line = true
+			break
+	assert_true(on_the_line, "no stance puts the wheel on the crest line, so this proves nothing")
+	var start := car.global_position
+	var bad_raw := 0
+	var worst := 1.0
+	var fastest := 0.0
+	var most_roll := 0.0
+	for i in 2 * HZ:
+		await get_tree().physics_frame
+		for w: int in [RaycastCar.FRONT_RIGHT, RaycastCar.REAR_RIGHT]:
+			if _plain_normal_under(w).y < 0.5:
+				bad_raw += 1
+		for w in 4:
+			if car.wheel_grounded(w):
+				worst = minf(worst, car.wheel_normal(w).y)
+		fastest = maxf(fastest, car.speed())
+		most_roll = maxf(most_roll, absf(_roll_deg()))
+	_log("crest line: ticks times wheels on which a plain ray gave the slab's end face", bad_raw)
+	_log("crest line: lowest the car's own wheel normals pointed up", worst)
+	_log("crest line: fastest the car moved, m/s", fastest)
+	_log("crest line: most roll, deg", most_roll)
+	_log("crest line: moved, m", car.global_position.distance_to(start))
+	assert_gt(bad_raw, 0, "the wheels never met the line, so this proves nothing")
+	assert_gt(worst, 0.999, "a wheel took its normal from the end of the slab")
+	assert_eq(car.wheels_on_ground(), 4)
+	assert_lt(fastest, 0.005, "it was pushed")
+	assert_lt(most_roll, 0.05)
+	assert_lt(car.global_position.distance_to(start), 0.0005, "it crept")
+
 func test_crossing_the_hill_crest_does_not_kick_it() -> void:
 	var slope := area.spawn_point(&"car_hill")
 	for speed: float in [2.0, 9.0]:
