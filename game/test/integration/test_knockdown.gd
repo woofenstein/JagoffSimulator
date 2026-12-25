@@ -538,3 +538,86 @@ func test_body_mass_is_read_at_each_knockdown() -> void:
 		m += bone.mass
 	assert_almost_eq(m, 120.0, 2.0)
 	await _wait_for_standing(8.0)
+
+
+# --- How the get-up looks: the only clip starts face-up, so each landing gets its own way up ---
+
+## Lays `ch` out limp on the flat: on his back, head to +Z, then rolled about his own length.
+func _lay_out(roll_deg: float) -> void:
+	ch.global_position = Vector3(_flat().x, _ground_y(_flat().x, _flat().z), _flat().z)
+	ch.rig.play(&"lay", 0.0)
+	await wait_physics_frames(3)
+	ch.knockdown.knock_down(Vector3.ZERO, ch.global_position)
+	var hips := _hips_body().global_position
+	var roll := Basis(Vector3.BACK, deg_to_rad(roll_deg))
+	for bone: PhysicalBone3D in ch.rig.find_children("*", "PhysicalBone3D", true, false):
+		var pose := bone.global_transform
+		bone.global_transform = Transform3D(roll * pose.basis,
+			hips + Vector3.UP * 0.25 + roll * (pose.origin - hips))
+
+## Watches the skeleton as it is drawn while he gets up from `_lay_out(roll_deg)`, from the last
+## limp frame until he has stood for a third of a second. Returns, in metres:
+## [0] how far any joint sank (negative: below both the ground and where it lay when the get-up
+##     began; hands and feet have no body of their own, so toes can lie in the ground already),
+## [1] the largest move of any joint in one physics tick (a fingertip in the clip reaches 0.036;
+##     with no blend at all the first frame alone moves a joint 0.29 to 1.8),
+## [2] the largest move of any joint from the last limp frame to the first frame of the get-up.
+func _watch_get_up(roll_deg: float) -> Array[float]:
+	await _lay_out(roll_deg)
+	var skeleton := ch.rig.skeleton
+	var floor_y := _ground_y(_flat().x, _flat().z)
+	var result: Array[float] = [INF, 0.0, 0.0]
+	var seen := {"last": [], "lay": [], "tick": 0}    # a lambda keeps its own copy of plain locals
+	skeleton.skeleton_updated.connect(func() -> void:
+		var now: Array[Vector3] = []
+		for bone in skeleton.get_bone_count():
+			now.append((skeleton.global_transform * skeleton.get_bone_global_pose(bone)).origin)
+		# From the first frame of the get-up on, through standing and the idle that follows.
+		if ch.knockdown.state == Knockdown.State.GETTING_UP or not seen["lay"].is_empty():
+			var first: bool = seen["lay"].is_empty()
+			var ticks := maxi(Engine.get_physics_frames() - int(seen["tick"]), 1)
+			if first:
+				seen["lay"] = seen["last"]
+			for bone in now.size():
+				if first:
+					result[2] = maxf(result[2], now[bone].distance_to(seen["last"][bone]))
+				var lay: Vector3 = seen["lay"][bone]
+				var before: Vector3 = seen["last"][bone]
+				result[0] = minf(result[0], now[bone].y - minf(lay.y, floor_y))
+				result[1] = maxf(result[1], now[bone].distance_to(before) / ticks)
+		seen["tick"] = Engine.get_physics_frames()
+		seen["last"] = now)
+	await _wait_for_standing(8.0)
+	await wait_physics_frames(40)
+	return result
+
+func test_on_his_back_he_gets_up_with_the_clip_facing_past_his_feet() -> void:
+	var seen := await _watch_get_up(0.0)
+	_log("on his back: lowest joint while getting up (m)", seen[0])
+	_log("on his back: largest move of a joint in one tick (m)", seen[1])
+	_log("on his back: largest move of a joint as the get-up begins (m)", seen[2])
+	assert_gt(seen[0], -0.01, "no joint under the ground")
+	assert_lt(seen[1], 0.08, "no pop")
+	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")
+	# He lay head to +Z, feet to -Z; the clip sits him up facing his feet.
+	assert_lt(absf(angle_difference(ch.facing_yaw, 0.0)), deg_to_rad(30.0))
+
+func test_face_down_he_is_blended_up_without_passing_through_the_ground() -> void:
+	var seen := await _watch_get_up(180.0)
+	_log("face down: lowest joint while getting up (m)", seen[0])
+	_log("face down: largest move of a joint in one tick (m)", seen[1])
+	_log("face down: largest move of a joint as the get-up begins (m)", seen[2])
+	assert_gt(seen[0], -0.01, "no joint under the ground")
+	assert_lt(seen[1], 0.08, "no pop")
+	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")
+	# Face down he pushes up the way his head points instead of being rolled over.
+	assert_lt(absf(angle_difference(ch.facing_yaw, PI)), deg_to_rad(30.0))
+
+func test_on_his_side_he_is_blended_up_without_passing_through_the_ground() -> void:
+	var seen := await _watch_get_up(90.0)
+	_log("on his side: lowest joint while getting up (m)", seen[0])
+	_log("on his side: largest move of a joint in one tick (m)", seen[1])
+	_log("on his side: largest move of a joint as the get-up begins (m)", seen[2])
+	assert_gt(seen[0], -0.01, "no joint under the ground")
+	assert_lt(seen[1], 0.08, "no pop")
+	assert_lt(seen[2], 0.01, "the get-up starts in the pose he lay in")

@@ -24,6 +24,16 @@ const GROUND_REACH := 3.0
 const GROUND_RAY_LIFT := 0.5
 ## Kept between a standing capsule and anything it must not touch.
 const FIT_MARGIN := 0.02
+## He counts as lying on his back, and gets up with the `get_up` clip, when hips and chest are
+## both within this many degrees of how that clip starts. Otherwise the limp pose is blended
+## straight into standing.
+const ON_BACK_MAX_DEG := 60.0
+## The ragdoll body that stands for the chest in that comparison.
+const CHEST_BODY := ^"chest"
+## While getting up, no joint that began or ends this close to the ground may dip below the
+## lower of the two. The thickest part of the mannequin, so above it nothing is being pushed
+## into the ground.
+const LIMB_RADIUS := 0.12
 
 var state: State = State.STANDING
 
@@ -46,6 +56,13 @@ var _up_time := 0.0
 ## Each bone's pose relative to its parent when the get-up began. Empty when he was put
 ## somewhere else entirely and the get-up clip plays as it is.
 var _from: Array[Transform3D] = []
+## How far above the ground each bone's origin was then.
+var _from_clearance := PackedFloat32Array()
+## This tick's poses, part-way from `_from` to the animation.
+var _blended: Array[Transform3D] = []
+## The ground he is getting up on.
+var _ground_point := Vector3.ZERO
+var _ground_normal := Vector3.UP
 ## The last place he stood on a floor, for when nowhere else can be found.
 var _last_floor := Vector3.ZERO
 
@@ -56,7 +73,7 @@ class PoseBlend extends SkeletonModifier3D:
 
 	func _process_modification_with_delta(_delta: float) -> void:
 		var skeleton := get_skeleton()
-		var poses := knockdown._blended_poses()
+		var poses := knockdown._blended
 		for bone in poses.size():
 			skeleton.set_bone_pose(bone, poses[bone])
 
@@ -116,7 +133,10 @@ func hips_position() -> Vector3:
 	var bone := _hips.get_bone_id()
 	var pose := _skeleton.get_bone_global_pose(bone)
 	if state == State.GETTING_UP and not _from.is_empty():
-		pose = _blended_global(bone)
+		pose = _blended[bone]
+		while _skeleton.get_bone_parent(bone) >= 0:
+			bone = _skeleton.get_bone_parent(bone)
+			pose = _blended[bone] * pose
 	return _skeleton.global_transform * pose * _hips.body_offset.origin
 
 
@@ -138,6 +158,8 @@ func _physics_process(delta: float) -> void:
 			_up_time += delta
 			if _up_time >= Tunables.f(&"ragdoll", &"get_up_time"):
 				_stand()
+			elif not _from.is_empty():
+				_update_blend()
 	_follow.global_position = hips_position()
 
 
@@ -222,8 +244,12 @@ func _tick_limp(delta: float) -> void:
 		_get_up(false)
 
 
-## Ends the limp. `lost` means he is out of the world or his body is no longer anywhere:
-## he is put at a safe point and gets up from the clip's own starting pose.
+## Ends the limp. `lost` means he is out of the world or his body is no longer anywhere.
+##
+## Where he lies, if a capsule fits there or close by, the limp pose is blended into the
+## animation: the `get_up` clip if he is on his back as that clip starts, standing otherwise
+## (the only get-up clip there is starts face-up). Put back at a safe point instead, he gets up
+## from the clip's own starting pose: he was moved, so there is no pose to carry over.
 func _get_up(lost: bool) -> void:
 	var hips := _hips.global_position
 	if not hips.is_finite():
@@ -233,28 +259,45 @@ func _get_up(lost: bool) -> void:
 		limp = _limp_pose()
 	_simulator.physical_bones_stop_simulation()
 	_make_bones_inert()
-	var point := Vector3.INF
+
+	var spot: Dictionary = {}    # the ground he will stand on, as a ray reports it
+	var key := &"idle"
+	var yaw := _body.facing_yaw
 	if not lost:
 		var ground := _ground_below(hips)
 		if not ground.is_empty():
-			point = _free_spot_near(ground["position"])
-	var moved_away := not point.is_finite()
-	if moved_away:
-		point = _safe_point(hips)
+			var on_back := _clip_start(limp)
+			if not on_back.is_empty():
+				var under := _ground_below(on_back["origin"])
+				if not under.is_empty() and _fits(under["position"]):
+					spot = under
+					key = &"get_up"
+					yaw = on_back["yaw"]
+			if spot.is_empty():
+				spot = _free_spot_near(ground)
+				yaw = _least_turn(_in_rig(_skeleton.get_bone_global_rest(_hips.get_bone_id())).basis,
+					limp[_hips.get_bone_id()].basis)
+	var carried := not spot.is_empty()
+	if not carried:
+		spot = _safe_spot(hips)
+		key = &"get_up"
 
 	var rig := _body.rig
-	_body.global_position = point
+	_body.global_position = spot["position"]
 	rig.top_level = false
+	rig.transform = Transform3D.IDENTITY
+	_body.facing_yaw = yaw
+	_ground_point = spot["position"]
+	_ground_normal = spot["normal"]
 	_up_time = 0.0
-	if moved_away:
-		rig.transform = Transform3D(Basis(Vector3.UP, _body.facing_yaw), Vector3.ZERO)
-		_from = []
-		rig.play(&"get_up", 0.0)
-	else:
-		_body.facing_yaw = _yaw_to_stand_from(limp[_hips.get_bone_id()].basis)
-		rig.transform = Transform3D(Basis(Vector3.UP, _body.facing_yaw), Vector3.ZERO)
+	rig.play(key)
+	_from = []
+	if carried:
 		_from = _as_local_poses(limp)
-		rig.play(&"idle", 0.0)
+		_from_clearance.resize(limp.size())
+		for bone in limp.size():
+			_from_clearance[bone] = _clearance(limp[bone].origin)
+		_blended = _from.duplicate()
 		_blend.active = true
 	state = State.GETTING_UP
 
@@ -303,32 +346,33 @@ func _fits(point: Vector3) -> bool:
 	return _body.get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
-## `ground` if a capsule fits there, else the nearest spot on the rings around it where one
-## does. `Vector3.INF` if there is none.
-func _free_spot_near(ground: Vector3) -> Vector3:
-	if _fits(ground):
+## `ground` (a ray's report) if a capsule fits there, else the nearest ground on the rings
+## around it where one does. Empty if there is none.
+func _free_spot_near(ground: Dictionary) -> Dictionary:
+	if _fits(ground["position"]):
 		return ground
 	var radius := RING_STEP
 	while radius <= RING_MAX:
 		for step in RING_POINTS:
 			var offset := Vector3(radius, 0.0, 0.0).rotated(Vector3.UP, TAU * step / RING_POINTS)
-			var hit := _ground_below(ground + offset)
+			var hit := _ground_below(ground["position"] + offset)
 			if not hit.is_empty() and _fits(hit["position"]):
-				return hit["position"]
+				return hit
 		radius += RING_STEP
-	return Vector3.INF
+	return {}
 
 
-## Somewhere safe near `near`: the area's safe point, or failing that the last floor he stood on.
-func _safe_point(near: Vector3) -> Vector3:
+## Somewhere safe near `near`: the area's safe point (or a free spot beside it), or failing
+## that the last floor he stood on.
+func _safe_spot(near: Vector3) -> Dictionary:
 	if is_instance_valid(_area) and _area.is_inside_tree():
 		# The safe point can float a little above the surface; put it on the ground.
 		var ground := _ground_below(_area.nearest_safe_point(near))
 		if not ground.is_empty():
-			var point := _free_spot_near(ground["position"])
-			if point.is_finite():
-				return point
-	return _last_floor
+			var spot := _free_spot_near(ground)
+			if not spot.is_empty():
+				return spot
+	return {"position": _last_floor, "normal": Vector3.UP}
 
 
 # --- Poses ---
@@ -347,14 +391,13 @@ func _shown_pose() -> Array[Transform3D]:
 	var poses: Array[Transform3D] = []
 	poses.resize(_skeleton.get_bone_count())
 	var blended := state == State.GETTING_UP and not _from.is_empty()
-	var locals := _blended_poses() if blended else poses
 	var skeleton_pose := _skeleton.global_transform
 	for bone in poses.size():
 		if not blended:
 			poses[bone] = skeleton_pose * _skeleton.get_bone_global_pose(bone)
 			continue
 		var parent := _skeleton.get_bone_parent(bone)
-		poses[bone] = (poses[parent] if parent >= 0 else skeleton_pose) * locals[bone]
+		poses[bone] = (poses[parent] if parent >= 0 else skeleton_pose) * _blended[bone]
 	return poses
 
 
@@ -390,34 +433,69 @@ func _blend_weight() -> float:
 	return smoothstep(0.0, 1.0, _up_time / maxf(Tunables.f(&"ragdoll", &"get_up_time"), 0.001))
 
 
-## Every bone's pose relative to its parent, part-way from the limp pose to the animation.
-func _blended_poses() -> Array[Transform3D]:
+## Sets `_blended`: every bone part-way from the limp pose to this tick's animation, the whole
+## body then raised by whatever keeps its joints out of the ground. A joint that lay on the
+## ground or ends on it may not go lower than the lower of those two heights, so nothing is
+## raised at the first moment or the last, and there is no jump at either end.
+func _update_blend() -> void:
 	var weight := _blend_weight()
-	var poses: Array[Transform3D] = []
-	poses.resize(_from.size())
-	for bone in poses.size():
-		poses[bone] = _from[bone].interpolate_with(_skeleton.get_bone_pose(bone), weight)
-	return poses
+	var skeleton_pose := _skeleton.global_transform
+	var world: Array[Transform3D] = []
+	world.resize(_from.size())
+	var lift := 0.0
+	for bone in _from.size():
+		_blended[bone] = _from[bone].interpolate_with(_skeleton.get_bone_pose(bone), weight)
+		var parent := _skeleton.get_bone_parent(bone)
+		world[bone] = (world[parent] if parent >= 0 else skeleton_pose) * _blended[bone]
+		var ends_at := _clearance((skeleton_pose * _skeleton.get_bone_global_pose(bone)).origin)
+		var least := minf(minf(_from_clearance[bone], ends_at), LIMB_RADIUS)
+		lift = maxf(lift, least - _clearance(world[bone].origin))
+	if lift <= 0.0:
+		return
+	var raise := skeleton_pose.basis.inverse() * (_ground_normal * lift)
+	for bone in _from.size():
+		if _skeleton.get_bone_parent(bone) < 0:
+			_blended[bone].origin += raise
 
 
-## One bone's blended pose in skeleton space.
-func _blended_global(bone: int) -> Transform3D:
-	var weight := _blend_weight()
-	var pose := Transform3D.IDENTITY
-	while bone >= 0:
-		pose = _from[bone].interpolate_with(_skeleton.get_bone_pose(bone), weight) * pose
-		bone = _skeleton.get_bone_parent(bone)
-	return pose
+## Height of a world point above the ground he is getting up on.
+func _clearance(point: Vector3) -> float:
+	return (point - _ground_point).dot(_ground_normal)
 
 
-## The way to face that turns the hips least between lying as `hips` (a world basis) and
-## standing.
-func _yaw_to_stand_from(hips: Basis) -> float:
+## A pose in skeleton space, in the rig's space instead (the rig's forward is -Z, its origin
+## between the feet).
+func _in_rig(pose: Transform3D) -> Transform3D:
 	var rig := _body.rig
-	var standing := (rig.global_basis.inverse() * _skeleton.global_basis) \
-		* _skeleton.get_bone_global_rest(_hips.get_bone_id()).basis
-	# The turn about +Y by `yaw` that brings `standing` closest to `hips`.
-	var m := standing * hips.inverse()
+	return rig.global_transform.affine_inverse() * _skeleton.global_transform * pose
+
+
+## Where the rig must stand and face for the `get_up` clip to start in the pose he is lying
+## in: {"origin": world position, "yaw": radians}. Empty unless he is on his back, hips and
+## chest both close to how the clip starts. `limp` is his pose in world space; the rig is
+## showing `lay`, the clip's first frame.
+func _clip_start(limp: Array[Transform3D]) -> Dictionary:
+	var hips := _hips.get_bone_id()
+	var lay_hips := _in_rig(_skeleton.get_bone_global_pose(hips))
+	var yaw := _least_turn(lay_hips.basis, limp[hips].basis)
+	var turn := Basis(Vector3.UP, yaw)
+	var compared: Array[int] = [hips]
+	var chest := _simulator.get_node_or_null(CHEST_BODY) as PhysicalBone3D
+	if chest != null:
+		compared.append(chest.get_bone_id())
+	for bone in compared:
+		var lay := turn * _in_rig(_skeleton.get_bone_global_pose(bone)).basis
+		var off := (lay.inverse() * limp[bone].basis).get_rotation_quaternion().get_angle()
+		if minf(off, TAU - off) > deg_to_rad(ON_BACK_MAX_DEG):
+			return {}
+	return {"origin": limp[hips].origin - turn * lay_hips.origin, "yaw": yaw}
+
+
+## The turn about +Y, in radians, that brings `upright` (a basis in the rig's space) closest
+## to `lying` (a world basis): the way to face that turns him least as he gets up.
+func _least_turn(upright: Basis, lying: Basis) -> float:
+	# The trace of turn * upright * lying^-1 is greatest where the two are closest.
+	var m := upright * lying.inverse()
 	var sine := m.x.z - m.z.x
 	var cosine := m.x.x + m.z.z
 	if is_zero_approx(sine) and is_zero_approx(cosine):
