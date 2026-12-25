@@ -504,6 +504,28 @@ func test_a_parked_car_put_down_too_high_settles_before_it_is_held() -> void:
 	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.02)
 	assert_true(car.sleeping)
 
+## Live tuning reaches a parked car that is asleep: it wakes, takes up its new stance and is
+## held again.
+func test_a_sleeping_parked_car_follows_a_change_to_its_stance() -> void:
+	car.parked = true
+	var surface := area.spawn_point(&"car_straight")
+	await _ticks(HZ)
+	assert_true(car.sleeping, "held before the change")
+	var before := car.global_position.y
+	Tunables.set_value(&"car", &"wheel_radius", 0.40)
+	await _ticks(3 * HZ)
+	_log("a parked car rose with wheels 0.08 m larger, m", car.global_position.y - before)
+	assert_almost_eq(car.global_position.y - before, 0.08, 0.015)
+	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.015)
+	assert_true(car.sleeping, "held again")
+	Tunables.set_value(&"car", &"mass", 2600.0)
+	await _ticks(3 * HZ)
+	_log("and sank under 2600 kg to, m", car.global_position.y - surface.origin.y)
+	assert_almost_eq(car.global_position.y - surface.origin.y, car.ride_height(), 0.015)
+	assert_true(car.sleeping, "held again")
+	assert_lt(car.global_position.distance_to(surface.origin + Vector3.UP * car.ride_height()), 0.03,
+		"it did not wander while it settled")
+
 func test_a_parked_car_gives_way_to_a_car_that_hits_it() -> void:
 	var other := _spawn_car()
 	other.place(area.spawn_point(&"car_straight").translated(Vector3(40, 0, 0)))
