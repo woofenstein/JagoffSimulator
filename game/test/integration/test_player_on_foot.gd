@@ -350,3 +350,80 @@ func test_a_prop_rolling_under_him_does_not_launch_him() -> void:
 			assert_lt(highest, 0.5)
 			assert_lt(fastest, 5.5 if run else 2.0)
 			prop.free()
+
+## Goes straight on at full speed until a second after the first of `props` moves.
+## Returns [his lowest speed, his highest speed] in that second.
+func _plough(what: String, props: Array[LooseProp], run: bool) -> Array[float]:
+	player.intent.move = Vector2(0, 1)
+	player.intent.run = run
+	var slowest := INF
+	var fastest := 0.0
+	var left := 120
+	for i in 720:
+		await get_tree().physics_frame
+		var pushed := props.any(func(prop: LooseProp) -> bool:
+			return Vector2(prop.linear_velocity.x, prop.linear_velocity.z).length() > 0.2)
+		if pushed or left < 120:
+			slowest = minf(slowest, _flat_speed())
+			fastest = maxf(fastest, _flat_speed())
+			left -= 1
+			if left == 0:
+				break
+	assert_eq(left, 0, "never reached %s" % what)
+	_log("%s: his lowest speed" % what, slowest)
+	_log("%s: his highest speed" % what, fastest)
+	for prop in props:
+		prop.free()
+	return [slowest, fastest]
+
+## Two props of a kind in line, `gap` metres of air between them.
+func _in_line(kind: StringName, radius: float, gap: float) -> Array[LooseProp]:
+	return [_prop(kind, 4.0), _prop(kind, 4.0 + radius * 2.0 + gap)]
+
+func test_a_free_prop_behind_the_first_does_not_block_him() -> void:
+	for gap: float in [0.002, 1.0, 2.0]:
+		player.free()
+		await _spawn_player()
+		var speeds := await _plough("cones %.0f m apart at a run" % gap, _in_line(&"cone", 0.18, gap), true)
+		assert_gte(speeds[0], 5.0 * 0.88)
+	player.free()
+	await _spawn_player()
+	var walk := await _plough("cones touching at a walk", _in_line(&"cone", 0.18, 0.002), false)
+	assert_gte(walk[0], 1.5 * 0.88)
+	player.free()
+	await _spawn_player()
+	var cans := await _plough("trash cans 1 m apart at a walk", _in_line(&"trash_can", 0.3, 1.0), false)
+	assert_gte(cans[0], 1.5 * 0.75)
+
+func test_a_row_of_props_against_a_wall_blocks_him() -> void:
+	var props := _in_line(&"cone", 0.18, 0.002)
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Layers.WORLD
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(6, 3, 0.5)
+	collision.shape = box
+	wall.add_child(collision)
+	area.add_child(wall)
+	wall.global_position = props[1].global_position + Vector3(0, 0, -0.25 - 0.18 - 0.002)
+	await _run(Vector2(0, 1), true, 2.0)
+	var fastest := 0.0
+	for i in 120:
+		await get_tree().physics_frame
+		fastest = maxf(fastest, _flat_speed())
+	_log("two cones on a wall: his top speed", fastest)
+	assert_lt(fastest, 0.3)
+	assert_gt(player.global_position.z, props[0].global_position.z)
+
+func test_props_side_by_side_never_speed_him_up() -> void:
+	for run: bool in [true, false]:
+		for kind: StringName in [&"cone", &"trash_can"]:
+			player.free()
+			await _spawn_player()
+			var props: Array[LooseProp] = [_prop(kind, 4.0), _prop(kind, 4.0)]
+			var half := 0.19 if kind == &"cone" else 0.31
+			props[0].global_position.x -= half
+			props[1].global_position.x += half
+			var gait := "run" if run else "walk"
+			var speeds := await _plough("two %ss side by side at a %s" % [kind, gait], props, run)
+			assert_lte(speeds[1], (5.0 if run else 1.5) + 0.001)

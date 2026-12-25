@@ -106,6 +106,10 @@ func _after_slide(before: Vector3, delta: float) -> void:
 			pushed.append(prop)
 			# Level: a prop tips as it is pushed, and a tilted normal would cost him speed.
 			_push_prop(prop, -Vector3(normal.x, 0.0, normal.z).normalized(), before, delta)
+	if not pushed.is_empty():
+		# Props side by side each give speed back along their own normal, which can add up.
+		var flat := Vector2(velocity.x, velocity.z).limit_length(Vector2(before.x, before.z).length())
+		velocity = Vector3(flat.x, velocity.y, flat.y)
 
 
 ## `into` points from him into the prop.
@@ -117,19 +121,26 @@ func _push_prop(prop: RigidBody3D, into: Vector3, before: Vector3, delta: float)
 	prop.apply_central_impulse(into * impulse)
 	# He may not go on into the prop faster than it moves away, which is not at all if stuck.
 	var room := prop_speed
-	if not _is_stuck(prop, into * closing * delta):
+	if not _is_stuck(prop, into * closing * delta, []):
 		room += impulse / prop.mass
 	var kept := minf(his_speed - impulse / Tunables.f(&"ragdoll", &"body_mass"), room)
 	velocity += into * maxf(kept - velocity.dot(into), 0.0)
 
 
-## True if something other than a floor or slope stops `prop` from moving by `motion`.
-func _is_stuck(prop: RigidBody3D, motion: Vector3) -> bool:
+## True if something other than a floor or slope stops `prop` from moving by `motion`. A loose
+## prop in its way counts only if that one is stuck too. `seen` holds the props already asked.
+func _is_stuck(prop: RigidBody3D, motion: Vector3, seen: Array[RigidBody3D]) -> bool:
+	seen.append(prop)
 	var hits := KinematicCollision3D.new()
 	if not prop.test_move(prop.global_transform, motion, hits, safe_margin, false, max_slides):
 		return false
 	for i in hits.get_collision_count():
-		if not _is_floor(hits.get_normal(i)):
+		if _is_floor(hits.get_normal(i)):
+			continue
+		var other := hits.get_collider(i) as RigidBody3D
+		if other == null or other.freeze or not other.collision_layer & Layers.PROP:
+			return true
+		if not other in seen and _is_stuck(other, motion, seen):
 			return true
 	return false
 
