@@ -46,7 +46,7 @@ func _init() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if use_input and event is InputEventMouseMotion:
+	if use_input and not FocusGuard.input_blocked and event is InputEventMouseMotion:
 		var moved := (event as InputEventMouseMotion).screen_relative
 		_mouse_look += Vector2(moved.x, -moved.y) * Tunables.f(&"camera", &"mouse_sens")
 

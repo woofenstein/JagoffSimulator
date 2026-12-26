@@ -3,6 +3,7 @@ extends Node
 ## Every number that affects feel. Autoloaded as `Tunables`.
 ## A file only ever overrides `value`; `min`, `max`, `step` and `unit` come from DEFAULTS.
 
+## A slider moved, or a reset or a load set every key: then once for each key, after all are set.
 signal changed(section: StringName, key: StringName, value: float)
 
 const DEFAULT_PATH := "res://data/tunables.json"
@@ -105,7 +106,7 @@ const DEFAULTS: Dictionary = {
 		"pitch_max": {"value": 35.0, "min": 0.0, "max": 85.0, "step": 1.0, "unit": "deg"},
 		"mouse_sens": {"value": 0.12, "min": 0.02, "max": 0.5, "step": 0.01, "unit": "deg/px"},
 		"stick_sens": {"value": 150.0, "min": 30.0, "max": 400.0, "step": 5.0, "unit": "deg/s"},
-		"collision_margin": {"value": 0.2, "min": 0.05, "max": 0.6, "step": 0.05, "unit": "m"},
+		"collision_margin": {"value": 0.2, "min": 0.05, "max": 0.25, "step": 0.05, "unit": "m"},
 		"car_distance": {"value": 6.5, "min": 3.0, "max": 14.0, "step": 0.1, "unit": "m"},
 		"car_height": {"value": 2.2, "min": 1.0, "max": 5.0, "step": 0.1, "unit": "m"},
 		"car_fov": {"value": 75.0, "min": 50.0, "max": 110.0, "step": 1.0, "unit": "deg"},
@@ -204,6 +205,9 @@ func f(section: StringName, key: StringName) -> float:
 func set_value(section: StringName, key: StringName, value: float) -> void:
 	if not _has(section, key):
 		return
+	if not is_finite(value):
+		push_warning("Tunables: %s.%s cannot be set to %s, left as it was" % [section, key, value])
+		return
 	var entry: Dictionary = _values[section][key]
 	var clamped: float = clampf(value, entry["min"], entry["max"])
 	entry["value"] = clamped
@@ -228,19 +232,9 @@ func keys(section: StringName) -> PackedStringArray:
 
 ## Starts from the defaults, then applies whatever in the file is usable.
 func load_from(path: String) -> void:
-	reset_to_defaults()
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		push_warning("Tunables: cannot open %s, using defaults for every key" % path)
-		return
-	var json := JSON.new()
-	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
-		push_warning("Tunables: %s is not a valid tunables file, using defaults for every key" % path)
-		return
-	var data: Dictionary = json.data
-	for section: String in _values:
-		for key: String in _values[section]:
-			_apply(path, data, section, key)
+	_values = DEFAULTS.duplicate(true)
+	_read_file(path)
+	_signal_every_key()
 
 
 func save(path: String = DEFAULT_PATH) -> Error:
@@ -254,6 +248,28 @@ func save(path: String = DEFAULT_PATH) -> Error:
 
 func reset_to_defaults() -> void:
 	_values = DEFAULTS.duplicate(true)
+	_signal_every_key()
+
+
+func _signal_every_key() -> void:
+	for section: String in _values:
+		for key: String in _values[section]:
+			changed.emit(StringName(section), StringName(key), _values[section][key]["value"])
+
+
+func _read_file(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("Tunables: cannot open %s, using defaults for every key" % path)
+		return
+	var json := JSON.new()
+	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+		push_warning("Tunables: %s is not a valid tunables file, using defaults for every key" % path)
+		return
+	var data: Dictionary = json.data
+	for section: String in _values:
+		for key: String in _values[section]:
+			_apply(path, data, section, key)
 
 
 func _apply(path: String, data: Dictionary, section: String, key: String) -> void:

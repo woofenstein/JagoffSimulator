@@ -1,6 +1,7 @@
 class_name InputReader
 extends RefCounted
-## Turns the project's input actions into intents. Call it from a physics tick.
+## Turns the project's input actions into intents. Call it from a physics tick. While
+## `FocusGuard.input_blocked` is true every intent is empty.
 
 const ATTACKS: Dictionary = {
 	&"attack_shove": &"shove", &"attack_punch": &"punch", &"attack_kick": &"kick"}
@@ -9,6 +10,9 @@ const ATTACKS: Dictionary = {
 ## Everything but mouse look, which arrives as events; `Player` adds that.
 static func read_player() -> PlayerIntent:
 	var intent := PlayerIntent.new()
+	if FocusGuard.input_blocked:
+		return intent
+	FocusGuard.hold_back()
 	intent.move = Input.get_vector(&"move_left", &"move_right", &"move_back", &"move_forward")
 	intent.look = Input.get_vector(&"look_left", &"look_right", &"look_down", &"look_up") \
 		* Tunables.f(&"camera", &"stick_sens") / Engine.physics_ticks_per_second
@@ -23,6 +27,9 @@ static func read_player() -> PlayerIntent:
 
 static func read_drive() -> DriveIntent:
 	var intent := DriveIntent.new()
+	if FocusGuard.input_blocked:
+		return intent
+	FocusGuard.hold_back()
 	intent.throttle = Input.get_action_strength(&"accelerate")
 	intent.brake = Input.get_action_strength(&"brake_reverse")
 	intent.steer = Input.get_axis(&"steer_left", &"steer_right")

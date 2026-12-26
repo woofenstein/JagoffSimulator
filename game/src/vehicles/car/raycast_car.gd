@@ -145,6 +145,11 @@ func _init() -> void:
 	_sync_tunables()
 
 
+## -1 reverse, 1..4 forward.
+func gear() -> int:
+	return _drivetrain.gear
+
+
 func wheels_on_ground() -> int:
 	var count := 0
 	for wheel in _wheels:
