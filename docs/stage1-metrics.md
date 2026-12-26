@@ -225,6 +225,14 @@ road, 22 % slope (headless probe, not in the repository):
 - A can or chair against a wall or curb can end up under the car and lift it a little. A row of
   props at 28 m/s rocks it for a moment (turn rate up to 0.64 rad/s against a test bound of 0.6).
 - The car loses no speed to people. Props pass through a limp body when a car drives them.
+- Driving over someone lying in the road. At 20 m/s (45 mph) over a man lying along the car's
+  path, the car usually passes over him and he ends about half a metre from where he lay. Now and
+  then it catches him and drags him along: 4.7 and 7.5 m in 2 of 20 tries with him lying a few
+  centimetres to one side, and up to 3.7 m in 40 tries with him dead centre. The check allows 4 m.
+  Which way it goes depends on tiny differences, down to which checks ran earlier in the same
+  run: the full run on the code before this wave gave 0.7 m, and the full run now gives 4.2 m, so
+  that check fails. The game's code plays no part in the change: tried side by side, the code
+  before this wave and the code now give the same 60 results to the centimetre.
 - `car.exit_max_speed` above about 2.4 m/s lets his own reversing car knock him down as he gets out.
 - A car pushes a parked bike along upright. Riding along the house fronts can throw the rider at
   the gaps between houses.
@@ -298,6 +306,6 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 | The owner plays ten minutes and says walking, fighting and driving feel good | None. The checklist is `docs/stage1-playtest.md` | Waits for the owner |
 | Every B2 item works with keyboard and gamepad | Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone`. The pad presses were simulated | Real pads wait for the owner |
 | No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health. A hard fall is a knockdown like any other: `test_a_drop_past_the_line_floors_him_once_and_he_gets_up`. Nor does one stand still for good beside the hill or the ramps: `test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to`, `test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back` | Shown by tests |
-| Automated checks pass; a scripted run makes pictures with no errors | Full suite 587 of 587 (`bash tools/test.sh`). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors. After the hard fall and the pedestrian fix went in, `measure` was run again (same numbers) and no picture run was | Met; repeat after the tuning |
+| Automated checks pass; a scripted run makes pictures with no errors | Full suite 586 of 587 (`bash tools/test.sh`). The one that fails is `test_driving_over_a_limp_body_neither_launches_him_nor_troubles_the_car`: see "Known issues", the line on driving over someone lying in the road. It passes when `test_vehicle_impacts.gd` is run by itself. All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors. After the hard fall and the pedestrian fix went in, `measure` was run again (same numbers) and no picture run was | Not met: one check of 587 fails; repeat after the tuning |
 | 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | Met apart from those hitches. The screen must be set above 30 Hz to see it |
 | The record in B5 is written | This draft | Waits for the owner's tuning and the animation decision |
