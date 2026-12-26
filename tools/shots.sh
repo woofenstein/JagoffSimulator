@@ -23,13 +23,17 @@ fi
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 options=(--resolution 1920x1080 --disable-vsync)
+# A picture scenario gives up by itself after 100 s; this limit is for one that never got to run.
 limit=130
 if [ "$1" = measure ]; then
 	# One physics tick per frame, as many frames a second as the machine can do.
 	options=(--headless --fixed-fps 120)
+	# `measure` has no limit of its own on the whole run, only on each wait in it: this is the one.
 	limit=300
+	# Out with the last run's numbers first. If this run fails or is killed, nothing is left
+	# that could be taken for its result.
+	rm -f artifacts/metrics.json
 fi
-# The runner gives up by itself after 100 s; this is for one that never got to run.
 timeout -k 10 "$limit" "${matches[0]}" --path game "${options[@]}" -- "--shots=$1" 2>&1 | tee "$log"
 status=${PIPESTATUS[0]}
 

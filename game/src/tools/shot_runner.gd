@@ -6,7 +6,9 @@ extends Node
 ## A new scenario is a function here plus its line in `_scenarios`. It drives the player through
 ## `intent` as the controls would, waits on physics ticks, and calls `_shot()` for each picture.
 ## `measure` is the exception: `Measure` does it, headless.
-## The process exits 1 if any error was logged, or if it is not done in `TIME_LIMIT`.
+## The process exits 1 if any error was logged, or if a picture scenario is not done in
+## `TIME_LIMIT`. `measure` is not held to that: each wait in it has a limit of its own, and
+## `tools/shots.sh` limits the whole run.
 
 const ARGUMENT := "--shots="
 const TIME_LIMIT := 100.0
