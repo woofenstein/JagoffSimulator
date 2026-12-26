@@ -30,7 +30,10 @@ GAP_M = 30  # ends this close are one road carrying on
 TURN_APART_M, TURN_NEAR_M = 500, 60  # this far apart along a line yet this close: it has turned back
 ALONGSIDE_SHARE = 0.75  # of a line's length within TURN_NEAR_M of another: its other carriageway
 SHORTEST_ROAD_M = 300
-CROSSING_ON_ROAD_M = 150  # a bridge or tunnel's point is no farther than this from its road
+HOOK_WITHIN_M, HOOK_APART_M = 400, 150  # of a line's end, and along it: nearer than TURN_NEAR_M is a hook
+LOOSE_END_M = 100  # another line of the name ending this near the kept one has to be settled
+SAME_PLACE_M = 1  # a point of the road list is this near the point of the data it names
+CROSSING_ON_ROAD_M = 50  # a bridge or tunnel's point is no farther than this from its road
 ROAD_TOLERANCE_M = WATER_TOLERANCE_M = 10
 OUTLINE_TOLERANCE_M = 15
 TOUCH_M, TOUCH_WITHIN_M = 50, 10  # places touch when they share this much border, this close
@@ -54,7 +57,7 @@ SOURCES = {
 }
 
 
-def select_road(pieces_by_name: dict, names: list, box: list) -> tuple[list, float]:
+def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out=()) -> tuple[list, float]:
     """The one line of these names that enters the box, and the metres dropped from beside it.
 
     Every piece under the names is joined, county-wide, and the box only picks among the lines
@@ -63,10 +66,18 @@ def select_road(pieces_by_name: dict, names: list, box: list) -> tuple[list, flo
     cut at the turn and the shorter part dropped. Of the lines in the box the longest is kept;
     another is dropped only if it runs alongside the kept one. Anything else in the box raises
     ValueError naming every candidate.
+
+    So does any other line of the names, anywhere, that ends within LOOSE_END_M of the kept one
+    without running alongside it: it may be the road carrying on. Each has to be settled by a
+    (lon, lat) point. One in forks is where a record runs through a fork of the road: the
+    record is split there, so that the way on can join. One in left_out is an end of a line
+    that is not the road. A point that settles nothing raises too.
     """
     label = " / ".join(names)
     south, west, north, east = box
     pieces = _counted_once([piece for name in names for piece in pieces_by_name.get(name, [])])
+    for fork in forks:
+        pieces = _split_at(pieces, fork, label)
 
     def enters_box(chain) -> bool:
         return any(south <= lat <= north and west <= lon <= east for lon, lat in chain)
@@ -86,8 +97,47 @@ def select_road(pieces_by_name: dict, names: list, box: list) -> tuple[list, flo
         raise ValueError(f"{label}: {len(strays) + 1} lines in the box {box} that do not join: {candidates}")
     if _length_m(kept) < SHORTEST_ROAD_M:
         raise ValueError(f"{label}: the line in the box {box} is too short to be a road: {_described(kept)}")
-    others = [chain for chain in chains if chain is not kept] + cut_off
-    return kept, sum(_length_m(chain) for chain in others if beside.runs_along(chain))
+    if _ends_in_a_hook(kept):
+        raise ValueError(f"{label}: the line comes back beside itself within {HOOK_WITHIN_M} m of an end: "
+                         f"{_described(kept)}")
+
+    others = [chain for chain in chains if chain is not kept]
+    loose = [chain for chain in others if not beside.runs_along(chain)
+             and min(_distance_m(chain[0], kept), _distance_m(chain[-1], kept)) <= LOOSE_END_M]
+    unsettled = [chain for chain in loose
+                 if not any(_same_place(end, point) for end in (chain[0], chain[-1]) for point in left_out)]
+    if unsettled:
+        candidates = "; ".join(_described(chain) for chain in unsettled)
+        raise ValueError(f"{label}: kept {_described(kept)}, but {len(unsettled)} more of the name end within "
+                         f"{LOOSE_END_M} m of it and neither join it nor run alongside it: {candidates}. Give the "
+                         "point where a record runs through the fork in 'forks', or an end of a line that is "
+                         "not the road in 'left_out'")
+    for point in left_out:
+        if not any(_same_place(end, point) for chain in loose for end in (chain[0], chain[-1])):
+            raise ValueError(f"{label}: nothing to leave out ends at ({point[1]:.6f}, {point[0]:.6f})")
+    return kept, sum(_length_m(chain) for chain in others + cut_off if beside.runs_along(chain))
+
+
+def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float]:
+    """select_road for an entry of road_list.json, whose points are [lat, lon]."""
+    forks, left_out = ([(lon, lat) for lat, lon in (settled["at"] for settled in entry.get(key, []))]
+                       for key in ("forks", "left_out"))
+    return select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out)
+
+
+def _split_at(pieces: list, fork: tuple, label: str) -> list:
+    """The pieces, with any that runs through the fork made two that end there."""
+    result = []
+    for piece in pieces:
+        through = [i for i in range(1, len(piece) - 1) if _same_place(piece[i], fork)]
+        result += [piece[:through[0] + 1], piece[through[0]:]] if through else [piece]
+    if len(result) == len(pieces):
+        raise ValueError(f"{label}: no record runs through a fork at ({fork[1]:.6f}, {fork[0]:.6f})")
+    return result
+
+
+def _same_place(a: tuple, b: tuple) -> bool:
+    return _distance_m(a, [b, b]) <= SAME_PLACE_M
 
 
 def _counted_once(pieces: list) -> list:
@@ -120,7 +170,12 @@ def _without_turns(pieces: list, matters) -> tuple[list, list]:
     is set aside, and the rest joined again so that the road can carry on past the turn. A
     chain that turns back in some other way raises ValueError if it matters, and is otherwise
     left as it is: it is some other road of the same name.
+
+    A record that is a closed loop starts wherever it happens to. It is first turned round to
+    start and end at one of its turns, which leaves the other turn to be cut like any other.
     """
+    ends = [end for piece in pieces for end in (piece[0], piece[-1])]
+    pieces = [_opened(piece, ends) for piece in pieces]
     cut_off = []
     left_alone = set()
     while True:
@@ -131,6 +186,8 @@ def _without_turns(pieces: list, matters) -> tuple[list, list]:
             turn = _turning_point(chain)
             if turn is None:
                 continue
+            turn = _carrying_on(chain, turn, [end for other in chains[:n] + chains[n + 1:]
+                                              for end in (other[0], other[-1])])
             shorter, longer = sorted((chain[:turn + 1], chain[turn:]), key=_length_m)
             if _Beside(longer).runs_along(shorter):
                 cut_off.append(shorter)
@@ -144,6 +201,34 @@ def _without_turns(pieces: list, matters) -> tuple[list, list]:
             return chains, cut_off
 
 
+def _opened(piece: list, ends: list) -> list:
+    """A closed loop turned round to start and end at its turn; any other piece as it is."""
+    if piece[0] != piece[-1]:
+        return piece
+    turn = _turning_point(piece)
+    if turn is None:
+        return piece
+    turn = _carrying_on(piece, turn, [end for end in ends if end != piece[0]])
+    return piece[turn:-1] + piece[:turn + 1]
+
+
+def _carrying_on(chain: list, turn: int, ends: list) -> int:
+    """Where to cut a chain that turns at this index: at the turn, or where the road leaves it.
+
+    Where another line of the road ends on a point of the chain within TURN_NEAR_M along it of
+    the turn, the road carries on from there, and what lies between there and the turn is only
+    the way round. Cutting there lets the line join what carries on.
+    """
+    flat = _flat(chain, _middle_latitude(chain))
+    along = [0.0]
+    for p, q in zip(flat, flat[1:]):
+        along.append(along[-1] + math.dist(p, q))
+    ends = set(ends)
+    leaving = [i for i in range(1, len(chain) - 1)
+               if chain[i] in ends and abs(along[i] - along[turn]) <= TURN_NEAR_M]
+    return min(leaving, key=lambda i: abs(along[i] - along[turn]), default=turn)
+
+
 def _turning_point(chain: list) -> int | None:
     """The index of the point where a line turns back on itself, or None if it never does.
 
@@ -153,6 +238,23 @@ def _turning_point(chain: list) -> int | None:
     """
     flat = _flat(chain, _middle_latitude(chain))
     spots = _spots(flat)
+    fold = _fold(spots, TURN_APART_M)
+    if fold is None:
+        return None
+    (start, a), (end, b) = spots[fold[0]], spots[fold[1]]
+    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    along = 0.0
+    turn, farthest = None, -1.0
+    for i in range(1, len(flat) - 1):
+        along += math.dist(flat[i - 1], flat[i])
+        if start < along < end and math.dist(flat[i], middle) > farthest:
+            turn, farthest = i, math.dist(flat[i], middle)
+    return turn  # never None here: two places on one straight stretch are as far apart as the line between them
+
+
+def _fold(spots: list, apart_m: float) -> tuple | None:
+    """The two spots, by index, with the least line between them of those that have more than
+    apart_m of line between them and lie within TURN_NEAR_M of each other. None if there are none."""
     cells = {}
     for i, (_, place) in enumerate(spots):
         cells.setdefault(_cell(place), []).append(i)
@@ -162,20 +264,19 @@ def _turning_point(chain: list) -> int | None:
         for near in ((cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
             for j in cells.get(near, ()):
                 between = spots[j][0] - along
-                if (between > TURN_APART_M and math.dist(place, spots[j][1]) < TURN_NEAR_M
+                if (between > apart_m and math.dist(place, spots[j][1]) < TURN_NEAR_M
                         and (closest is None or between < closest[0])):
                     closest = (between, i, j)
-    if closest is None:
-        return None
-    (start, a), (end, b) = spots[closest[1]], spots[closest[2]]
-    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-    along = 0.0
-    turn, farthest = None, -1.0
-    for i in range(1, len(flat) - 1):
-        along += math.dist(flat[i - 1], flat[i])
-        if start < along < end and math.dist(flat[i], middle) > farthest:
-            turn, farthest = i, math.dist(flat[i], middle)
-    return turn  # never None here: two places on one straight stretch are as far apart as the line between them
+    return None if closest is None else closest[1:]
+
+
+def _ends_in_a_hook(line: list) -> bool:
+    """Whether the line comes back within TURN_NEAR_M of itself inside HOOK_WITHIN_M of either end."""
+    spots = _spots(_flat(line, _middle_latitude(line)))
+    length = spots[-1][0]
+    first = [spot for spot in spots if spot[0] <= HOOK_WITHIN_M]
+    last = [spot for spot in spots if spot[0] >= length - HOOK_WITHIN_M]
+    return _fold(first, HOOK_APART_M) is not None or _fold(last, HOOK_APART_M) is not None
 
 
 class _Beside:
@@ -219,7 +320,7 @@ def _cell(place: tuple) -> tuple:
 
 def _described(chain: list) -> str:
     (lon1, lat1), (lon2, lat2) = chain[0], chain[-1]
-    return f"{_length_m(chain):.0f} m from ({lat1:.4f}, {lon1:.4f}) to ({lat2:.4f}, {lon2:.4f})"
+    return f"{_length_m(chain):.0f} m from ({lat1:.6f}, {lon1:.6f}) to ({lat2:.6f}, {lon2:.6f})"
 
 
 def _middle_latitude(points: list) -> float:
@@ -292,7 +393,7 @@ def roads(pieces: dict, listed: list) -> tuple[list, dict]:
     """(items for roads.json, each kept line unsimplified by id)."""
     items, lines = [], {}
     for entry in listed:
-        line, dropped = select_road(pieces, entry["names"], entry["box"])
+        line, dropped = select_listed(pieces, entry)
         source_names = list(entry["names"])
         if dropped:
             source_names.append(f"one line kept; {dropped:.0f} m running alongside it left out "

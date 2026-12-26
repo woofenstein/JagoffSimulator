@@ -2,7 +2,9 @@
  "about": [
   "What extract.py takes from the downloads. Every name here is the source's own spelling.",
   "roads: 'names' are FULLNAME values of the Census roads file; all their pieces are joined county-wide and 'box' [south, west, north, east] picks the one line that enters it. The box need not hold the road: it is the bounding box of the outlines in 'box_from' (ids of the reference table), chosen because the road runs through them and no other line of its name does. 'kind' is a first guess at the road kind of the design's section 5.3; the map file decides.",
-  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 150 m of the 'road' (a slug above) that carries it. An incline has no road.",
+  "roads, 'through': outlines of the reference table that the kept line runs through, in order along it, found by walking the line through the outlines. A test holds the line to them, so a road that comes out cut short or as some other road of its name fails.",
+  "roads, 'forks' and 'left_out': any other line of the names that ends within 100 m of the kept one without running alongside it stops the run until it is settled here, with a reason. A point [lat, lon] in 'forks' is where one record runs through a fork of the road: the record is split there so that the way on can join. A point in 'left_out' is an end of a line that is not the road. The points are the ones the stopped run printed.",
+  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road.",
   "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through or that holds a listed landmark.",
   "landmarks: FULLNAME values of the Census area-landmark file."
  ],
@@ -12,224 +14,266 @@
    "names": ["I- 376"],
    "kind": "parkway",
    "box_from": ["nb:Central Business District"],
-   "box": [40.4339, -80.0133, 40.4472, -79.99]
+   "box": [40.4339, -80.0133, 40.4472, -79.99],
+   "through": ["mu:Moon", "mu:Findlay", "mu:Robinson", "mu:Green Tree", "nb:Central Business District", "nb:Squirrel Hill South", "mu:Monroeville"]
   },
   {
    "slug": "route-28",
    "names": ["State Rte 28"],
    "kind": "parkway",
    "box_from": ["mu:Millvale"],
-   "box": [40.4694, -79.9827, 40.4956, -79.9647]
+   "box": [40.4694, -79.9827, 40.4956, -79.9647],
+   "through": ["nb:East Allegheny", "nb:Troy Hill", "mu:Millvale", "mu:Etna", "mu:Sharpsburg", "mu:Aspinwall", "mu:Harrison"]
   },
   {
    "slug": "i-279",
    "names": ["I- 279"],
    "kind": "parkway",
    "box_from": ["nb:East Allegheny"],
-   "box": [40.4503, -80.0027, 40.4613, -79.9913]
+   "box": [40.4503, -80.0027, 40.4613, -79.9913],
+   "through": ["mu:Franklin Park", "mu:Ross", "nb:Perry North", "nb:East Allegheny", "nb:North Shore", "nb:Central Business District"]
   },
   {
    "slug": "i-579",
    "names": ["I- 579", "Crosstown Blvd"],
    "kind": "parkway",
    "box_from": ["nb:Crawford-Roberts"],
-   "box": [40.4382, -79.9938, 40.4486, -79.9753]
+   "box": [40.4382, -79.9938, 40.4486, -79.9753],
+   "through": ["nb:East Allegheny", "nb:Strip District", "nb:Crawford-Roberts", "nb:Bluff"]
   },
   {
    "slug": "bigelow-blvd",
    "names": ["Bigelow Blvd"],
    "kind": "boulevard",
    "box_from": ["nb:Polish Hill"],
-   "box": [40.4528, -79.975, 40.4611, -79.9559]
+   "box": [40.4528, -79.975, 40.4611, -79.9559],
+   "through": ["nb:North Oakland", "nb:Upper Hill", "nb:Polish Hill", "nb:Central Business District"]
   },
   {
    "slug": "mcknight-rd",
    "names": ["McKnight Rd"],
    "kind": "boulevard",
    "box_from": ["mu:Ross"],
-   "box": [40.4871, -80.0648, 40.5541, -79.9856]
+   "box": [40.4871, -80.0648, 40.5541, -79.9856],
+   "through": ["mu:McCandless", "mu:Ross", "nb:Summer Hill"]
   },
   {
    "slug": "blvd-of-the-allies",
    "names": ["Blvd of the Allies"],
    "kind": "boulevard",
    "box_from": ["nb:Bluff"],
-   "box": [40.4336, -79.9959, 40.439, -79.9726]
+   "box": [40.4336, -79.9959, 40.439, -79.9726],
+   "through": ["nb:Squirrel Hill South", "nb:South Oakland", "nb:Bluff", "nb:Central Business District"]
   },
   {
    "slug": "saw-mill-run-blvd",
    "names": ["Saw Mill Run Blvd"],
    "kind": "boulevard",
    "box_from": ["nb:Overbrook"],
-   "box": [40.3739, -80.0078, 40.3957, -79.9842]
+   "box": [40.3739, -80.0078, 40.3957, -79.9842],
+   "through": ["nb:Duquesne Heights", "nb:Mount Washington", "nb:Bon Air", "nb:Overbrook", "mu:Brentwood"]
   },
   {
    "slug": "penn-ave",
    "names": ["Penn Ave"],
    "kind": "main",
    "box_from": ["nb:Strip District"],
-   "box": [40.4446, -79.9955, 40.4649, -79.968]
+   "box": [40.4446, -79.9955, 40.4649, -79.968],
+   "through": ["mu:Wilkinsburg", "nb:Point Breeze North", "nb:East Liberty", "nb:Bloomfield", "nb:Lower Lawrenceville", "nb:Strip District", "nb:Central Business District"],
+   "forks": [
+    {"at": [40.440006, -79.876386], "why": "In Wilkinsburg one record runs through this point and 40 m on to its end; the 1,465 m of Penn Ave that carry on east, to where it meets Jackson St and William Penn Hwy, start here."}
+   ]
   },
   {
    "slug": "butler-st",
    "names": ["Butler St"],
    "kind": "main",
    "box_from": ["nb:Central Lawrenceville"],
-   "box": [40.4651, -79.9672, 40.4814, -79.9349]
+   "box": [40.4651, -79.9672, 40.4814, -79.9349],
+   "through": ["nb:Lower Lawrenceville", "nb:Central Lawrenceville", "nb:Upper Lawrenceville", "nb:Stanton Heights", "nb:Morningside", "nb:Highland Park"]
   },
   {
    "slug": "fifth-ave",
    "names": ["5th Ave"],
    "kind": "main",
    "box_from": ["nb:North Oakland"],
-   "box": [40.4413, -79.9634, 40.4604, -79.9465]
+   "box": [40.4413, -79.9634, 40.4604, -79.9465],
+   "through": ["nb:Central Business District", "nb:Bluff", "nb:West Oakland", "nb:North Oakland", "nb:Squirrel Hill North", "nb:Point Breeze", "nb:Homewood West"]
   },
   {
    "slug": "forbes-ave",
    "names": ["Forbes Ave"],
    "kind": "main",
    "box_from": ["nb:Central Oakland"],
-   "box": [40.4342, -79.9621, 40.4432, -79.9489]
+   "box": [40.4342, -79.9621, 40.4432, -79.9489],
+   "through": ["nb:Central Business District", "nb:Bluff", "nb:Central Oakland", "nb:Squirrel Hill North", "nb:Squirrel Hill South", "nb:Regent Square"]
   },
   {
    "slug": "carson-st",
    "names": ["E Carson St", "W Carson St"],
    "kind": "main",
    "box_from": ["nb:South Side Flats"],
-   "box": [40.4105, -79.9989, 40.4328, -79.9543]
+   "box": [40.4105, -79.9989, 40.4328, -79.9543],
+   "through": ["mu:McKees Rocks", "nb:Esplen", "nb:South Shore", "nb:South Side Flats", "mu:Baldwin borough", "nb:Hays"],
+   "left_out": [
+    {"at": [40.393976, -79.935036], "why": "281 m coming down from the Glenwood Brg (State Rte 885) and ending 14 m beside the line in Hays: a leg to the bridge, not the street's own line."},
+    {"at": [40.393057, -79.933439], "why": "217 m from Haysglen St round to Baldwin Rd, 41 m beside the line's last stretch in Hays: a second leg of the junction where the line ends."}
+   ]
   },
   {
    "slug": "west-liberty-ave",
    "names": ["W Liberty Ave"],
    "kind": "main",
    "box_from": ["mu:Dormont"],
-   "box": [40.383, -80.0465, 40.4043, -80.0286]
+   "box": [40.383, -80.0465, 40.4043, -80.0286],
+   "through": ["nb:Bon Air", "nb:Brookline", "nb:Beechview", "mu:Dormont", "mu:Mount Lebanon"]
   },
   {
    "slug": "washington-rd",
    "names": ["Washington Rd"],
    "kind": "main",
    "box_from": ["mu:Mount Lebanon"],
-   "box": [40.351, -80.0842, 40.402, -80.0184]
+   "box": [40.351, -80.0842, 40.402, -80.0184],
+   "through": ["mu:Mount Lebanon", "mu:Bethel Park", "mu:Upper St. Clair"]
   },
   {
    "slug": "liberty-tunnel",
    "names": ["Liberty Tunl"],
    "kind": "boulevard",
    "box_from": ["nb:Mount Washington"],
-   "box": [40.413, -80.0215, 40.4398, -79.9967]
+   "box": [40.413, -80.0215, 40.4398, -79.9967],
+   "through": ["nb:Beltzhoover", "nb:Mount Washington"]
   },
   {
    "slug": "liberty-bridge",
    "names": ["Liberty Brg"],
    "kind": "boulevard",
    "box_from": ["nb:South Shore"],
-   "box": [40.4291, -80.0286, 40.445, -79.9974]
+   "box": [40.4291, -80.0286, 40.445, -79.9974],
+   "through": ["nb:Bluff", "nb:South Side Flats"]
   },
   {
    "slug": "sixth-street-bridge",
    "names": ["6th Street Brg"],
    "kind": "main",
    "box_from": ["nb:North Shore"],
-   "box": [40.4447, -80.0181, 40.4539, -79.9918]
+   "box": [40.4447, -80.0181, 40.4539, -79.9918],
+   "through": ["nb:Central Business District", "nb:North Shore"]
   },
   {
    "slug": "seventh-street-bridge",
    "names": ["7th Street Brg"],
    "kind": "main",
    "box_from": ["nb:North Shore"],
-   "box": [40.4447, -80.0181, 40.4539, -79.9918]
+   "box": [40.4447, -80.0181, 40.4539, -79.9918],
+   "through": ["nb:North Shore", "nb:Central Business District"]
   },
   {
    "slug": "ninth-street-bridge",
    "names": ["9th Street Brg"],
    "kind": "main",
    "box_from": ["nb:North Shore"],
-   "box": [40.4447, -80.0181, 40.4539, -79.9918]
+   "box": [40.4447, -80.0181, 40.4539, -79.9918],
+   "through": ["nb:Central Business District", "nb:North Shore"]
   },
   {
    "slug": "smithfield-street-bridge",
    "names": ["Smithfield Street Brg"],
    "kind": "main",
    "box_from": ["nb:South Shore"],
-   "box": [40.4291, -80.0286, 40.445, -79.9974]
+   "box": [40.4291, -80.0286, 40.445, -79.9974],
+   "through": ["nb:South Shore"]
   },
   {
    "slug": "birmingham-bridge",
    "names": ["Birmingham Brg"],
    "kind": "main",
    "box_from": ["nb:South Side Flats"],
-   "box": [40.4105, -79.9989, 40.4328, -79.9543]
+   "box": [40.4105, -79.9989, 40.4328, -79.9543],
+   "through": ["nb:South Side Flats", "nb:Bluff"]
   },
   {
    "slug": "hot-metal-bridge",
    "names": ["Hot Metal St Brg", "Hot Metal St"],
    "kind": "main",
    "box_from": ["nb:South Side Flats"],
-   "box": [40.4105, -79.9989, 40.4328, -79.9543]
+   "box": [40.4105, -79.9989, 40.4328, -79.9543],
+   "through": ["nb:South Side Flats", "nb:Hazelwood"]
   },
   {
    "slug": "highland-park-bridge",
    "names": ["Highland Park Brg"],
    "kind": "boulevard",
    "box_from": ["mu:Sharpsburg"],
-   "box": [40.4888, -79.9405, 40.4991, -79.9076]
+   "box": [40.4888, -79.9405, 40.4991, -79.9076],
+   "through": ["nb:Highland Park", "nb:Morningside"]
   },
   {
    "slug": "homestead-bridge",
    "names": ["Pgh Homestead Brg", "Homestead Brg"],
    "kind": "main",
    "box_from": ["mu:Homestead"],
-   "box": [40.3989, -79.9196, 40.4158, -79.8995]
+   "box": [40.3989, -79.9196, 40.4158, -79.8995],
+   "through": ["nb:Glen Hazel", "mu:Homestead"]
   },
   {
    "slug": "browns-hill-rd",
    "names": ["Browns Hill Rd"],
    "kind": "main",
    "box_from": ["nb:Squirrel Hill South"],
-   "box": [40.4116, -79.9499, 40.4415, -79.8986]
+   "box": [40.4116, -79.9499, 40.4415, -79.8986],
+   "through": ["nb:Hazelwood", "nb:Squirrel Hill South"]
   },
   {
    "slug": "murray-ave",
    "names": ["Murray Ave"],
    "kind": "main",
    "box_from": ["nb:Squirrel Hill South"],
-   "box": [40.4116, -79.9499, 40.4415, -79.8986]
+   "box": [40.4116, -79.9499, 40.4415, -79.8986],
+   "through": ["nb:Squirrel Hill North", "nb:Squirrel Hill South", "nb:Greenfield"]
   },
   {
    "slug": "route-837",
    "names": ["State Rte 837"],
    "kind": "main",
    "box_from": ["mu:Munhall"],
-   "box": [40.3751, -79.9179, 40.416, -79.8842]
+   "box": [40.3751, -79.9179, 40.416, -79.8842],
+   "through": ["mu:Jefferson Hills", "mu:Clairton", "mu:West Mifflin", "mu:Duquesne", "mu:Munhall", "mu:Homestead", "mu:West Homestead", "nb:South Side Flats", "nb:South Shore"]
   },
   {
    "slug": "sixteenth-street-bridge",
    "names": ["16th Street Brg"],
    "kind": "main",
    "box_from": ["nb:Strip District"],
-   "box": [40.4446, -79.9955, 40.4649, -79.968]
+   "box": [40.4446, -79.9955, 40.4649, -79.968],
+   "through": ["nb:North Shore", "nb:Strip District"]
   },
   {
    "slug": "fortieth-street-bridge",
    "names": ["Washington Crossing Brg", "Crossing Brg"],
    "kind": "main",
    "box_from": ["mu:Millvale"],
-   "box": [40.4694, -79.9827, 40.4956, -79.9647]
+   "box": [40.4694, -79.9827, 40.4956, -79.9647],
+   "through": ["mu:Millvale", "nb:Central Lawrenceville", "nb:Lower Lawrenceville"]
   },
   {
    "slug": "sixty-second-street-bridge",
    "names": ["62nd Street Brg", "Bridge St", "62nd St Brg"],
    "kind": "main",
    "box_from": ["nb:Upper Lawrenceville"],
-   "box": [40.4773, -79.9599, 40.4901, -79.9371]
+   "box": [40.4773, -79.9599, 40.4901, -79.9371],
+   "through": ["mu:Etna", "mu:Sharpsburg", "nb:Upper Lawrenceville", "nb:Morningside"],
+   "left_out": [
+    {"at": [40.493599, -79.939085], "why": "249 m of another Bridge St, from Poplar St to 62nd St, ending 19 m beside the line in Etna. Bridge St is listed only for the 107 m that carry the bridge's line on."}
+   ]
   },
   {
    "slug": "north-highland-ave",
    "names": ["N Highland Ave"],
    "kind": "main",
    "box_from": ["nb:Highland Park"],
-   "box": [40.4669, -79.9286, 40.4883, -79.906]
+   "box": [40.4669, -79.9286, 40.4883, -79.906],
+   "through": ["nb:East Liberty", "nb:Highland Park"]
   }
  ],
  "crossings": [

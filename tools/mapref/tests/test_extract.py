@@ -62,6 +62,22 @@ def doubles_back(points, apart_m=500, near_m=60) -> bool:
     return False
 
 
+def ends_in_a_hook(points, within_m=400, apart_m=150, near_m=60) -> bool:
+    """Whether either end of (lat, lon) points comes back near itself inside its last within_m."""
+    def start(some):
+        part, along = [some[0]], 0.0
+        for a, b in zip(some, some[1:]):
+            span = length_m([a, b])
+            if along + span >= within_m:
+                t = (within_m - along) / span
+                return part + [(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))]
+            part.append(b)
+            along += span
+        return part
+
+    return doubles_back(start(points), apart_m, near_m) or doubles_back(start(points[::-1]), apart_m, near_m)
+
+
 def distance_to_line_m(point, points) -> float:
     """From a (lat, lon) point to the nearest place on (lat, lon) points."""
     (p,), flat = metres([point]), metres(points)
@@ -142,6 +158,77 @@ class SelectRoadTest(unittest.TestCase):
         self.assertIn("Park Dr", str(caught.exception))
         self.assertIn("turns back", str(caught.exception))
 
+    def test_a_loop_record_gives_one_carriageway_and_the_road_runs_on_at_both_ends(self):
+        # One closed record holds both carriageways. It starts part-way along one of them, the
+        # road runs on from the fork at its east end, and a last block leaves it just before
+        # the turn at its west end.
+        fork, block = (3000, 0), (50, 30)
+        loop = line((2800, 30), (1500, 30), block, (15, 25), (0, 15), (15, 5), (60, 0), (1500, 0), (2800, 0),
+                    fork, (2900, 25), (2800, 30))
+        onward = line(fork, (3400, -100), (3800, -300))
+        last_block = line(block, (-100, -60))
+        chosen, dropped = extract.select_road({"Blvd": [loop, onward, last_block]}, ["Blvd"], BOX)
+        self.assertEqual({chosen[0], chosen[-1]}, {onward[-1], last_block[-1]})
+        self.assertIn(at(*fork), chosen)
+        self.assertIn(at(*block), chosen)
+        there = [(lat, lon) for lon, lat in chosen]
+        self.assertFalse(doubles_back(there))
+        self.assertFalse(ends_in_a_hook(there))
+        self.assertGreater(dropped, 2500)
+
+    def test_a_loop_at_the_end_of_a_road_leaves_no_hook(self):
+        # Two carriageways meet, the road runs on as one piece, and it ends in a closed record
+        # of both carriageways that starts beside its far turn.
+        turn = (-10, 0)
+        west = line((-20, 3200), (-20, 1900), (0, 1700))
+        east = line((20, 3190), (20, 1900), (0, 1700))
+        single = line((0, 1700), (0, 1100))
+        loop = line((25, 90), (20, 600), (0, 1100), (-20, 600), (-20, 100), turn, (25, 90))
+        chosen, _ = extract.select_road({"I- 1": [loop, single, west, east]}, ["I- 1"], BOX)
+        self.assertIn(chosen[0], (west[0], east[0]))
+        self.assertEqual(chosen[-1], at(*turn))
+        self.assertFalse(ends_in_a_hook([(lat, lon) for lon, lat in chosen]))
+
+    def test_a_line_that_ends_in_a_hook_fails(self):
+        # Too short a way back to count as a second carriageway, and no way to tell which
+        # part is the road.
+        hooked = line((0, 0), (1000, 0), (1000, 100), (950, 100), (950, 10))
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road({"Main St": [hooked]}, ["Main St"], BOX)
+        self.assertIn("comes back beside itself", str(caught.exception))
+
+    def test_a_continuation_that_does_not_join_fails_with_it(self):
+        # The record runs 40 m past the fork, so the road's way on cannot join end to end. It
+        # lies outside the box.
+        road = line((-500, 0), (1500, 0), (1515, -37))
+        onward = line((1500, 0), (3000, 0))
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road({"Penn Ave": [road, onward]}, ["Penn Ave"], BOX)
+        self.assertIn("Penn Ave", str(caught.exception))
+        self.assertIn("1500 m from", str(caught.exception))
+        self.assertIn("forks", str(caught.exception))
+
+    def test_a_fork_given_for_the_road_lets_it_carry_on(self):
+        road = line((-500, 0), (1500, 0), (1515, -37))
+        onward = line((1500, 0), (3000, 0))
+        chosen, _ = extract.select_road({"Penn Ave": [road, onward]}, ["Penn Ave"], BOX, forks=[at(1500, 0)])
+        self.assertEqual(chosen, line((-500, 0), (1500, 0), (3000, 0)))
+
+    def test_a_line_left_out_for_the_road_is_accepted(self):
+        road = line((-500, 0), (1500, 0))
+        leg = line((1400, 20), (1400, 400))
+        with self.assertRaises(ValueError):
+            extract.select_road({"Carson St": [road, leg]}, ["Carson St"], BOX)
+        chosen, _ = extract.select_road({"Carson St": [road, leg]}, ["Carson St"], BOX, left_out=[at(1400, 20)])
+        self.assertEqual(chosen, road)
+
+    def test_a_fork_or_a_leaving_out_that_fits_nothing_fails(self):
+        road = line((-500, 0), (1500, 0))
+        for settled in ({"forks": [at(700, 0)]}, {"left_out": [at(1400, 20)]}):
+            with self.assertRaises(ValueError) as caught:
+                extract.select_road({"Main St": [road]}, ["Main St"], BOX, **settled)
+            self.assertIn("Main St", str(caught.exception))
+
     def test_a_stretch_listed_under_two_names_counts_once(self):
         route = line((0, 0), (400, 0), (800, 0))
         street = line((400, 0), (800, 0), (1200, 0))
@@ -186,6 +273,39 @@ class TableTest(unittest.TestCase):
         self.assertTrue(any(entry["kind"] == "parkway" for entry in self.listed["roads"]))
         for road in self.roads.values():
             self.assertFalse(doubles_back(road["line"]), road["id"])
+
+    def test_no_road_ends_in_a_hook(self):
+        for road in self.roads.values():
+            self.assertFalse(ends_in_a_hook(road["line"]), road["id"])
+
+    def test_every_road_runs_through_the_places_listed_for_it(self):
+        outlines = {**by_id("neighborhoods.json"), **by_id("municipalities.json")}
+        for entry in self.listed["roads"]:
+            road = self.roads["road:" + entry["slug"]]["line"]
+            places = []  # every 25 m along the line
+            for (lat1, lon1), (lat2, lon2) in zip(road, road[1:]):
+                steps = max(1, math.ceil(length_m([(lat1, lon1), (lat2, lon2)]) / 25))
+                places += [(lat1 + (lat2 - lat1) * n / steps, lon1 + (lon2 - lon1) * n / steps) for n in range(steps)]
+            places.append(tuple(road[-1]))
+            self.assertTrue(entry["through"], entry["slug"])
+            reached = []
+            for name in entry["through"]:
+                inside_it = [n for n, place in enumerate(places) if inside(place, outlines[name]["outline"])]
+                self.assertTrue(inside_it, f"{entry['slug']} does not run through {name}")
+                reached.append(inside_it[0])
+            # In the order listed, whichever way the line happens to point.
+            self.assertIn(reached, (sorted(reached), sorted(reached, reverse=True)), entry["slug"])
+
+    def test_every_fork_and_every_line_left_out_has_a_reason(self):
+        for entry in self.listed["roads"]:
+            for settled in entry.get("forks", []) + entry.get("left_out", []):
+                self.assertGreater(len(settled["why"]), 40, entry["slug"])
+
+    def test_bigelow_boulevard_reaches_oakland_and_forbes_avenue(self):
+        bigelow, forbes = self.roads["road:bigelow-blvd"]["line"], self.roads["road:forbes-ave"]["line"]
+        oakland = by_id("neighborhoods.json")["nb:North Oakland"]["outline"]
+        self.assertTrue(any(inside(place, oakland) for place in bigelow))
+        self.assertLess(min(distance_to_line_m(end, forbes) for end in (bigelow[0], bigelow[-1])), 30)
 
     def test_every_box_is_the_box_of_the_outlines_it_names(self):
         outlines = {**by_id("neighborhoods.json"), **by_id("municipalities.json")}
@@ -323,7 +443,7 @@ class DownloadsTest(unittest.TestCase):
     def test_every_listed_road_is_one_joined_line(self):
         table = by_id("roads.json")
         for entry in self.listed["roads"]:
-            chosen, _ = extract.select_road(self.pieces, entry["names"], entry["box"])
+            chosen, _ = extract.select_listed(self.pieces, entry)
             self.assertGreaterEqual(length_m([(lat, lon) for lon, lat in chosen]), 300, entry["slug"])
             # The committed line is this one, simplified: the table and the list are in step.
             stored = table["road:" + entry["slug"]]["line"]
