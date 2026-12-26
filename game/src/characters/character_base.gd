@@ -48,6 +48,9 @@ var _vehicle_query := PhysicsShapeQueryParameters3D.new()
 var _parting: Array[CharacterBase] = []
 ## How vehicles driving slowly into him move him this tick: see `give_way()`.
 var _giving_way := Vector3.ZERO
+## The highest his feet have been since they last left the ground, m: what he falls from. No
+## height at all (`-INF`) while he stands on something, and after anything but falling moved him.
+var _fall_top := -INF
 
 
 ## The character a collider belongs to, or null: his standing capsule (the character itself),
@@ -211,6 +214,7 @@ func put_back(at: Transform3D) -> void:
 ## step, at whatever speed that takes, and it bats away what is in between. Out of the physics
 ## world for the move, he simply appears at the new spot.
 func move_to(point: Vector3) -> void:
+	_fall_top = -INF    # he was put here: he did not fall here
 	var rid := get_rid()
 	var space := PhysicsServer3D.body_get_space(rid)
 	PhysicsServer3D.body_set_space(rid, RID())
@@ -239,12 +243,14 @@ func part_from_those_he_overlaps() -> void:
 			other.add_collision_exception_with(self)
 
 
-## Going limp and standing up again both start from nothing: no slide, no stagger, no jump.
+## Going limp and standing up again both start from nothing: no slide, no stagger, no jump, and
+## no height fallen from. So do getting into a vehicle and out of it, and being put back.
 func _stop_dead() -> void:
 	velocity = Vector3.ZERO
 	_giving_way = Vector3.ZERO
 	_stagger_left = 0.0
 	_jumping = false
+	_fall_top = -INF
 
 
 ## The test area this character is in: an ancestor, or a child of one (the main scene keeps
@@ -309,16 +315,37 @@ func _move(delta: float) -> void:
 				rig.play(&"jump")
 	velocity.y -= gravity * delta
 
+	var falling := velocity    # a vehicle under him is about to take the way down out of it
 	_stop_at_vehicles(delta)
 	var before := velocity
 	move_and_slide()
 	_after_slide(before, delta)
+	if _lands_hard(falling):
+		return    # limp: `knockdown` has the body
 
 	if _jumping and _is_grounded():
 		_jumping = false
 		if attacker.phase == Attacker.Phase.IDLE:    # an attack plays on, and ends by itself
 			rig.play(&"idle")    # `jump` holds until another key is played
 	rig.set_locomotion(Vector2(velocity.x, velocity.z).length())
+
+
+## Keeps count of how far he has fallen, and sends him limp if he has just landed from
+## `ragdoll.hard_fall_height` or more: true if it did. `falling` is the velocity he came down
+## with. It goes by the height alone, from the highest point since his feet left the ground, so a
+## jump, a kerb, a flight of steps taken at a run and a change of `player.gravity` are not falls.
+## Nobody is hurt by it: it is a knockdown like any other, and he gets up.
+func _lands_hard(falling: Vector3) -> bool:
+	if not _is_grounded():
+		_fall_top = maxf(_fall_top, global_position.y)
+		return false
+	var fell := _fall_top - global_position.y
+	_fall_top = -INF
+	if fell < Tunables.f(&"ragdoll", &"hard_fall_height"):
+		return false
+	knockdown.knock_down(falling * Tunables.f(&"ragdoll", &"body_mass"),
+		global_position + Vector3.UP * HEIGHT * 0.5)
+	return knockdown.state != Knockdown.State.STANDING
 
 
 ## Metres between the surface of his capsule and that of `other`: negative if they overlap.

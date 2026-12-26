@@ -710,3 +710,105 @@ func test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back() -> void:
 		return lost.is_empty()
 	await _within(120.0, all_back)
 	assert_eq(lost, [] as Array[String], "still not back on their routes")
+
+
+# --- A hard fall
+
+func _count_falls(player: Player) -> Array[int]:
+	var falls: Array[int] = [0]
+	player.knockdown.went_limp.connect(func() -> void: falls[0] += 1)
+	return falls
+
+## True if the standing capsule of `who` touches `vehicle`.
+func _is_inside(who: CharacterBase, vehicle: Vehicle) -> bool:
+	var capsule: CollisionShape3D = who.get_node("Capsule")
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = capsule.shape
+	query.transform = capsule.global_transform
+	query.collision_mask = Layers.VEHICLE
+	for hit in who.get_world_3d().direct_space_state.intersect_shape(query):
+		if hit["collider"] == vehicle:
+			return true
+	return false
+
+## What the playtest sheet asks the owner to try: he walks off, goes limp where he lands with the
+## camera on him, gets up, and walks on where he is steered.
+func test_stepping_off_the_steps_or_the_side_of_the_hill_he_goes_limp_and_gets_up() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	var rig: CameraRig = main.camera_rig
+	player.use_input = false
+	var falls := _count_falls(player)
+	var steps_y := TestArea.STEPS_RISE * (TestArea.STEPS_FOOT_Z + 31.5) / TestArea.STEPS_RUN
+	# Where he starts, and which way he is steered once he is up again (the camera's yaw, degrees).
+	var places: Dictionary[String, Array] = {
+		"off the steps, through the gap between the houses just below the landing":
+			[Vector3(8.1, steps_y + 0.05, -31.5), -90.0],
+		"off the east side of the hill":
+			[Vector3(6.6, main.area._hill_y(-80.0) + TestArea.CURB_H + 0.05, -80.0), 180.0],
+	}
+	for what in places:
+		falls[0] = 0
+		player.put_back(Transform3D(Basis(Vector3.UP, -PI * 0.5), places[what][0]))
+		rig.yaw_deg = -90.0    # east, off the edge
+		await wait_physics_frames(30)
+		assert_true(player.is_on_floor(), what)
+		var top := player.global_position.y
+		player.intent.move = Vector2(0, 1)
+		assert_true(await _within(6.0, func() -> bool: return player.knockdown.state == Knockdown.State.LIMP),
+			"%s: limp" % what)
+		player.intent.move = Vector2.ZERO
+		assert_eq(falls[0], 1, what)
+		gut.p("    %s: fell %.1f m" % [what, top - player.knockdown.hips_position().y])
+		assert_gt(top - player.knockdown.hips_position().y, 3.0, "%s: at the bottom of a fall" % what)
+		assert_eq(rig.mode, CameraRig.Mode.LIMP, what)
+		assert_eq(rig.target, player.knockdown.follow_node(), what)
+		await wait_physics_frames(30)
+		assert_lt(rig.camera.global_position.distance_to(player.knockdown.hips_position()),
+			Tunables.f(&"camera", &"limp_distance") + 1.0, "%s: the camera is with him" % what)
+		assert_true(await _within(8.0, func() -> bool: return player.knockdown.state == Knockdown.State.STANDING),
+			"%s: up again" % what)
+		assert_eq(rig.mode, CameraRig.Mode.FOOT, what)
+		assert_eq(rig.target, player, what)
+		await wait_physics_frames(60)
+		assert_true(player.is_controllable(), what)
+		assert_true(player.is_on_floor(), what)
+		rig.yaw_deg = places[what][1]
+		var from := player.global_position
+		player.intent.move = Vector2(0, 1)
+		await wait_physics_frames(240)
+		player.intent.move = Vector2.ZERO
+		assert_gt(_level(player.global_position - from).length(), 1.0, "%s: he walks on" % what)
+		assert_eq(falls[0], 1, "%s: floored once" % what)
+
+func test_the_reset_key_in_mid_fall_leaves_him_standing_at_his_spawn() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	var falls := _count_falls(player)
+	player.put_back(Transform3D(Basis.IDENTITY, Vector3(20, 12, 20)))
+	await wait_physics_frames(60)
+	assert_between(player.global_position.y, 9.0, 11.5, "in mid-fall")
+	_key(true, KEY_R)
+	await wait_physics_frames(3)
+	await _assert_player_is_back(main)
+	assert_eq(falls[0], 0, "he was put there: he did not land there")
+
+## However he got under the ground: being brought back from below the world is not a landing.
+func test_fallen_below_the_world_from_a_height_he_is_brought_back_standing() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	player.use_input = false
+	var falls := _count_falls(player)
+	player.put_back(Transform3D(Basis.IDENTITY, Vector3(20, 12, 20)))
+	await wait_physics_frames(40)
+	assert_gt(player.global_position.y, 9.0, "in mid-fall")
+	player.global_position = Vector3(20, -3, 20)    # as if the ground had not held him
+	assert_true(await _within(3.0, func() -> bool:
+		return player.is_on_floor() and player.global_position.y > -0.5), "back on the ground")
+	await wait_physics_frames(240)
+	assert_eq(falls[0], 0, "never went limp")
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+	assert_true(player.is_controllable())
+	assert_true(player.is_on_floor())
+	assert_lt(_level(player.global_position - Vector3(20, 0, 20)).length(), 2.0, "where he fell through")
+

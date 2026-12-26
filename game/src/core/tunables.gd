@@ -85,6 +85,7 @@ const DEFAULTS: Dictionary = {
 		"vehicle_nudge_speed": {"value": 1.5, "min": 0.5, "max": 4.0, "step": 0.1, "unit": "m/s"},
 		"vehicle_lift": {"value": 0.2, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
 		"vehicle_side_throw": {"value": 0.3, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
+		"hard_fall_height": {"value": 3.0, "min": 2.0, "max": 30.0, "step": 0.5, "unit": "m"},
 	},
 	"npc": {
 		"walk_speed": {"value": 1.3, "min": 0.5, "max": 3.0, "step": 0.05, "unit": "m/s"},
