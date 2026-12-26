@@ -10,11 +10,13 @@ extends Node
 
 ## Everything else that is not Godot's own (`ui_*`) is let go and blocked.
 const NOT_GAMEPLAY: Array[StringName] = [&"pause", &"toggle_tuning_panel"]
+const STILL_HELD := -1
 
 static var input_blocked: bool = false
 ## Actions that were still being held as they were let go. A held key repeats and a held trigger
-## or stick trembles, and each of those events would press the action again.
-static var _held_back: Array[StringName] = []
+## or stick trembles, and each of those events would press the action again. The value is the
+## physics tick on which it was found to be up or at rest, STILL_HELD until then.
+static var _held_back: Dictionary[StringName, int] = {}
 ## The last event of every key, and of every axis of every gamepad. What `Input` itself knows is
 ## forgotten when the window loses the focus, though the trigger is still held.
 static var _last: Dictionary[Vector3i, InputEvent] = {}
@@ -59,13 +61,13 @@ func _input(event: InputEvent) -> void:
 		var was_down: bool = _last.has(source) and _last[source].is_pressed()
 		_last[source] = key
 		if key.pressed and not key.echo:    # a fresh press, whatever else is held
-			for action: StringName in _held_back.duplicate():
+			for action: StringName in _held_back.keys():
 				if key.is_action(action):
 					_held_back.erase(action)
 		elif key.pressed and not was_down:    # down since before the window was back
 			for action in _gameplay_actions():
 				if key.is_action(action):
-					_held_back.append(action)
+					_held_back[action] = STILL_HELD
 
 
 ## Blocks input and frees the mouse whenever `menu` is visible. It must live as long as this does.
@@ -94,11 +96,21 @@ func wanted_mouse_mode() -> Input.MouseMode:
 ## `InputReader` calls this before it reads: what has been held since before the last `_let_go()`
 ## stays let go until it has been up, or at rest.
 static func hold_back() -> void:
-	for action: StringName in _held_back.duplicate():
-		if _is_held(action):
-			Input.action_release(action)
-		else:
+	var tick := Engine.get_physics_frames()
+	for action: StringName in _held_back.keys():
+		var up_at := _held_back[action]
+		if up_at != STILL_HELD and tick > up_at:
 			_held_back.erase(action)
+		elif _is_held(action):
+			Input.action_release(action)
+		elif up_at == STILL_HELD:
+			_held_back[action] = tick    # its last repeat may have come on this very tick
+
+
+## True if a press of `action` seen on this tick is only a held key repeating. Releasing the
+## action does not undo that: `Input.is_action_just_pressed()` stays true for the tick.
+static func is_held_back(action: StringName) -> bool:
+	return _held_back.has(action)
 
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:
@@ -115,7 +127,7 @@ static func _let_go() -> void:
 	for action in _gameplay_actions():
 		Input.action_release(action)
 		if _is_held(action):
-			_held_back.append(action)
+			_held_back[action] = STILL_HELD
 
 
 static func _gameplay_actions() -> Array[StringName]:

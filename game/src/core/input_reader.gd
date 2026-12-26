@@ -17,10 +17,10 @@ static func read_player() -> PlayerIntent:
 	intent.look = Input.get_vector(&"look_left", &"look_right", &"look_down", &"look_up") \
 		* Tunables.f(&"camera", &"stick_sens") / Engine.physics_ticks_per_second
 	intent.run = Input.is_action_pressed(&"run")
-	intent.jump = Input.is_action_just_pressed(&"jump")
-	intent.interact = Input.is_action_just_pressed(&"interact")
+	intent.jump = _just_pressed(&"jump")
+	intent.interact = _just_pressed(&"interact")
 	for action: StringName in ATTACKS:
-		if Input.is_action_just_pressed(action):
+		if _just_pressed(action):
 			intent.attack = ATTACKS[action]
 	return intent
 
@@ -35,3 +35,8 @@ static func read_drive() -> DriveIntent:
 	intent.steer = Input.get_axis(&"steer_left", &"steer_right")
 	intent.handbrake = Input.is_action_pressed(&"handbrake")
 	return intent
+
+
+## Call `FocusGuard.hold_back()` first.
+static func _just_pressed(action: StringName) -> bool:
+	return Input.is_action_just_pressed(action) and not FocusGuard.is_held_back(action)

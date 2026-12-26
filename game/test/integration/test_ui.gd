@@ -36,7 +36,7 @@ func before_each() -> void:
 func after_each() -> void:
 	get_tree().paused = false
 	get_window().size = _window_size
-	for key: Key in [KEY_W, KEY_F1, KEY_ESCAPE]:
+	for key: Key in [KEY_W, KEY_SPACE, KEY_E, KEY_F, KEY_F1, KEY_ESCAPE]:
 		_key(key, false)
 	for axis: JoyAxis in [JOY_AXIS_TRIGGER_RIGHT, JOY_AXIS_LEFT_Y]:
 		_axis(axis, 0.0)
@@ -403,6 +403,86 @@ func test_a_key_first_pressed_while_blocked_does_nothing_until_pressed_again() -
 	await wait_process_frames(2)
 	panel.close()
 	assert_eq(InputReader.read_drive().throttle, 0.0)
+
+## How many of the next `count` ticks report a jump, an interact or a shove. While `held` is
+## a key, it repeats every fourth tick.
+func _fires(count: int, held: Key = KEY_NONE) -> int:
+	var fires := 0
+	for i in count:
+		if held != KEY_NONE and i % 4 == 0:
+			_key(held, true, true)
+		await get_tree().physics_frame
+		var intent := InputReader.read_player()
+		if intent.jump or intent.interact or intent.attack != &"":
+			fires += 1
+		if held != KEY_NONE:
+			assert_false(InputReader.read_drive().handbrake)
+	return fires
+
+## `block` takes control away and `unblock` gives it back.
+func _hold_through(code: Key, block: Callable, unblock: Callable) -> void:
+	_key(code, true)
+	assert_eq(await _fires(8), 1, "the press before")
+	block.call()
+	assert_eq(await _fires(24, code), 0, "blocked")
+	unblock.call()
+	assert_eq(await _fires(48, code), 0, "handed back, still held")
+	# The last repeat and the key-up can come together when the frame rate is low.
+	_key(code, true, true)
+	_key(code, false)
+	assert_eq(await _fires(8), 0, "let go")
+	_key(code, true)
+	assert_eq(await _fires(24), 1, "pressed again")
+	_key(code, false)
+
+func _lose_focus() -> void:
+	guard.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+
+func _regain_focus() -> void:
+	guard.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+
+func test_jump_held_through_the_panel_fires_only_when_pressed_again() -> void:
+	await _hold_through(KEY_SPACE, panel.open, panel.close)
+
+func test_interact_held_through_the_panel_fires_only_when_pressed_again() -> void:
+	await _hold_through(KEY_E, panel.open, panel.close)
+
+func test_shove_held_through_the_panel_fires_only_when_pressed_again() -> void:
+	await _hold_through(KEY_F, panel.open, panel.close)
+
+func test_jump_held_through_a_focus_loss_fires_only_when_pressed_again() -> void:
+	await _hold_through(KEY_SPACE, _lose_focus, _regain_focus)
+
+func test_interact_held_through_a_focus_loss_fires_only_when_pressed_again() -> void:
+	await _hold_through(KEY_E, _lose_focus, _regain_focus)
+
+func test_shove_held_through_a_focus_loss_fires_only_when_pressed_again() -> void:
+	await _hold_through(KEY_F, _lose_focus, _regain_focus)
+
+func test_he_does_not_jump_after_the_panel_closes_with_space_held() -> void:
+	_build_world()
+	await _ticks(30)
+	assert_true(player.is_on_floor())
+	var ground := player.global_position.y
+	panel.open()
+	player.use_input = true
+	_key(KEY_SPACE, true)
+	await _ticks(10)
+	panel.close()
+	var highest := ground
+	for i in 120:
+		if i % 4 == 0:
+			_key(KEY_SPACE, true, true)
+		await get_tree().physics_frame
+		highest = maxf(highest, player.global_position.y)
+	assert_almost_eq(highest, ground, 0.02)
+	_key(KEY_SPACE, false)
+	await _ticks(2)
+	_key(KEY_SPACE, true)
+	for i in 60:
+		await get_tree().physics_frame
+		highest = maxf(highest, player.global_position.y)
+	assert_gt(highest - ground, 0.3, "pressed again, he jumps")
 
 ## The other window gets the key-up, so this one never hears of it.
 func test_a_key_let_go_while_the_window_is_away_does_not_block_the_trigger() -> void:
