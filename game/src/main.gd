@@ -81,8 +81,11 @@ func respawn_all() -> void:
 func _bring_back_what_left() -> void:
 	for vehicle in _vehicle_spawns:
 		if not area.contains(vehicle.global_position):
-			_empty(vehicle)
+			var had_driver := _empty(vehicle)
 			_park(vehicle, _free_place(vehicle))
+			if had_driver:
+				# Beside whatever stands on his spawn, not inside it.
+				player.put_back(area.spawn_point(&"player"))
 	for prop in area.props:
 		if not area.contains(prop.global_position) and prop.is_home_free():
 			prop.put_back()
@@ -97,9 +100,13 @@ func _bring_back(who: CharacterBase) -> void:
 		who.put_back(Transform3D(Basis(Vector3.UP, who.facing_yaw), area.nearest_safe_point(who.global_position)))
 
 
-func _empty(vehicle: Vehicle) -> void:
-	if vehicle != null:
-		vehicle.release_driver(area.spawn_point(&"player"))
+## Gets the driver of `vehicle` out and stands him at the player's spawn, whatever is there: put
+## him back properly once the vehicles are where they are going. True if there was a driver.
+func _empty(vehicle: Vehicle) -> bool:
+	if vehicle == null or not is_instance_valid(vehicle.driver):
+		return false
+	vehicle.release_driver(area.spawn_point(&"player"))
+	return true
 
 
 func _park(vehicle: Vehicle, at: Transform3D) -> void:

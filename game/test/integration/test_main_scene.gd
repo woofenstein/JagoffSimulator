@@ -812,3 +812,31 @@ func test_fallen_below_the_world_from_a_height_he_is_brought_back_standing() -> 
 	assert_true(player.is_on_floor())
 	assert_lt(_level(player.global_position - Vector3(20, 0, 20)).length(), 2.0, "where he fell through")
 
+
+# --- Brought back with something standing on his spawn
+
+func test_leaving_the_area_on_the_bike_with_a_car_on_his_spawn_he_stands_clear_of_the_car() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	var car: RaycastCar = main.cars[1]
+	var spawn: Transform3D = main.area.spawn_point(&"player")
+	player.use_input = false
+	player.put_back(main.bike.exit_transform())
+	car.place(spawn)
+	await wait_physics_frames(120)
+	assert_true(main.bike.enter(player))
+	main.bike.place(Transform3D(Basis.IDENTITY, Vector3(0, 1, 130)))
+	await wait_physics_frames(3)
+	assert_null(player.vehicle)
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+	assert_false(_is_inside(player, car), "not inside the car")
+	await wait_physics_frames(240)
+	gut.p("    he stands %.2f m from his spawn" % player.global_position.distance_to(spawn.origin))
+	assert_false(_is_inside(player, car), "still not, two seconds on")
+	assert_between(player.global_position.distance_to(spawn.origin), 1.0, 5.0, "beside it")
+	assert_true(player.is_controllable())
+	assert_true(player.is_on_floor())
+	assert_eq(main.camera_rig.target, player)
+	assert_eq(main.camera_rig.mode, CameraRig.Mode.FOOT)
+	_assert_parked_at(car, spawn)
+	_assert_parked_at(main.bike, main.area.spawn_point(&"bike"))
