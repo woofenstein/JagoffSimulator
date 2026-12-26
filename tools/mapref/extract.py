@@ -68,10 +68,11 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     ValueError naming every candidate.
 
     So does any other line of the names, anywhere, that ends within LOOSE_END_M of the kept one
-    without running alongside it: it may be the road carrying on. Each has to be settled by a
-    (lon, lat) point. One in forks is where a record runs through a fork of the road: the
-    record is split there, so that the way on can join. One in left_out is an end of a line
-    that is not the road. A point that settles nothing raises too.
+    without running alongside it, and any part cut off at a turn that does not end beside the
+    kept line: it may be the road carrying on. Each has to be settled by a (lon, lat) point.
+    One in forks is where a record runs through a fork of the road: the record is split there,
+    so that the way on can join. One in left_out is an end of a line that is not the road. A
+    point that settles nothing raises too.
     """
     label = " / ".join(names)
     south, west, north, east = box
@@ -104,14 +105,18 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     others = [chain for chain in chains if chain is not kept]
     loose = [chain for chain in others if not beside.runs_along(chain)
              and min(_distance_m(chain[0], kept), _distance_m(chain[-1], kept)) <= LOOSE_END_M]
+    # A part cut off at a turn ends beside the kept line, unless something joined to it runs on.
+    loose += [part for part in cut_off if beside.runs_along(part)
+              and max(_distance_m(part[0], kept), _distance_m(part[-1], kept)) > TURN_NEAR_M]
     unsettled = [chain for chain in loose
                  if not any(_same_place(end, point) for end in (chain[0], chain[-1]) for point in left_out)]
     if unsettled:
         candidates = "; ".join(_described(chain) for chain in unsettled)
-        raise ValueError(f"{label}: kept {_described(kept)}, but {len(unsettled)} more of the name end within "
-                         f"{LOOSE_END_M} m of it and neither join it nor run alongside it: {candidates}. Give the "
-                         "point where a record runs through the fork in 'forks', or an end of a line that is "
-                         "not the road in 'left_out'")
+        raise ValueError(f"{label}: kept {_described(kept)}, but {len(unsettled)} more of the name may be the road "
+                         f"carrying on: {candidates}. Each ends within {LOOSE_END_M} m of the kept line without "
+                         "running alongside it, or was cut off at a turn and runs on past it. Give the point "
+                         "where a record runs through the fork in 'forks', or an end of a line that is not the "
+                         "road in 'left_out'")
     for point in left_out:
         if not any(_same_place(end, point) for chain in loose for end in (chain[0], chain[-1])):
             raise ValueError(f"{label}: nothing to leave out ends at ({point[1]:.6f}, {point[0]:.6f})")

@@ -208,6 +208,21 @@ class SelectRoadTest(unittest.TestCase):
         self.assertIn("1500 m from", str(caught.exception))
         self.assertIn("forks", str(caught.exception))
 
+    def test_a_part_cut_off_at_a_turn_that_runs_on_past_the_kept_line_fails(self):
+        # The longer part at the turn is the second carriageway with a side road joined to its
+        # end, so the part set aside is the road itself, and its first 300 m have no line beside
+        # them. Leaving that part out has to be said.
+        road = line((0, 0), (2000, 0))
+        back = line((2000, 0), (2030, 15), (2000, 30), (300, 30))
+        side = line((300, 30), (300, 400))
+        pieces = {"Blvd": [road, back, side]}
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road(pieces, ["Blvd"], BOX)
+        self.assertIn("2034 m from", str(caught.exception))
+        chosen, dropped = extract.select_road(pieces, ["Blvd"], BOX, left_out=[at(0, 0)])
+        self.assertEqual({chosen[0], chosen[-1]}, {at(2030, 15), at(300, 400)})
+        self.assertAlmostEqual(dropped, 2034, delta=1)
+
     def test_a_fork_given_for_the_road_lets_it_carry_on(self):
         road = line((-500, 0), (1500, 0), (1515, -37))
         onward = line((1500, 0), (3000, 0))
