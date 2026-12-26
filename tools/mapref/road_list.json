@@ -1,0 +1,339 @@
+{
+ "about": [
+  "What extract.py takes from the downloads. Every name here is the source's own spelling.",
+  "roads: 'names' are FULLNAME values of the Census roads file; all their pieces are joined county-wide and 'box' [south, west, north, east] picks the one line that enters it. The box need not hold the road: it is the bounding box of the outlines in 'box_from' (ids of the reference table), chosen because the road runs through them and no other line of its name does. 'kind' is a first guess at the road kind of the design's section 5.3; the map file decides.",
+  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 150 m of the 'road' (a slug above) that carries it. An incline has no road.",
+  "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through or that holds a listed landmark.",
+  "landmarks: FULLNAME values of the Census area-landmark file."
+ ],
+ "roads": [
+  {
+   "slug": "i-376",
+   "names": ["I- 376"],
+   "kind": "parkway",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.4339, -80.0133, 40.4472, -79.99]
+  },
+  {
+   "slug": "route-28",
+   "names": ["State Rte 28"],
+   "kind": "parkway",
+   "box_from": ["mu:Millvale"],
+   "box": [40.4694, -79.9827, 40.4956, -79.9647]
+  },
+  {
+   "slug": "i-279",
+   "names": ["I- 279"],
+   "kind": "parkway",
+   "box_from": ["nb:East Allegheny"],
+   "box": [40.4503, -80.0027, 40.4613, -79.9913]
+  },
+  {
+   "slug": "i-579",
+   "names": ["I- 579", "Crosstown Blvd"],
+   "kind": "parkway",
+   "box_from": ["nb:Crawford-Roberts"],
+   "box": [40.4382, -79.9938, 40.4486, -79.9753]
+  },
+  {
+   "slug": "bigelow-blvd",
+   "names": ["Bigelow Blvd"],
+   "kind": "boulevard",
+   "box_from": ["nb:Polish Hill"],
+   "box": [40.4528, -79.975, 40.4611, -79.9559]
+  },
+  {
+   "slug": "mcknight-rd",
+   "names": ["McKnight Rd"],
+   "kind": "boulevard",
+   "box_from": ["mu:Ross"],
+   "box": [40.4871, -80.0648, 40.5541, -79.9856]
+  },
+  {
+   "slug": "blvd-of-the-allies",
+   "names": ["Blvd of the Allies"],
+   "kind": "boulevard",
+   "box_from": ["nb:Bluff"],
+   "box": [40.4336, -79.9959, 40.439, -79.9726]
+  },
+  {
+   "slug": "saw-mill-run-blvd",
+   "names": ["Saw Mill Run Blvd"],
+   "kind": "boulevard",
+   "box_from": ["nb:Overbrook"],
+   "box": [40.3739, -80.0078, 40.3957, -79.9842]
+  },
+  {
+   "slug": "penn-ave",
+   "names": ["Penn Ave"],
+   "kind": "main",
+   "box_from": ["nb:Strip District"],
+   "box": [40.4446, -79.9955, 40.4649, -79.968]
+  },
+  {
+   "slug": "butler-st",
+   "names": ["Butler St"],
+   "kind": "main",
+   "box_from": ["nb:Central Lawrenceville"],
+   "box": [40.4651, -79.9672, 40.4814, -79.9349]
+  },
+  {
+   "slug": "fifth-ave",
+   "names": ["5th Ave"],
+   "kind": "main",
+   "box_from": ["nb:North Oakland"],
+   "box": [40.4413, -79.9634, 40.4604, -79.9465]
+  },
+  {
+   "slug": "forbes-ave",
+   "names": ["Forbes Ave"],
+   "kind": "main",
+   "box_from": ["nb:Central Oakland"],
+   "box": [40.4342, -79.9621, 40.4432, -79.9489]
+  },
+  {
+   "slug": "carson-st",
+   "names": ["E Carson St", "W Carson St"],
+   "kind": "main",
+   "box_from": ["nb:South Side Flats"],
+   "box": [40.4105, -79.9989, 40.4328, -79.9543]
+  },
+  {
+   "slug": "west-liberty-ave",
+   "names": ["W Liberty Ave"],
+   "kind": "main",
+   "box_from": ["mu:Dormont"],
+   "box": [40.383, -80.0465, 40.4043, -80.0286]
+  },
+  {
+   "slug": "washington-rd",
+   "names": ["Washington Rd"],
+   "kind": "main",
+   "box_from": ["mu:Mount Lebanon"],
+   "box": [40.351, -80.0842, 40.402, -80.0184]
+  },
+  {
+   "slug": "liberty-tunnel",
+   "names": ["Liberty Tunl"],
+   "kind": "boulevard",
+   "box_from": ["nb:Mount Washington"],
+   "box": [40.413, -80.0215, 40.4398, -79.9967]
+  },
+  {
+   "slug": "liberty-bridge",
+   "names": ["Liberty Brg"],
+   "kind": "boulevard",
+   "box_from": ["nb:South Shore"],
+   "box": [40.4291, -80.0286, 40.445, -79.9974]
+  },
+  {
+   "slug": "sixth-street-bridge",
+   "names": ["6th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4539, -79.9918]
+  },
+  {
+   "slug": "seventh-street-bridge",
+   "names": ["7th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4539, -79.9918]
+  },
+  {
+   "slug": "ninth-street-bridge",
+   "names": ["9th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4539, -79.9918]
+  },
+  {
+   "slug": "smithfield-street-bridge",
+   "names": ["Smithfield Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:South Shore"],
+   "box": [40.4291, -80.0286, 40.445, -79.9974]
+  },
+  {
+   "slug": "birmingham-bridge",
+   "names": ["Birmingham Brg"],
+   "kind": "main",
+   "box_from": ["nb:South Side Flats"],
+   "box": [40.4105, -79.9989, 40.4328, -79.9543]
+  },
+  {
+   "slug": "hot-metal-bridge",
+   "names": ["Hot Metal St Brg", "Hot Metal St"],
+   "kind": "main",
+   "box_from": ["nb:South Side Flats"],
+   "box": [40.4105, -79.9989, 40.4328, -79.9543]
+  },
+  {
+   "slug": "highland-park-bridge",
+   "names": ["Highland Park Brg"],
+   "kind": "boulevard",
+   "box_from": ["mu:Sharpsburg"],
+   "box": [40.4888, -79.9405, 40.4991, -79.9076]
+  },
+  {
+   "slug": "homestead-bridge",
+   "names": ["Pgh Homestead Brg", "Homestead Brg"],
+   "kind": "main",
+   "box_from": ["mu:Homestead"],
+   "box": [40.3989, -79.9196, 40.4158, -79.8995]
+  },
+  {
+   "slug": "browns-hill-rd",
+   "names": ["Browns Hill Rd"],
+   "kind": "main",
+   "box_from": ["nb:Squirrel Hill South"],
+   "box": [40.4116, -79.9499, 40.4415, -79.8986]
+  },
+  {
+   "slug": "murray-ave",
+   "names": ["Murray Ave"],
+   "kind": "main",
+   "box_from": ["nb:Squirrel Hill South"],
+   "box": [40.4116, -79.9499, 40.4415, -79.8986]
+  },
+  {
+   "slug": "route-837",
+   "names": ["State Rte 837"],
+   "kind": "main",
+   "box_from": ["mu:Munhall"],
+   "box": [40.3751, -79.9179, 40.416, -79.8842]
+  },
+  {
+   "slug": "sixteenth-street-bridge",
+   "names": ["16th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:Strip District"],
+   "box": [40.4446, -79.9955, 40.4649, -79.968]
+  },
+  {
+   "slug": "fortieth-street-bridge",
+   "names": ["Washington Crossing Brg", "Crossing Brg"],
+   "kind": "main",
+   "box_from": ["mu:Millvale"],
+   "box": [40.4694, -79.9827, 40.4956, -79.9647]
+  },
+  {
+   "slug": "sixty-second-street-bridge",
+   "names": ["62nd Street Brg", "Bridge St", "62nd St Brg"],
+   "kind": "main",
+   "box_from": ["nb:Upper Lawrenceville"],
+   "box": [40.4773, -79.9599, 40.4901, -79.9371]
+  },
+  {
+   "slug": "north-highland-ave",
+   "names": ["N Highland Ave"],
+   "kind": "main",
+   "box_from": ["nb:Highland Park"],
+   "box": [40.4669, -79.9286, 40.4883, -79.906]
+  }
+ ],
+ "crossings": [
+  {
+   "wd": "Q5471837",
+   "name": "Fort Pitt Bridge",
+   "road": "i-376"
+  },
+  {
+   "wd": "Q5471849",
+   "name": "Fort Pitt Tunnel",
+   "road": "i-376"
+  },
+  {
+   "wd": "Q7582330",
+   "name": "Squirrel Hill Tunnel",
+   "road": "i-376"
+  },
+  {
+   "wd": "Q5471105",
+   "name": "Fort Duquesne Bridge",
+   "road": "i-279"
+  },
+  {
+   "wd": "Q7923609",
+   "name": "Veterans Bridge",
+   "road": "i-579"
+  },
+  {
+   "wd": "Q7351643",
+   "name": "Roberto Clemente Bridge",
+   "road": "sixth-street-bridge"
+  },
+  {
+   "wd": "Q4761451",
+   "name": "Andy Warhol Bridge",
+   "road": "seventh-street-bridge"
+  },
+  {
+   "wd": "Q7279183",
+   "name": "Rachel Carson Bridge",
+   "road": "ninth-street-bridge"
+  },
+  {
+   "wd": "Q7545513",
+   "name": "Smithfield Street Bridge",
+   "road": "smithfield-street-bridge"
+  },
+  {
+   "wd": "Q6541627",
+   "name": "Liberty Bridge",
+   "road": "liberty-bridge"
+  },
+  {
+   "wd": "Q12061159",
+   "name": "Liberty Tunnel",
+   "road": "liberty-tunnel"
+  },
+  {
+   "wd": "Q4916624",
+   "name": "Birmingham Bridge",
+   "road": "birmingham-bridge"
+  },
+  {
+   "wd": "Q5910164",
+   "name": "Hot Metal Bridge",
+   "road": "hot-metal-bridge"
+  },
+  {
+   "wd": "Q5890508",
+   "name": "Homestead Grays Bridge",
+   "road": "homestead-bridge"
+  },
+  {
+   "wd": "Q5758957",
+   "name": "Highland Park Bridge",
+   "road": "highland-park-bridge"
+  },
+  {
+   "wd": "Q4552241",
+   "name": "David McCullough Bridge",
+   "road": "sixteenth-street-bridge"
+  },
+  {
+   "wd": "Q7971800",
+   "name": "Washington Crossing Bridge",
+   "road": "fortieth-street-bridge"
+  },
+  {
+   "wd": "Q7450061",
+   "name": "Senator Robert D. Fleming Bridge",
+   "road": "sixty-second-street-bridge"
+  },
+  {
+   "wd": "Q1266663",
+   "name": "Duquesne Incline",
+   "road": null
+  },
+  {
+   "wd": "Q6901799",
+   "name": "Monongahela Incline",
+   "road": null
+  }
+ ],
+ "municipalities": ["Dormont borough", "Mount Lebanon municipality", "Green Tree borough", "Robinson township", "Monroeville municipality", "Homestead borough", "West Mifflin borough", "Millvale borough", "Sharpsburg borough", "Aspinwall borough"],
+ "landmarks": ["Pittsburgh International", "Highland Park", "Schenley Park", "Frick Park", "Riverview Park"]
+}

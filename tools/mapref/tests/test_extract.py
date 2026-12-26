@@ -1,0 +1,357 @@
+"""The road selector on made-up roads, then the real downloads and the committed table."""
+import json
+import math
+import os
+import struct
+import unittest
+
+import extract
+import hgt
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+DOWNLOADS = os.path.join(ROOT, "downloads", "mapref")
+TABLE = os.path.join(ROOT, "game", "data", "map", "reference")
+ROAD_LIST = os.path.join(os.path.dirname(HERE), "road_list.json")
+
+LAT, LON = 40.44, -80.0
+LAT_M = 2 * math.pi * 6371008.8 / 360
+LON_M = LAT_M * math.cos(math.radians(LAT))
+BOX = [LAT - 0.01, LON - 0.01, LAT + 0.01, LON + 0.01]  # about a kilometre each way
+
+
+def at(x, y):
+    """The (lon, lat) of a point x metres east and y metres north of a fixed spot."""
+    return (LON + x / LON_M, LAT + y / LAT_M)
+
+
+def line(*metres):
+    return [at(x, y) for x, y in metres]
+
+
+def metres(points):
+    """(lat, lon) pairs as flat metres."""
+    return [((lon - LON) * LON_M, (lat - LAT) * LAT_M) for lat, lon in points]
+
+
+def length_m(points) -> float:
+    flat = metres(points)
+    return sum(math.dist(p, q) for p, q in zip(flat, flat[1:]))
+
+
+def doubles_back(points, apart_m=500, near_m=60) -> bool:
+    """Whether two places more than apart_m apart along (lat, lon) points lie within near_m."""
+    flat = metres(points)
+    spots = []  # (metres along, place), every 20 m
+    along = 0.0
+    for p, q in zip(flat, flat[1:]):
+        span = math.dist(p, q)
+        for n in range(max(1, math.ceil(span / 20))):
+            t = n / max(1, math.ceil(span / 20))
+            spots.append((along + t * span, (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]))))
+        along += span
+    cells = {}
+    for i, (_, place) in enumerate(spots):
+        cells.setdefault((place[0] // near_m, place[1] // near_m), []).append(i)
+    for i, (far, place) in enumerate(spots):
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for j in cells.get((place[0] // near_m + dx, place[1] // near_m + dy), ()):
+                    if spots[j][0] - far > apart_m and math.dist(place, spots[j][1]) < near_m:
+                        return True
+    return False
+
+
+def distance_to_line_m(point, points) -> float:
+    """From a (lat, lon) point to the nearest place on (lat, lon) points."""
+    (p,), flat = metres([point]), metres(points)
+    best = math.inf
+    for a, b in zip(flat, flat[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.dist(p, (a[0] + t * dx, a[1] + t * dy)))
+    return best
+
+
+def inside(point, ring) -> bool:
+    lat, lon = point
+    odd = False
+    for (lat1, lon1), (lat2, lon2) in zip(ring, ring[1:] + ring[:1]):
+        if (lat1 > lat) != (lat2 > lat) and lon < lon1 + (lat - lat1) / (lat2 - lat1) * (lon2 - lon1):
+            odd = not odd
+    return odd
+
+
+class SelectRoadTest(unittest.TestCase):
+    def test_a_single_line_comes_back_as_it_is(self):
+        road = line((0, 0), (400, 0), (800, 50))
+        chosen, dropped = extract.select_road({"Main St": [road]}, ["Main St"], BOX)
+        self.assertEqual(chosen, road)
+        self.assertEqual(dropped, 0)
+
+    def test_two_carriageways_come_out_as_the_longer_one(self):
+        north = line((0, 20), (500, 20), (1010, 20))
+        south = line((1000, 0), (500, 0), (0, 0))
+        chosen, dropped = extract.select_road({"Pkwy": [south, north]}, ["Pkwy"], BOX)
+        self.assertEqual(chosen, north)
+        self.assertAlmostEqual(dropped, 1000, delta=1)
+
+    def test_a_record_that_goes_out_and_comes_back_is_cut_at_the_turn(self):
+        # One record: out along one side, round a wide bend, and back along the other.
+        there_and_back = line((0, 0), (500, 0), (1000, 0), (1030, 15), (1000, 30), (500, 30), (20, 30))
+        chosen, dropped = extract.select_road({"Tunl": [there_and_back]}, ["Tunl"], BOX)
+        self.assertEqual(chosen, there_and_back[:4])
+        self.assertAlmostEqual(dropped, 1014, delta=1)
+
+    def test_carriageways_that_meet_at_a_point_let_the_road_run_on(self):
+        # Two carriageways close at a point, turning back by less than join_pieces refuses, and
+        # the road runs on from there as one line.
+        lead_in = line((-600, 0), (0, 0))
+        one_way = line((0, 0), (40, -12), (1000, -12), (1040, 0))
+        other_way = line((1040, 0), (1000, 12), (40, 12), (0, 0))
+        onward = line((1040, 0), (1900, 0))
+        pieces = {"Blvd": [lead_in, one_way, other_way, onward]}
+        chosen, dropped = extract.select_road(pieces, ["Blvd"], BOX)
+        self.assertEqual((chosen[0], chosen[-1]), (lead_in[0], onward[-1]))
+        self.assertAlmostEqual(dropped, 1044, delta=2)
+        self.assertFalse(doubles_back([(lat, lon) for lon, lat in chosen]))
+
+    def test_a_second_road_in_the_box_fails_with_both(self):
+        pieces = {"Penn Ave": [line((0, 0), (800, 0)), line((0, 600), (700, 600))]}
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road(pieces, ["Penn Ave"], BOX)
+        self.assertIn("Penn Ave", str(caught.exception))
+        self.assertEqual(str(caught.exception).count(" m from "), 2)
+
+    def test_a_road_of_the_same_name_outside_the_box_is_left_alone(self):
+        here = line((0, 0), (800, 0))
+        elsewhere = line((0, 5000), (2000, 5000))
+        chosen, _ = extract.select_road({"Penn Ave": [elsewhere, here]}, ["Penn Ave"], BOX)
+        self.assertEqual(chosen, here)
+
+    def test_a_circuit_of_the_same_name_elsewhere_is_left_alone(self):
+        here = line((0, 0), (800, 0))
+        circuit = line((0, 5000), (300, 5000), (300, 5300), (0, 5300), (0, 5010))
+        chosen, _ = extract.select_road({"Park Dr": [circuit, here]}, ["Park Dr"], BOX)
+        self.assertEqual(chosen, here)
+
+    def test_a_circuit_in_the_box_fails(self):
+        circuit = line((0, 0), (300, 0), (300, 300), (0, 300), (0, 10))
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road({"Park Dr": [circuit]}, ["Park Dr"], BOX)
+        self.assertIn("Park Dr", str(caught.exception))
+        self.assertIn("turns back", str(caught.exception))
+
+    def test_a_stretch_listed_under_two_names_counts_once(self):
+        route = line((0, 0), (400, 0), (800, 0))
+        street = line((400, 0), (800, 0), (1200, 0))
+        chosen, dropped = extract.select_road({"Rte 1": [route], "Main St": [street]}, ["Rte 1", "Main St"], BOX)
+        self.assertEqual(chosen, route + street[2:])
+        self.assertEqual(dropped, 0)
+
+    def test_no_road_of_that_name_in_the_box_fails(self):
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road({"Main St": [line((0, 5000), (800, 5000))]}, ["Main St"], BOX)
+        self.assertIn("Main St", str(caught.exception))
+
+    def test_a_road_shorter_than_300_m_fails(self):
+        with self.assertRaises(ValueError):
+            extract.select_road({"Main St": [line((0, 0), (250, 0))]}, ["Main St"], BOX)
+
+
+def load(name):
+    with open(os.path.join(TABLE, name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def by_id(name) -> dict:
+    return {item["id"]: item for item in load(name)["items"]}
+
+
+class TableTest(unittest.TestCase):
+    """The committed table, checked against itself and against road_list.json."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROAD_LIST, encoding="utf-8") as f:
+            cls.listed = json.load(f)
+        cls.roads = by_id("roads.json")
+
+    def test_every_listed_road_is_in_the_table_once(self):
+        self.assertEqual(sorted(self.roads), sorted("road:" + entry["slug"] for entry in self.listed["roads"]))
+        for road in self.roads.values():
+            self.assertGreaterEqual(length_m(road["line"]), 300, road["id"])
+
+    def test_a_divided_road_comes_out_as_one_carriageway(self):
+        self.assertTrue(any(entry["kind"] == "parkway" for entry in self.listed["roads"]))
+        for road in self.roads.values():
+            self.assertFalse(doubles_back(road["line"]), road["id"])
+
+    def test_every_box_is_the_box_of_the_outlines_it_names(self):
+        outlines = {**by_id("neighborhoods.json"), **by_id("municipalities.json")}
+        for entry in self.listed["roads"]:
+            points = [p for name in entry["box_from"] for p in outlines[name]["outline"]]
+            real = [min(p[0] for p in points), min(p[1] for p in points),
+                    max(p[0] for p in points), max(p[1] for p in points)]
+            for listed, measured in zip(entry["box"], real):
+                self.assertAlmostEqual(listed, measured, delta=0.0004, msg=entry["slug"])
+
+    def test_the_three_rivers_are_present(self):
+        rivers = by_id("water.json")
+        self.assertEqual(sorted(rivers), ["river:allegheny", "river:monongahela", "river:ohio"])
+        for river in rivers.values():
+            self.assertGreater(length_m(river["polygons"][0]), 1000, river["id"])
+
+    def test_neighborhoods_are_complete(self):
+        hoods = by_id("neighborhoods.json")
+        self.assertTrue(85 <= len(hoods) <= 95, len(hoods))
+        for hood in hoods.values():
+            centroid, outline = hood["centroid"], hood["outline"]
+            self.assertTrue(inside(centroid, outline) or distance_to_line_m(centroid, outline) < 200, hood["id"])
+            self.assertTrue(hood["touches"], hood["id"])
+            for other in hood["touches"]:
+                self.assertIn(hood["id"], hoods[other]["touches"], f"{hood['id']} and {other}")
+
+    def test_the_suburbs_of_the_design_have_outlines(self):
+        towns = by_id("municipalities.json")
+        for name in ("Dormont", "Mount Lebanon", "Green Tree", "Robinson", "Findlay", "Monroeville", "Homestead",
+                     "West Mifflin", "Ross", "Millvale", "Sharpsburg", "Aspinwall"):
+            self.assertIn("mu:" + name, towns)
+        for town in towns.values():
+            for other in town["touches"]:
+                self.assertIn(town["id"], towns[other]["touches"], f"{town['id']} and {other}")
+
+    def test_the_named_crossings_are_present(self):
+        points = load("points.json")["items"]
+        kinds = {(point["kind"], point["name"]) for point in points}
+        self.assertIn(("bridge", "Fort Pitt Bridge"), kinds)
+        self.assertIn(("tunnel", "Fort Pitt Tunnel"), kinds)
+        self.assertEqual(sum(1 for point in points if point["kind"] == "incline"), 2)
+        self.assertEqual(len({point["id"] for point in points}), len(points))
+
+    def test_every_crossing_is_on_the_road_listed_for_it(self):
+        points = by_id("points.json")
+        for crossing in self.listed["crossings"]:
+            point = points["wd:" + crossing["wd"]]
+            self.assertEqual(point["name"], crossing["name"])
+            if crossing["road"]:
+                away = distance_to_line_m(point["at"], self.roads["road:" + crossing["road"]]["line"])
+                self.assertLess(away, extract.CROSSING_ON_ROAD_M, crossing["name"])
+
+    def test_every_bridge_is_over_water_from_bank_to_bank(self):
+        # A dam's pool is filed apart from its river, and three rivers meet at the Point: a
+        # bridge must still see one unbroken stretch of water, with its Wikidata point over
+        # the middle of it.
+        rivers = load("water.json")["items"]
+        points = by_id("points.json")
+
+        def wet(place) -> bool:
+            return (any(inside(place, ring) for river in rivers for ring in river["polygons"])
+                    and not any(inside(place, ring) for river in rivers for ring in river["islands"]))
+
+        for crossing in self.listed["crossings"]:
+            point = points["wd:" + crossing["wd"]]
+            if point["kind"] != "bridge":
+                continue
+            (centre,), road = metres([point["at"]]), self.roads["road:" + crossing["road"]]["line"]
+            near = []  # (metres from the bridge's point, whether over water), every 2 m along the road
+            for (lat1, lon1), (lat2, lon2) in zip(road, road[1:]):
+                steps = max(1, math.ceil(length_m([(lat1, lon1), (lat2, lon2)]) / 2))
+                for n in range(steps):
+                    place = (lat1 + (lat2 - lat1) * n / steps, lon1 + (lon2 - lon1) * n / steps)
+                    (flat,) = metres([place])
+                    if math.dist(flat, centre) < 400:
+                        near.append((flat, wet(place)))
+            over = [i for i, (_, is_wet) in enumerate(near) if is_wet]
+            self.assertTrue(over, point["name"])
+            self.assertEqual(len(over), over[-1] - over[0] + 1, f"{point['name']}: land in mid-river")
+            middle = near[(over[0] + over[-1]) // 2][0]
+            self.assertLess(math.dist(middle, centre), 60, point["name"])
+
+    def test_the_airport_and_the_large_parks_are_present(self):
+        landmarks = by_id("landmarks.json")
+        for name in self.listed["landmarks"]:
+            self.assertIn(name, [landmark["name"] for landmark in landmarks.values()])
+        for landmark in landmarks.values():
+            self.assertTrue(inside(landmark["centroid"], landmark["outline"]), landmark["id"])
+
+    def test_the_height_grid_covers_everything_and_2_km_more(self):
+        box = load("heights.json")
+        lat_margin = 2000 / LAT_M
+        lon_margin = 2000 / (LAT_M * math.cos(math.radians(box["north"])))
+        places = []
+        for name, key in (("neighborhoods.json", "outline"), ("municipalities.json", "outline"),
+                          ("landmarks.json", "outline"), ("roads.json", "line")):
+            places += [p for item in load(name)["items"] for p in item[key]]
+        places += [p for river in load("water.json")["items"] for ring in river["polygons"] for p in ring]
+        places += [item["at"] for item in load("points.json")["items"]]
+        self.assertLessEqual(box["south"], min(p[0] for p in places) - lat_margin)
+        self.assertGreaterEqual(box["north"], max(p[0] for p in places) + lat_margin)
+        self.assertLessEqual(box["west"], min(p[1] for p in places) - lon_margin)
+        self.assertGreaterEqual(box["east"], max(p[1] for p in places) + lon_margin)
+        self.assertEqual(os.path.getsize(os.path.join(TABLE, "heights.bin")), 2 * box["cols"] * box["rows"])
+
+    def test_the_point_lies_far_below_mount_washington(self):
+        box = load("heights.json")
+        with open(os.path.join(TABLE, "heights.bin"), "rb") as f:
+            heights = struct.unpack(f"<{box['cols'] * box['rows']}h", f.read())
+
+        def height(lat, lon):
+            row = round((box["north"] - lat) * 3600 / box["step_arcsec"])
+            col = round((lon - box["west"]) * 3600 / box["step_arcsec"])
+            return heights[row * box["cols"] + col]
+
+        # The Fort Pitt Bridge stands over the water beside the Point.
+        lat, lon = by_id("points.json")["wd:Q5471837"]["at"]
+        self.assertGreater(height(lat - 1000 / LAT_M, lon) - height(lat, lon), 100)
+
+    def test_the_table_is_under_4_mb(self):
+        total = sum(os.path.getsize(os.path.join(TABLE, name)) for name in os.listdir(TABLE))
+        self.assertLess(total, 4_000_000)
+
+
+@unittest.skipUnless(os.path.isdir(DOWNLOADS), f"the downloads are not at {DOWNLOADS}")
+class DownloadsTest(unittest.TestCase):
+    """The table against the files it was made from."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROAD_LIST, encoding="utf-8") as f:
+            cls.listed = json.load(f)
+        cls.pieces = extract.road_pieces(DOWNLOADS)
+
+    def test_every_listed_road_is_one_joined_line(self):
+        table = by_id("roads.json")
+        for entry in self.listed["roads"]:
+            chosen, _ = extract.select_road(self.pieces, entry["names"], entry["box"])
+            self.assertGreaterEqual(length_m([(lat, lon) for lon, lat in chosen]), 300, entry["slug"])
+            # The committed line is this one, simplified: the table and the list are in step.
+            stored = table["road:" + entry["slug"]]["line"]
+            self.assertEqual(stored[0], [round(chosen[0][1], 6), round(chosen[0][0], 6)], entry["slug"])
+            self.assertEqual(stored[-1], [round(chosen[-1][1], 6), round(chosen[-1][0], 6)], entry["slug"])
+
+    def test_a_name_that_matches_two_separate_roads_fails_with_both(self):
+        everywhere = [p for pieces in self.pieces.values() for piece in pieces for p in piece]
+        county = [min(p[1] for p in everywhere), min(p[0] for p in everywhere),
+                  max(p[1] for p in everywhere), max(p[0] for p in everywhere)]
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road(self.pieces, ["Penn Ave"], county)
+        self.assertGreater(str(caught.exception).count(" m from "), 1)
+
+    def test_heights_match_the_tiles(self):
+        box = load("heights.json")
+        tiles = hgt.Tiles([os.path.join(DOWNLOADS, f"hgt_{name.lower()}", f"{name}.hgt")
+                           for name in ("N40W080", "N40W081")])
+        with open(os.path.join(TABLE, "heights.bin"), "rb") as f:
+            heights = struct.unpack(f"<{box['cols'] * box['rows']}h", f.read())
+        step = box["step_arcsec"] / 3600
+        last_row, last_col = box["rows"] - 1, box["cols"] - 1
+        for part_down, part_across in ((0, 0), (0, 1), (1, 0), (1, 1), (0.5, 0.5), (0.25, 0.75), (0.75, 0.25),
+                                       (0.1, 0.4), (0.6, 0.9), (0.9, 0.6)):
+            row, col = round(part_down * last_row), round(part_across * last_col)
+            real = tiles.height(box["north"] - row * step, box["west"] + col * step)
+            self.assertLess(abs(heights[row * box["cols"] + col] - real), 3, (row, col))
+
+
+if __name__ == "__main__":
+    unittest.main()
