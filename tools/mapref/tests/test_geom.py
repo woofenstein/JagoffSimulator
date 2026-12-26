@@ -68,6 +68,17 @@ class JoinPiecesTest(unittest.TestCase):
         east, west = line((0, 0), (500, 5), (1000, 0)), line((1000, 20), (500, 25), (0, 20))
         self.assertEqual(len(geom.join_pieces([east, west], 30)), 2)
 
+    def test_a_tiny_hook_at_an_end_does_not_decide_a_join(self):
+        # The road runs on, but its last 0.2 m were drawn turning back.
+        first = line((0, 0), (500, 0), (499.8, 0.02))
+        second = [first[-1], at(1000, 0)]
+        self.assertEqual(len(geom.join_pieces([first, second], 30)), 1)
+
+    def test_a_tiny_hook_does_not_lead_across_to_the_other_carriageway(self):
+        east = line((0, 0), (1000, 0), (1000, 0.2))
+        west = line((1000, 20), (0, 20))
+        self.assertEqual(len(geom.join_pieces([east, west], 30)), 2)
+
     def test_a_road_runs_on_through_a_divided_stretch(self):
         before, after = line((-500, 0), (0, 0)), line((300, 0), (900, 0))
         # Each way leaves its first node straighter than the other, so the two ends of the

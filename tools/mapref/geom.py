@@ -6,6 +6,7 @@ well under 1 % across a county. A ring may repeat its first point at the end or 
 import math
 
 EARTH_RADIUS_M = 6371008.8
+HEADING_M = 10  # how far back along a line its direction at an end is taken from
 DOUBLES_BACK = math.cos(math.radians(30))  # a join that turns by more than 150 degrees
 
 
@@ -39,9 +40,10 @@ def join_pieces(pieces, gap_m) -> list[list]:
     The nearest ends join first. Where several are equally near (a fork, or the end of a divided
     stretch), the straightest pair joins unless another has more road behind it. A join never
     doubles back on itself, so the two carriageways of a divided road stay apart even where their
-    ends are close. Every chain comes back, longest first, pointing the way its earliest piece
-    did. A point that two joined pieces share is kept once. Pieces of fewer than two points are
-    ignored.
+    ends are close. That holds even where two pieces share an exact point: a switchback split at
+    its tip comes back as two chains. Every chain comes back, longest first, pointing the way its
+    earliest piece did. A point that two joined pieces share is kept once. Pieces of fewer than
+    two points are ignored.
     """
     pieces = [list(piece) for piece in pieces if len(piece) > 1]
     if not pieces:
@@ -209,14 +211,25 @@ def _nearest_on(p, a, b) -> tuple:
 
 
 def _heading_out(line, side) -> tuple:
-    """The unit direction in which a line leaves its start (side 0) or finish (side 1)."""
-    tip = line[-side]
-    inward = line if side == 0 else line[::-1]
-    for point in inward:
-        length = math.dist(tip, point)
-        if length > 0:
-            return ((tip[0] - point[0]) / length, (tip[1] - point[1]) / length)
-    return (0.0, 0.0)
+    """The unit direction in which a line leaves its start (side 0) or finish (side 1).
+
+    Taken from HEADING_M back along the line, or its far end if it is shorter, so that a tiny
+    hook at the tip does not decide it.
+    """
+    inward = line[::-1] if side else line
+    tip = back = inward[0]
+    left = HEADING_M
+    for p, q in zip(inward, inward[1:]):
+        length = math.dist(p, q)
+        if length >= left:
+            back = (p[0] + (q[0] - p[0]) * left / length, p[1] + (q[1] - p[1]) * left / length)
+            break
+        left -= length
+        back = q
+    reach = math.dist(tip, back)
+    if reach == 0:
+        return (0.0, 0.0)
+    return ((tip[0] - back[0]) / reach, (tip[1] - back[1]) / reach)
 
 
 def _length(line) -> float:

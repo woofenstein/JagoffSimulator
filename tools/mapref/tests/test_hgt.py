@@ -95,6 +95,11 @@ class SmallTileTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "whole number"):
             tiles.grid(40.0, -81.0, 40.5, -80.503, 60)
 
+    def test_rejects_two_tiles_for_the_same_place(self):
+        path = self.tile("N40W081.hgt", lambda row, col: 0)
+        with self.assertRaisesRegex(ValueError, "same"):
+            hgt.Tiles([path, path])
+
     def test_rejects_a_file_that_is_not_a_square_tile(self):
         path = os.path.join(self.folder, "N40W081.hgt")
         with open(path, "wb") as f:

@@ -23,6 +23,8 @@ class Tiles:
             corner, cells, samples = _load(path)
             if self._cells not in (0, cells):
                 raise ValueError(f"{path} has a different sample spacing from the other tiles")
+            if corner in self._tiles:
+                raise ValueError(f"{path} covers the same place as another tile")
             self._cells = cells
             self._tiles[corner] = samples
 

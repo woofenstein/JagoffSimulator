@@ -1,4 +1,5 @@
 import os
+import re
 import struct
 import tempfile
 import unittest
@@ -45,6 +46,17 @@ def dbf(fields, rows):
     for row in rows:
         out += b" " + b"".join(v.ljust(width) for v, (_, width) in zip(row, fields))
     return out + b"\x1a"
+
+
+def patched(data, at, form, *values):
+    out = bytearray(data)
+    struct.pack_into(form, out, at, *values)
+    return bytes(out)
+
+
+# Two shapes and their two rows, for damaging. The first record's content starts at byte 108.
+GOOD_SHP = shp(POLYLINE, [shape(POLYLINE, TWO_PARTS)] * 2)
+GOOD_DBF = dbf([("NAME", 10)], [[b"First"], [b"Second"]])
 
 
 class ShapefileTest(unittest.TestCase):
@@ -98,6 +110,49 @@ class ShapefileTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "1 shapes.*2 rows"):
             self.read(shp(POLYLINE, [shape(POLYLINE, TWO_PARTS)]),
                       dbf([("NAME", 10)], [[b"A"], [b"B"]]))
+
+    def assert_damaged(self, message, shp_bytes=None, dbf_bytes=None):
+        """The damaged file raises a ValueError that names it and says what is wrong."""
+        name = "t.shp" if shp_bytes is not None else "t.dbf"
+        with self.assertRaisesRegex(ValueError, re.escape(name) + ".*" + message):
+            self.read(GOOD_SHP if shp_bytes is None else shp_bytes,
+                      GOOD_DBF if dbf_bytes is None else dbf_bytes)
+
+    def test_rejects_a_record_length_that_is_not_the_records_own(self):
+        for words in (-4, -100, 0, 10 ** 6):
+            with self.subTest(words=words):
+                self.assert_damaged("record 1", patched(GOOD_SHP, 104, ">i", words))
+
+    def test_rejects_a_bad_part_table(self):
+        for starts in ((3, 1), (1, 2), (0, 0), (0, 5), (0, -1)):
+            with self.subTest(starts=starts):
+                self.assert_damaged("record 1.*part", patched(GOOD_SHP, 108 + 44, "<2i", *starts))
+        for count in (0, -1):
+            with self.subTest(part_count=count):
+                self.assert_damaged("record 1.*part", patched(GOOD_SHP, 108 + 36, "<i", count))
+
+    def test_rejects_a_point_count_that_does_not_fill_the_record(self):
+        for count in (4, 6, -1, 2 ** 31 - 1):
+            with self.subTest(count=count):
+                self.assert_damaged("record 1", patched(GOOD_SHP, 108 + 40, "<i", count))
+
+    def test_rejects_a_shp_cut_short(self):
+        for size in (0, 50, 103, 110, 140, len(GOOD_SHP) - 1):
+            with self.subTest(size=size):
+                self.assert_damaged("", GOOD_SHP[:size])
+
+    def test_rejects_a_dbf_cut_short(self):
+        # 65 bytes of header, then two rows of 11.
+        for size in (0, 20, 40, 64, 65, 65 + 11, 65 + 21):
+            with self.subTest(size=size):
+                self.assert_damaged("", dbf_bytes=GOOD_DBF[:size])
+
+    def test_rejects_a_dbf_header_that_does_not_add_up(self):
+        for what, at, form, value in (("rows", 4, "<I", 4 * 10 ** 9), ("header", 8, "<H", 0),
+                                      ("row size", 10, "<H", 9), ("width", 32 + 16, "<B", 9),
+                                      ("terminator", 64, "<B", 0)):
+            with self.subTest(what):
+                self.assert_damaged("", dbf_bytes=patched(GOOD_DBF, at, form, value))
 
 
 if __name__ == "__main__":
