@@ -2,13 +2,14 @@
 
 The record Stage 1 hands to Stage 2.
 
-**Draft, 2026-12-25: written before the owner has played.** Every number is from the numbers the
-game ships with now. Parts marked *waits for the owner* are filled in after the playtest.
+**Final, 2026-12-26: the owner has played and changed no numbers.** Two things are still open: real
+gamepads have not been tried, and the owner has not decided about the missing animations. The
+decisions made along the way are in `docs/stage1-decisions.md`.
 
 Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/perf_perf.json`
 (`bash tools/shots.sh perf`), unless a line names another source. `artifacts/` is not in Git, so the numbers are copied here.
 
-## Settled speeds (before the owner's tuning)
+## Settled speeds
 
 | What | Value | | How it was measured |
 |---|---|---|---|
@@ -47,13 +48,23 @@ speed between 56.6 and 59.7 m/s.
 
 ## Tuned values
 
-*Waits for the owner.* Every number that differs from the plan's defaults, old and new, goes here
-after the playtest.
+**None.** The owner played on 2026-12-26 and saved no slider change. The values in
+`game/data/tunables.json` at this commit are the settled ones, and the built-in defaults are the same.
+
+The plan's list had 115 numbers; the game has 155, because 40 were added during the build. Of the
+plan's own, these were changed before the owner played:
+
+| Number | Plan | Now |
+|---|---|---|
+| `car.brake_front_bias` | 0.65 | 0.72 |
+| `car.steer_min` | 7 degrees | 3 degrees (slider now starts at 1) |
+| `car.steer_speed_ref` | 30 m/s | 20 m/s |
+| `camera.collision_margin` | 0.2 m, slider to 0.6 | 0.2 m, slider to 0.25 |
 
 ## Street proposals for Stage 2
 
-Worked out from the numbers above, not judged by feel. They change if the owner's tuning changes
-the speeds.
+Worked out from the numbers above, not judged by feel. They change if the speeds
+are tuned later.
 
 | What | Proposal | Rule |
 |---|---|---|
@@ -88,9 +99,9 @@ The car has no cruising speed of its own; these are road speeds chosen for the t
 - **A suburb in "several minutes"**: taking that as 4 to 6 minutes, mostly parkway at 60 mph, it is
   about 6.4 to 9.7 km of road. At 45 mph it is 4.8 to 7.2 km.
 
-## Camera distances (as they stand)
+## Camera distances
 
-From `game/data/tunables.json`. *The owner's tuning may change them.*
+From `game/data/tunables.json`. The owner played with these and changed none.
 
 | | Distance | Height | Field of view |
 |---|---|---|---|
@@ -191,7 +202,8 @@ substitute.
 Ways to get real clips later: the paid full Quaternius packs (also CC0), or Mixamo with the
 owner's Adobe account.
 
-**Owner's decision: open.** The owner has been told about these gaps and stand-ins; no answer yet.
+**Owner's decision: still open** on 2026-12-26. The owner has been told about these gaps and stand-ins
+and has played with them, but has not said whether to get real clips.
 
 ## Known issues and follow-ups
 
@@ -245,11 +257,13 @@ road, 22 % slope (headless probe, not in the repository):
 - Walking at a slant into a wall with a can against it can hold him for three seconds or more.
 - A pedestrian boxed in on both sides waits without limit.
 - Falling. A drop of `ragdoll.hard_fall_height` (3.0 m) or more floors whoever lands from it; it
-  goes by height, not speed. Two places sit at the line with the numbers as shipped: a running
-  jump down the steps from the top lands about 3.1 m below its highest point, so it floors him or
-  not depending on where he takes off (one of four tries; he then tumbles 5.7 m down the steps),
-  and the far end of the 10 % ramp is 2.99 m high, just under it. A man who lands at a run is
-  thrown on 1 to 3.5 m. The default stays 3.0 m: it is the owner's to judge with the slider.
+  goes by height, not speed. A man who lands at a run is thrown on 0.9 to 3.3 m.
+- Jumping down the steps sits just over that line. At a full run, which the keyboard always is, a
+  jump taken from the flight itself floors him every time: he lands 3.03 to 3.04 m below the top of
+  the jump, 3 to 4 cm over. A jump from the landing, its first steps or the last 2 m above the foot
+  does not. At four fifths of the stick, or walking, it never does. With the slider at 3.5 m it did
+  not happen in 15 tries. The default stays 3.0 m. **The owner has been asked and has not answered.**
+- The far end of the 10 % ramp is 2.99 m high, just under the line.
 - With `player.max_slope` set lower than a slope is steep (below 30 degrees for the steps, 22 for
   the steepest ramp), he slides down that slope instead of walking, and a slide of 3 m or more
   down counts as a fall: he goes limp at the bottom. Left as built.
@@ -263,7 +277,7 @@ road, 22 % slope (headless probe, not in the repository):
 **Camera and controls**
 - Views cut instantly between on foot, vehicle and knocked down. On foot the player hides his
   opponent.
-- Real gamepads have never been tried, only simulated presses.
+- Real gamepads have never been tried, only simulated presses. The owner: "Keyboard only so far".
 - The click that brings the window back may throw a punch.
 
 **Test runs and tools**
@@ -271,6 +285,8 @@ road, 22 % slope (headless probe, not in the repository):
   there, out of the drive it measures.
 - The rare Jolt "exceeded the maximum number of jobs" warning did not appear in the unfiltered logs of
   `measure` (twice) or `perf` (twice). The scripted runs do not fail on it, so it has to be looked for.
+  The game's own logs from 2026-12-26 (three windowed starts, the last of them the latest start
+  recorded) hold no warning or error line at all.
 - What caps the frame rate at about 114 a second, and what causes the hitches, is open.
 - Closed: leaving the area in a vehicle while a car stood on the player's start used to put him
   inside that car. He now stands beside it.
@@ -278,6 +294,86 @@ road, 22 % slope (headless probe, not in the repository):
   that fails leaves no numbers behind.
 - The `overview` picture of the ramps cuts off the 10 % and 40 % labels.
 - The windowed test runs take the keyboard for about 0.7 s when they start.
+
+## For Stage 2
+
+What the final review handed on. Numbers such as "(record 221)" are lines in the appendix of
+`docs/stage1-decisions.md`.
+
+**Two rules this stage paid for, to open the Stage 2 plan with**
+1. **The walkable map must never join two places a person cannot climb between** (a ledge over
+   0.11 m). Check it by a test over the whole map when it is built. Here it was cured with hand-placed
+   cuts, and a city will have more such ledges than anyone finds by hand. (221, 225, 426)
+2. **Every pedestrian needs a way out of standing still:** if he wants to walk, nothing blocks him and
+   he has not moved for some seconds, something must act. (426)
+
+**And one for the plan itself:** read the spec's requirement lists line by line against the plan before
+accepting it. The missing hard fall and the stuck pedestrians were both things the spec or the
+project's own notes already said.
+
+**People walking**
+- One short ledge is still joined, in one direction: from the hill sidewalk to the landing of the
+  steps, up to 0.2 m high. No pedestrian here is ever sent across it. It needs the general rule
+  above, not a fifth cut.
+- Knocked off the hill's east sidewalk, a man takes about 200 s to walk back. Slow, not stuck.
+- They wait without limit when boxed in, cannot walk backwards (backing away looks like walking off),
+  and can pace for ever in front of a row of three or more spaced obstacles. (222, 230)
+- Someone placed within 0.3 m of a curb face pops up 0.02 to 0.08 m. Fit people from the ground up once
+  there are real curbs. (183)
+
+**Cars, once there is traffic**
+- A car with one driven wheel in the air is stranded. (241, 257, 259; line 241 is a note: "a car hung
+  on a ramp or kerb can be stuck")
+- The side of a car brushing a man at 0.5 m/s, while the car does 10 m/s, throws him as hard as a
+  head-on hit. (325 M5)
+- A car already touching a man cannot knock him down while it stays in touch, and it drives through
+  someone getting up in front of it. (325 M6)
+- Driving over a man lying in the road at 20 m/s drags him 4 to 11 m, up to about 1 time in 11.
+- Cans and chairs against cars, walls and limp bodies: rough cases remain. (319, 339, 346, 348)
+- More grip at the rear, if spins at full steering bother the owner. (246, 254)
+
+**Player and bike**
+- He can get into a car through a wall. (294)
+- Attacks reach less far on slopes. (210)
+- A bike that can fall over. (368)
+- `player.gravity` moves only people on their feet. Limp bodies, cans and vehicles fall at 9.8 m/s2
+  while a jump falls at 16. Say so in the panel, or decide otherwise. (427)
+
+**Menus and saving**
+- Menus that a gamepad can operate; today the panel and pause menu need a mouse.
+- Save should not be able to leave a half-written file. (76)
+- Two focus guards at once share one block, so removing one frees both. (387 M3)
+
+**Tidy the code before building on it**
+- Split up the long files: `knockdown.gd` (543 lines at the final review), `raycast_car.gd` (567),
+  steering out of `pedestrian.gd`, `loose_prop.gd`, `main.gd`, and `test_vehicle_impacts.gd`.
+  (172, 231, 267, 325 M10, 347, 402 M9)
+- Move what the bike copied from the car into `Vehicle`, and the limp-body push beside the knockdown
+  code; one shared rule for which side to give way to. (325 M3 and M4, 369 M5)
+- `CharacterBase` looks for `TestArea` by name, and `main.gd` owns the limits and the reset of that one
+  area. Both must go before there is a second place.
+- The test area can only be built inside the running scene, and never puts the map settings back.
+  (91, 92)
+- Check the limp-body data and the animation list when they load, with a clear message for a missing
+  file or a misspelled clip. (99, 100, 170)
+- The engine's `FADE_START` and `FADE_TORQUE` become data when there is a second car. (427)
+
+**Checks to improve; none holds anything up**
+- Tests that cannot fail, claim too much or miss a case: 77, 114, 207, 291 M1, 325 M1, M8 and M9, 337,
+  355, 356, 369 M6 and M7, 376 M9, 427 (Minor 11).
+- Tests whose figures shift with what ran before them need margins that say so. (190, 343, 416 M6)
+- The limp-body test in `test_vehicle_impacts.gd` allows one extreme launch in a minority of tries. A
+  cap on each try, well above the largest seen on the real code (38.5 m/s at 20 m/s), would close that;
+  so would a check on how long his hips are under the car at 5 m/s. Its check that he goes limp only
+  once cannot fail. (437)
+- When car numbers are next changed, tests that assume today's defaults will move, and the
+  turning-circle test passes by only 0.03 m. (260, 261)
+- Watch the game's log for the Jolt job warning. (133)
+
+**Still open, and missed by the final review's list** (Appendix A of the decisions file)
+- He stalls for a moment when he touches a can, although his speed says otherwise. (125)
+- An attack's animation can drift from the moment it lands when its sliders are moved. (101)
+- Near a curb he usually gets up by the stiff blend, not the clip. (191)
 
 ## What the owner will see and do: the evidence (spec B2)
 
@@ -303,9 +399,10 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 
 | Line | Evidence now | State |
 |---|---|---|
-| The owner plays ten minutes and says walking, fighting and driving feel good | None. The checklist is `docs/stage1-playtest.md` | Waits for the owner |
-| Every B2 item works with keyboard and gamepad | Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone`. The pad presses were simulated | Real pads wait for the owner |
-| No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health. A hard fall is a knockdown like any other: `test_a_drop_past_the_line_floors_him_once_and_he_gets_up`. Nor does one stand still for good beside the hill or the ramps: `test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to`, `test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back` | Shown by tests |
-| Automated checks pass; a scripted run makes pictures with no errors | Full suite 587 of 587 (`bash tools/test.sh`). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors. After the hard fall and the pedestrian fix went in, `measure` was run again (same numbers) and no picture run was | Met; repeat after the tuning |
-| 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | Met apart from those hitches. The screen must be set above 30 Hz to see it |
-| The record in B5 is written | This draft | Waits for the owner's tuning and the animation decision |
+| The owner plays for ten minutes and says walking, fighting and driving feel good | Played on 2026-12-26 with keyboard and mouse. Walking: "Feels good". Fighting: "Feels good". Driving: "Feels good". No error lines; no slider change saved. How long they played was not written down | **Met** |
+| Every B2 item works with keyboard... | The owner played it on keyboard and mouse. The tests in the table above cover each item; no item-by-item ticks came back from the owner | **Met** |
+| ...and with gamepad | **Not confirmed: no real Xbox or PS5 pad has been tried** ("Keyboard only so far"). Simulated presses only. Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone` | **OPEN** |
+| No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health. A hard fall is a knockdown like any other: `test_a_drop_past_the_line_floors_him_once_and_he_gets_up`. Nor does one stand still for good beside the hill or the ramps: `test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to`, `test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back` | **Met**, by tests |
+| Automated checks pass; a scripted run makes pictures with no errors | Full suite 587 of 587 (`bash tools/test.sh`, commit 9608e7e). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors. After the hard fall and the first three pedestrian cuts, `measure` was run again (same numbers); no picture run was. The fourth cut came later and cannot change its numbers: `measure` switches the pedestrians off | **Met** |
+| 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | **Met**, apart from those hitches. The screen must be set above 30 Hz to see it |
+| The record in B5 is written | This document | **Met**. The animation decision is still the owner's, and open |

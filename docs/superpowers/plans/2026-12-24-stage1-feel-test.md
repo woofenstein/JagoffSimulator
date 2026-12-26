@@ -1,5 +1,9 @@
 # Stage 1 Feel Test Implementation Plan
 
+> **This plan is complete (2026-12-26).** Some numbers in it were changed during the build, the car's
+> defaults among them. The record is `game/data/tunables.json`, `docs/stage1-metrics.md` and
+> `docs/stage1-decisions.md`, not the numbers below.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A playable gray test area in Godot where the Jagoff walks, fights, gets knocked down, drives a weighty car and rides a bike, with every number tunable live, ending in a written record of the settled numbers.

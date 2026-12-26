@@ -139,9 +139,10 @@ No need to report these.
   straight down it, it slides and stops. Funny enough, or should things take off down the hill?
 - **Kicked cans** fly above head height. Too much?
 - **Falling.** A drop of 3 m or more floors him; less and he lands on his feet. Right height?
-- **Jumping down the steps** at a run sometimes floors him and sometimes does not: he lands just
-  about 3 m lower. Funny, or annoying? The "hard fall height" slider (`ragdoll` row of the panel)
-  moves that line.
+- **Jumping down the steps** at a full run knocks him down every time if he takes off from the steps
+  themselves: he lands 3 to 4 cm over the 3 m line. On the keyboard a run is always a full run. On a
+  pad, pushing the stick less than all the way can avoid it, and so does walking. Funny, or annoying?
+  Moving the "hard fall height" slider (`ragdoll` row of the panel) up one notch, to 3.5 m, stops it.
 - **You block your own view** of whoever you are fighting. Annoying?
 - **Attacking slows you to a walk at once**, even from a run or in the air.
 - **The car leans little** in corners, does not slow by itself when you let go of the gas, and
