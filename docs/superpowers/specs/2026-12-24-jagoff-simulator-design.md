@@ -278,6 +278,10 @@ The owner's machine (RTX 4090, 64 GB memory) is far above what players will have
 4. **Roll-out** — one neighborhood at a time, plus police, reputation and missions.
 5. **Polish and release** — voices, radio, news broadcasts, distribution.
 
+Stage 2 is built in two halves, each with its own design: 2a, the map file and the flat
+drawing (`docs/superpowers/specs/2026-12-26-stage2a-flat-map-design.md`), then 2b, the gray 3D
+map. **[Call, 2026-12-26]**
+
 A whole-city game at this quality is many months of work. Each stage is a project with its
 own design and plan.
 

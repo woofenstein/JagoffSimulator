@@ -1,0 +1,317 @@
+# Jagoff Simulator — Stage 2a design: the map on paper
+
+Date: 2026-12-26
+Status: awaiting the owner's approval
+Parent: `docs/superpowers/specs/2026-12-24-jagoff-simulator-design.md` (Part A is the direction
+for the whole game and still binds this stage)
+Stage 1 record: `docs/stage1-metrics.md`
+
+Decisions are marked **[Owner]** where the game's owner made them and **[Call]** where the
+designer made a call the owner can overturn.
+
+---
+
+## 1. Intent
+
+Stage 2 is the whole condensed map in gray: rivers, hills, bridges, tunnels, parkways,
+neighborhoods and suburbs, with no art. Its purpose is to get the geography right while it is
+cheap to change, with the owner, who lives in Pittsburgh, as the judge.
+
+**Stage 2 is built in two halves. [Call]**
+
+- **2a, this document:** one map file, the flat top-down drawing made from it, and rounds of
+  the owner marking the drawing up until it reads as Pittsburgh. No 3D.
+- **2b, its own design later:** the gray 3D map built from the same file, loaded in pieces as
+  the player moves, and the owner driving it.
+
+Why split: the parent design already requires the owner to mark up a flat drawing before any
+3D map work (A5), and the details of 2b (how far the map reaches, how it loads) depend on
+what the drawing ends up being. 2b is designed when 2a is approved.
+
+## 2. What the owner will see and do
+
+1. Open a page in a browser showing the whole map from above: rivers, shaded hills, roads,
+   bridges, tunnels, neighborhood outlines and names, suburbs, and a lettered grid.
+2. Pan and zoom, and switch layers on and off.
+3. Click two places and read the drive time between them.
+4. Click anywhere to drop a numbered note ("Bloomfield is too far north"), then press one
+   button that copies all the notes as text to paste back to the builder. Saying it in plain
+   words in the chat works just as well.
+5. Get a corrected drawing back, with a list of what changed.
+6. Repeat until the drawing is right enough to build in 3D.
+
+The builder brings, with each round, a short list of the things only a local can judge.
+
+## 3. Goals, non-goals, anti-goals
+
+**Goals**
+- A local looks at the drawing and recognises Pittsburgh: the right places, in the right
+  positions relative to each other, with the right hills and river crossings between them.
+- Every neighborhood and suburb in the parent design is on the map, and every required link
+  (A5) exists and connects.
+- The drive-time targets are met on the drawn roads.
+- The file holds everything 2b needs to build the 3D map without the owner being asked the
+  same questions again.
+
+**Non-goals**
+- No 3D map, no art, no pedestrians, no traffic, no missions, no interiors.
+- Not every real street. Main roads are real and named; local streets are a pattern.
+- Parody names are not finalised here; the three open ones stay open.
+
+**Anti-goals**
+- A generic grid city with Pittsburgh labels on it.
+- A map that is correct by coordinates but wrong by feel: rivers like creeks, hills like
+  bumps, a tunnel that comes out in the wrong place.
+- Real street data imported and shrunk. The parent design rules it out: it gives filler.
+- A drawing the owner cannot read without help.
+
+## 4. Approaches
+
+How the gray map gets made. The owner chose on 2026-12-26.
+
+- **One map file that makes both the drawing and the 3D map. Chosen. [Owner]** A single
+  description of the city; a program draws the flat map from it and, in 2b, builds the 3D map
+  from the same file. A correction is made once and both follow. It fits how Stage 1 was
+  built (the test area is made entirely by script) and lets automated checks confirm the
+  links, the slopes and the drive times. It costs more work up front.
+- **Build by hand in Godot's editor with a terrain add-on.** More direct for one-off places,
+  but the builder cannot work the editor by hand, so the owner would do much of the
+  correcting; the drawing and the 3D map would be separate things that drift apart; and the
+  add-on is another download whose support for our Godot version is unconfirmed.
+- **Import real street and elevation data and shrink it.** Ruled out by the parent design.
+
+A few set pieces still get individual attention in 2b, such as coming out of the Fort Pitt
+Tunnel to the skyline.
+
+## 5. How Pittsburgh is condensed
+
+Places are not put down from memory. **[Call]** Every anchor point (a neighborhood's centre,
+each end of a bridge, a tunnel mouth, a hilltop, a landmark) starts from its real coordinates
+and real height, taken from the reference data in section 9, and goes through the rules below.
+The file keeps the real figures beside the game figures, so the rules can be re-run.
+
+### 5.1 Across the ground
+
+- **Origin.** The Point. East is +x, south is +z, up is +y, in metres.
+- **Rule.** Each anchor keeps its real compass bearing from the Point. Its distance from the
+  Point is multiplied by one factor inside the city, chosen so that the drawn drive from
+  Downtown to Highland Park takes the target time. Outside the city the factor tapers, so
+  that the far suburbs land about 6 km from the Point.
+- **Then by hand.** Any anchor may be moved after the rule has placed it, so that each
+  neighborhood has room for what it must hold. Every such move is recorded in the file with
+  its reason.
+- **Limits on moving things** (checked, section 8): an anchor's bearing from the Point stays
+  within 15 degrees of the real one; places that touch in reality touch on the map; the
+  order of places along each river bank is kept.
+- **What is not shrunk.** Lanes, sidewalks, blocks, cars and people are full size (Stage 1
+  record: 3.0 m lanes, 1.8 m sidewalks, 100 m blocks). Condensing means fewer blocks, not
+  smaller ones.
+- **Rivers get a floor. [Call]** Shrunk by the city factor the three rivers would be roughly 70
+  to 120 m wide (an estimate, to be replaced by the reference figures) and read as creeks. No river is drawn narrower than 150 m inside the city. The
+  owner judges this on the drawing.
+- **Reach.** Nothing is farther than 7 km from the origin. Godot's guidance for a
+  third-person game on the standard engine build is to stay within 8192 m of the origin
+  (checked on 2026-12-26 against the "Large world coordinates" page for 4.7 and for 4.8;
+  both give the same figures). Past that would need a custom engine build.
+
+### 5.2 Up and down
+
+Shrinking the ground about three times while keeping full heights would roughly triple every
+slope. Shrinking heights to match would flatten the hills. Neither will do, so heights and
+streets follow separate rules. **[Call]**
+
+- **Heights.** River level is 0. A place's height above the river is half its real height
+  above the river. Mount Washington, for example, stays a wall above the Mon, about half as
+  tall as the real one over about a third of the ground.
+- **Streets have slope caps by kind**, checked on every stretch of every road:
+
+  | Kind of road | Steepest allowed |
+  |---|---|
+  | Parkway and its ramps | 8 % |
+  | Main street | 15 % |
+  | Local street | 25 % |
+  | Named steep street, each one listed in the file | 35 % |
+
+- **The rest of the height goes where it really goes:** bluffs and hillsides too steep to
+  walk, retaining walls, city steps and the two inclines. These may be as steep as they need
+  to be.
+- **When a street cannot make its height under its cap,** it is lengthened or re-routed, or
+  the hilltop is lowered; the choice is recorded.
+- 35 % is the Stage 1 proposal and has not been judged by feel (the test hill is 22 %). The
+  owner drives one in 2b.
+
+### 5.3 Drive times
+
+Targets, from Downtown, set by the builder at the owner's request (parent design, A5):
+
+| Destination | Target |
+|---|---|
+| Highland Park | about 3 minutes |
+| Near suburbs: Dormont, Mt. Lebanon, Green Tree, Homestead, Millvale, Sharpsburg, Aspinwall | 2 to 4 minutes |
+| Far suburbs: Monroeville, Robinson and the airport, McKnight Road, West Mifflin | about 5 minutes |
+
+- **The targets mean cruising, not racing. [Call]** A drive time is the length of the
+  shortest route along the drawn roads, taken at a fixed speed for each kind of road: local
+  streets 25 mph (11.2 m/s), main streets 30 mph (13 m/s), parkways 60 mph (26.8 m/s).
+  Corners, stops and traffic are not counted.
+- The car's top speed is 130 mph, so on empty gray roads a parkway leg driven flat out takes
+  well under half its target. The drawing therefore shows two figures for a route: the
+  cruising time, and the least possible time (its length at top speed), labelled as such.
+- A target is met when the cruising time is within 20 % of it.
+- All targets are starting points, to be corrected after the owner drives the gray map.
+
+## 6. The map file
+
+One description of the city, kept as text in `game/data/map/`, under version control. It may
+be several files by kind if one grows unwieldy; to the owner it is "the map file".
+
+**It holds**
+- **Anchors:** name, kind, real coordinates and height, their source, game position and
+  height, and any hand move with its reason.
+- **Rivers:** each bank as a line, with the river level.
+- **Heights:** enough hilltops, ridges, valleys and bluff lines to give the height of any
+  point on the map.
+- **Roads:** name, kind (parkway, ramp, main street, local street, named steep street), the
+  line it follows, lanes each way, and which stretches are bridges or tunnels.
+- **Other ways to move:** both inclines and the notable city steps.
+- **Neighborhoods and suburbs:** outline, name, level of detail (full, recognizable, suburb)
+  and the street pattern used to fill it.
+- **Landmarks:** a footprint, a rough height and a label, as plain stand-ins. Labels for
+  anything that takes a parody name come from the names file, not from the map file.
+- **The required links** of the parent design (A5), as a list the checks read.
+
+**Made by hand, line by line:** rivers, heights, parkways and ramps, main streets, bridges,
+tunnels, inclines, notable steps, outlines and landmarks.
+
+**Made by a rule:** local streets. Each neighborhood states its pattern (which way its grid
+runs, block length and depth, how regular it is) and the program fills the outline, working
+around hills, rivers and the hand-drawn roads. A full city of 100 m blocks is likely over a
+thousand of them, far too many to draw one at a time. Single local streets a local would miss
+may be pinned by hand. Every neighborhood is filled; "full" ones get more hand-pinned streets.
+
+**Names.** Streets, bridges, tunnels, rivers, hills and neighborhoods keep their real names
+(parent design, A7). Stage 2a creates the names file the parent design calls for, holding the
+parody names approved or proposed so far.
+
+## 7. The flat drawing
+
+- One self-contained page that opens in a browser by double-clicking, with nothing loaded
+  from the internet.
+- **Shows:** rivers; height as shading and contour lines; roads coloured by kind, with
+  bridges and tunnels marked; neighborhood and suburb outlines with names; landmarks;
+  inclines and steps; a lettered grid of 500 m squares; a scale bar; the date and round.
+- **Does:** pan and zoom; layers on and off; click two places for the route and its two
+  drive times; click to drop a numbered note; one button to copy all notes as text.
+- Each round's drawing is kept, so rounds can be compared.
+- The drawing is generated from the file and never edited by hand.
+
+## 8. Checks the builder runs
+
+Automated, run from the command line, on every change to the file.
+
+- Every neighborhood and suburb named in the parent design (A5) is present, at its level.
+- Every required link (A5) exists and joins the roads on both sides.
+- Every neighborhood and suburb can be reached by road from Downtown.
+- Every stretch of every road is within its slope cap (5.2).
+- Every drive-time target is met (5.3).
+- Nothing is farther than 7 km from the origin.
+- No river is narrower than its floor inside the city.
+- Each anchor's bearing from the Point is within 15 degrees of real; places that touch in
+  reality touch; the order along each river bank is kept (5.1).
+- Each full neighborhood's main street is at least four blocks long.
+- No two roads cross without a junction, unless one is marked as a bridge or tunnel there.
+- No road, block or landmark sits in a river, unless it is a bridge.
+- The file is well formed: no missing or misspelled field, with a message naming the entry.
+
+A check that cannot be met is not loosened quietly: the reason goes in the round's change
+list for the owner.
+
+## 9. Reference data
+
+Reference only: used to place and size things, never shipped with the game.
+
+| Purpose | Source | Terms |
+|---|---|---|
+| Heights | US Geological Survey elevation data | Public domain; confirm at the source |
+| Roads, rivers, place positions | US Census Bureau map files | Public domain; confirm at the source |
+| Neighborhood outlines | City of Pittsburgh open data | Read the terms at the source before use |
+| Cross-checking by eye | OpenStreetMap | Viewing is free. If any of its data is copied into the map file, its licence requires credit and has share-alike terms, to be read at the source first |
+
+- Public-domain sources are preferred. **[Call]**
+- **Every download needs the owner's yes at the time,** with the file's name, source and
+  size (parent design, A9).
+- Downloads are kept out of version control and out of the game.
+- Every source used is logged in the credits file with its terms.
+
+## 10. Rounds, and done
+
+- **Round 1, the skeleton:** rivers, heights, bridges, tunnels, inclines, parkways, main
+  streets, neighborhood and suburb outlines. The owner is asked: are places in the right
+  spots relative to each other; are the rivers wide enough; are the hills in the right
+  places and tall enough; do the suburb drives seem right; what is missing.
+- **Round 2, the streets:** local street patterns, landmarks, notable steps. The owner is
+  asked: does each neighborhood's street pattern look like it; which streets or landmarks
+  would a local miss.
+- Further rounds as needed. Every round's corrections and what was changed are written in a
+  mark-up log in `docs/`.
+
+**Stage 2a is done when**
+- the owner says the drawing is right enough to build in 3D;
+- every check in section 8 passes, or its exception is listed and accepted by the owner;
+- the record for 2b (section 11) is written.
+
+## 11. What 2a hands to 2b
+
+- The approved map file and its last drawing.
+- Measured from the file: how far the map reaches, road length by kind, number of blocks,
+  the steepest stretch of each kind of road, every drive time.
+- The mark-up log.
+
+**Questions the 2b design must settle** (noted now so they are not lost; not decided here)
+- How the ground is built from the file's heights. Direction **[Call]**: generated by the
+  game's own code, with no terrain add-on and no download.
+- Whether that ground works with the Stage 1 car and the physics engine; to be checked
+  against the documentation for our Godot version.
+- How far ahead the map loads, sized from the car's top speed of 58 m/s.
+- Distant stand-ins for Downtown, so the skyline is there when the car leaves the Fort Pitt
+  Tunnel.
+- Rivers and the edge of the map: the player and any vehicle are put back on the nearest
+  road and never harmed (parent design, A3).
+- A trip timer on screen, and a way to jump to any neighborhood, so the owner can review a
+  map this size.
+- Building heights against the halved hills, so the towers do not dwarf Mount Washington
+  more than they really do.
+- Whether to move to Godot 4.8. Stage 2a stays on 4.7.2. **[Call]**
+
+**Stage 1's list for Stage 2** (`docs/stage1-metrics.md`, "For Stage 2"), sorted
+
+| Item | When |
+|---|---|
+| Read the design's requirement lists line by line against the plan before accepting it | 2a, and every plan after |
+| Characters look for the test area by name; `main.gd` owns that one area's limits and reset; the area can only be built inside the running scene and never puts the map settings back | 2b, before the map is built |
+| Splitting the long files and sharing what the bike copied from the car | 2b, for the files 2b touches |
+| Menus a gamepad can operate | 2b, for any new menu |
+| The walkable map must never join two places a person cannot climb between; every pedestrian needs a way out of standing still; all other items under "People walking" | Stage 3, with pedestrians |
+| All items under "Cars, once there is traffic" | Stage 3, with traffic |
+| Everything else on the list | Not scheduled |
+
+## 12. Left to the builder
+
+- The file's format and layout, and whether it is one file or several.
+- How heights between the hand-drawn points are worked out.
+- How the local-street rule works, provided section 6's description holds.
+- The page's look, provided section 7's list holds.
+- How routes are found for drive times.
+- The tools and test layout. Direction **[Call]**: written in GDScript and run by Godot from
+  the command line, with tests in the existing test framework, so that in 2b the game reads
+  the file through the same code the drawing used.
+
+## 13. Open with the owner
+
+None of these holds up Stage 2a.
+
+- The suburb list and the build order are still the designer's calls: the owner has seen
+  both and has not objected, but has not confirmed either in words.
+- Three parody names are unpicked, and the zoo has no name.
+- The river floor of 150 m, the halved heights and the slope caps are calls the owner judges
+  on the drawing and, for slopes, in 2b.
