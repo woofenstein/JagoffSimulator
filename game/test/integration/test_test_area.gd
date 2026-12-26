@@ -61,9 +61,9 @@ func test_steps_climb_six_metres() -> void:
 
 func test_prop_counts() -> void:
 	assert_eq(get_tree().get_nodes_in_group("prop_cone").size(), 8)
-	assert_eq(get_tree().get_nodes_in_group("prop_trash_can").size(), 4)
+	assert_eq(get_tree().get_nodes_in_group("prop_trash_can").size(), 6)
 	assert_eq(get_tree().get_nodes_in_group("prop_chair").size(), 3)
-	assert_eq(get_tree().get_nodes_in_group("hittable").size(), 15)
+	assert_eq(get_tree().get_nodes_in_group("hittable").size(), 17)
 
 func test_props_rest_and_react() -> void:
 	var cone: LooseProp = get_tree().get_first_node_in_group("prop_cone")
@@ -75,14 +75,14 @@ func test_props_rest_and_react() -> void:
 
 func test_every_prop_settles_where_it_was_put() -> void:
 	var props := get_tree().get_nodes_in_group("hittable")
-	var starts: Array[Vector3] = []
+	var starts: Array[Transform3D] = []
 	for p: LooseProp in props:
-		starts.append(p.global_position)
+		starts.append(p.global_transform)
 	await wait_physics_frames(360)
 	for i in props.size():
 		var p: LooseProp = props[i]
-		assert_lt(p.global_position.distance_to(starts[i]), 0.1, "%s moved" % p.name)
-		assert_gt(p.global_basis.y.y, 0.99, "%s fell over" % p.name)
+		assert_lt(p.global_position.distance_to(starts[i].origin), 0.1, "%s moved" % p.name)
+		assert_gt(p.global_basis.y.dot(starts[i].basis.y), 0.99, "%s fell over" % p.name)
 
 func test_potholes_are_dips_of_the_listed_depth() -> void:
 	assert_eq(TestArea.CROSS_POTHOLES.size(), 4)

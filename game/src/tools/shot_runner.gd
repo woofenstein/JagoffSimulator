@@ -33,7 +33,7 @@ var _extra_times := {}
 
 var _scenarios: Dictionary[String, Callable] = {
 	"overview": _overview, "walk": _walk, "fight": _fight, "drive": _drive, "impact": _impact,
-	"bike": _bike, "drunk": _drunk, "perf": _perf}
+	"bike": _bike, "drunk": _drunk, "perf": _perf, "roll": _roll}
 
 
 ## Counts everything logged as an error. The engine calls it from any thread.
@@ -299,6 +299,18 @@ func _drunk() -> void:
 		await _shot("%d s of walking east from (-20, 0): at (%.1f, %.1f), facing %d degrees off" % [2 * i + 2,
 			player.global_position.x, player.global_position.z,
 			roundi(rad_to_deg(angle_difference(-PI * 0.5, player.facing_yaw)))])
+
+
+## The upper can on the hill, laid on its side across the slope and let go.
+func _roll() -> void:
+	var can: LooseProp = main.area.props[-1]
+	var from := can.global_transform
+	can.global_transform = Transform3D(from.basis * Basis(Vector3.BACK, PI * 0.5), from.origin - from.basis.y * 0.195)
+	can.sleeping = false
+	await _ticks(300)
+	await _view("a can rolling, %.1f m down the hill at %.1f m/s, turning at %.1f rad/s" % [
+		can.global_position.z - from.origin.z, can.linear_velocity.length(), can.angular_velocity.length()],
+		can.global_position + Vector3(1.5, 1.6, 5.0), can.global_position + Vector3(0.5, 0.3, 0))
 
 
 ## The same drive twice: what is slow only the first time does not come back in the second.

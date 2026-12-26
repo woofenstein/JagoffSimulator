@@ -4,6 +4,8 @@ extends GutTest
 
 const ROUTE_PEDESTRIANS := 3
 const ALL_KEYS: Array[Key] = [KEY_W, KEY_S, KEY_E, KEY_R, KEY_F1, KEY_ESCAPE]
+const ALL_BUTTONS: Array[JoyButton] = [JOY_BUTTON_A, JOY_BUTTON_Y, JOY_BUTTON_DPAD_DOWN]
+const ALL_AXES: Array[JoyAxis] = [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]
 
 
 func before_each() -> void:
@@ -15,6 +17,10 @@ func after_each() -> void:
 	get_tree().paused = false
 	for key in ALL_KEYS:
 		_key(false, key)
+	for button in ALL_BUTTONS:
+		_pad_button(false, button)
+	for axis in ALL_AXES:
+		_pad_tilt(axis, 0.0)
 	Input.flush_buffered_events()
 	for action in InputMap.get_actions():
 		Input.action_release(action)
@@ -223,9 +229,13 @@ func _pad_button(pressed: bool, button: JoyButton) -> void:
 	Input.parse_input_event(event)
 
 func _pad_axis(pressed: bool, axis: JoyAxis) -> void:
+	_pad_tilt(axis, 1.0 if pressed else 0.0)
+
+## A stick or trigger moved to `value`: -1 is up or left.
+func _pad_tilt(axis: JoyAxis, value: float) -> void:
 	var event := InputEventJoypadMotion.new()
 	event.axis = axis
-	event.axis_value = 1.0 if pressed else 0.0
+	event.axis_value = value
 	Input.parse_input_event(event)
 
 ## What the owner does: gets in, drives off, stops, gets out. By keyboard, then by gamepad.
@@ -262,6 +272,142 @@ func test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad() -> 
 		assert_true(car.parked)
 		await wait_physics_frames(30)
 		assert_true(player.is_on_floor())
+
+## Nothing but the pad, from the start of the game: he walks and runs to the bike, jumps on the
+## way, gets on, pedals, steers, stops and gets off.
+func test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	var bike: Bike = main.bike
+	assert_true(player.use_input)
+	var steer_to_the_bike := func() -> void:
+		# The camera looks north all the while, so the stick points the way the map does.
+		var way := _level(bike.global_position - player.global_position).normalized()
+		_pad_tilt(JOY_AXIS_LEFT_X, way.x)
+		_pad_tilt(JOY_AXIS_LEFT_Y, way.z)
+	var from := player.global_position
+	for i in 120:
+		steer_to_the_bike.call()
+		await get_tree().physics_frame
+	assert_almost_eq(_level(player.velocity).length(), Tunables.f(&"player", &"walk_speed"), 0.1, "walks")
+	assert_gt(_level(player.global_position - from).length(), 1.0, "walks")
+
+	from = player.global_position
+	_pad_axis(true, JOY_AXIS_TRIGGER_RIGHT)
+	for i in 90:
+		steer_to_the_bike.call()
+		await get_tree().physics_frame
+	assert_gt(_level(player.velocity).length(), 3.5, "runs")
+	assert_gt(_level(player.global_position - from).length(), 1.5, "runs")
+	_pad_axis(false, JOY_AXIS_TRIGGER_RIGHT)
+
+	var ground := player.global_position.y
+	_pad_button(true, JOY_BUTTON_A)
+	assert_true(await _within(0.5, func() -> bool:
+		steer_to_the_bike.call()
+		return not player.is_on_floor() and player.global_position.y > ground + 0.3), "left the ground")
+	_pad_button(false, JOY_BUTTON_A)
+
+	assert_true(await _within(12.0, func() -> bool:
+		steer_to_the_bike.call()
+		return player.is_on_floor() and player.nearest_vehicle() == bike), "reached the bike")
+	_pad_tilt(JOY_AXIS_LEFT_X, 0.0)
+	_pad_tilt(JOY_AXIS_LEFT_Y, 0.0)
+	await wait_physics_frames(30)
+	_pad_button(true, JOY_BUTTON_Y)
+	await wait_physics_frames(3)
+	_pad_button(false, JOY_BUTTON_Y)
+	assert_eq(player.vehicle, bike, "on the bike")
+	await wait_physics_frames(10)
+
+	from = bike.global_position
+	var heading := bike.global_rotation.y
+	_pad_axis(true, JOY_AXIS_TRIGGER_RIGHT)
+	await wait_physics_frames(150)
+	assert_gt(bike.forward_speed(), 2.0, "pedals")
+	_pad_tilt(JOY_AXIS_LEFT_X, 0.6)    # right, off the sidewalk and into the street
+	await wait_physics_frames(60)
+	assert_lt(angle_difference(heading, bike.global_rotation.y), -0.2, "steers to the right")
+	_pad_tilt(JOY_AXIS_LEFT_X, 0.0)
+	_pad_axis(false, JOY_AXIS_TRIGGER_RIGHT)
+	assert_gt(_level(bike.global_position - from).length(), 3.0, "the bike moved")
+	assert_eq(player.vehicle, bike, "still on it")
+
+	_pad_axis(true, JOY_AXIS_TRIGGER_LEFT)
+	assert_true(await _within(5.0, func() -> bool: return bike.speed() < 0.3), "brakes")
+	_pad_button(true, JOY_BUTTON_Y)
+	await wait_physics_frames(3)
+	_pad_button(false, JOY_BUTTON_Y)
+	_pad_axis(false, JOY_AXIS_TRIGGER_LEFT)
+	assert_null(player.vehicle, "off the bike")
+	await wait_physics_frames(30)
+	assert_true(player.is_controllable())
+	assert_true(player.is_on_floor())
+
+# --- The trash cans on the hill
+
+func _hill_cans(main: Node3D) -> Array[LooseProp]:
+	var cans: Array[LooseProp] = []
+	for prop: LooseProp in main.area.props:
+		if prop.kind == &"trash_can" and prop.global_position.z < TestArea.HILL_START_Z - 5.0:
+			cans.append(prop)
+	return cans
+
+func test_the_cans_on_the_hill_stand_still_until_touched() -> void:
+	var main := await _start(1)
+	var cans := _hill_cans(main)
+	assert_eq(cans.size(), 2)
+	var homes: Array[Transform3D] = []
+	for can in cans:
+		homes.append(can.global_transform)
+	await wait_physics_frames(1200)
+	for i in cans.size():
+		assert_lt(cans[i].global_position.distance_to(homes[i].origin), 0.05)
+		assert_gt(cans[i].global_basis.y.dot(homes[i].basis.y), 0.99, "standing")
+		assert_true(cans[i].sleeping)
+
+func test_a_can_laid_across_the_hill_rolls_down_it() -> void:
+	var main := await _start()
+	var cans := _hill_cans(main)
+	assert_eq(cans.size(), 2)
+	for can in cans:
+		var slope := can.global_basis
+		var from := can.global_position
+		can.global_transform = Transform3D(slope * Basis(Vector3.BACK, PI * 0.5), from - slope.y * 0.195)
+		can.sleeping = false
+		await wait_physics_frames(600)
+		gut.p("    rolled %.1f m down the hill in 5 s, %.1f m sideways" % [
+			can.global_position.z - from.z, can.global_position.x - from.x])
+		assert_gt(can.global_position.z - from.z, 5.0)
+		assert_lt(absf(can.global_position.x), TestArea.ROAD_HALF, "down the road")
+		assert_gt(absf(can.angular_velocity.dot(can.global_basis.y)), 3.0, "rolling, not sliding")
+
+func test_a_can_kicked_from_above_ends_lower_down_and_the_reset_key_stands_both_up_again() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	var cans := _hill_cans(main)
+	assert_eq(cans.size(), 2)
+	player.use_input = false
+	var homes: Array[Transform3D] = []
+	for can in cans:
+		homes.append(can.global_transform)
+		var from := can.global_position
+		# 0.95 m up the slope from it, facing down.
+		var feet := from - can.global_basis.y * can.half_height - can.global_basis.z * 0.95
+		player.put_back(Transform3D(Basis(Vector3.UP, PI), feet))
+		await wait_physics_frames(30)
+		assert_true(player.attacker.start(&"kick"))
+		await wait_physics_frames(600)
+		gut.p("    kicked %.1f m down the hill" % (can.global_position.z - from.z))
+		assert_gt(can.global_position.z - from.z, 2.0)
+		assert_lt(can.global_position.y, from.y - 0.4)
+	player.use_input = true
+	_key(true, KEY_R)
+	await wait_physics_frames(240)
+	for i in cans.size():
+		assert_lt(cans[i].global_position.distance_to(homes[i].origin), 0.05)
+		assert_gt(cans[i].global_basis.y.dot(homes[i].basis.y), 0.99, "standing")
+		assert_lt(cans[i].linear_velocity.length(), 0.05)
 
 # --- The reset key
 
@@ -406,7 +552,7 @@ func test_respawn_puts_the_pedestrians_back_on_their_routes() -> void:
 func test_respawn_puts_the_loose_props_back() -> void:
 	var main := await _start(1)
 	var props: Array[LooseProp] = main.area.props
-	assert_eq(props.size(), 15)
+	assert_eq(props.size(), 17)
 	var homes: Array[Transform3D] = []
 	for prop in props:
 		homes.append(prop.global_transform)
@@ -429,7 +575,7 @@ func test_respawn_puts_the_loose_props_back() -> void:
 	for i in 2:
 		for p in props.size():
 			assert_lt(props[p].global_position.distance_to(homes[p].origin), 0.05, "%s" % props[p].name)
-			assert_gt(props[p].global_basis.y.y, 0.99, "%s upright" % props[p].name)
+			assert_gt(props[p].global_basis.y.dot(homes[p].basis.y), 0.99, "%s upright" % props[p].name)
 			assert_lt(props[p].linear_velocity.length(), 0.05, "%s at rest" % props[p].name)
 			assert_null(props[p].sent_by)
 		await wait_physics_frames(240)

@@ -345,10 +345,20 @@ func _build_props() -> void:
 		_prop(&"trash_can", at, CURB_H * 2.0)
 	for at: Vector2 in [Vector2(-12, park), Vector2(-33, park), Vector2(33, park)]:
 		_prop(&"chair", at, CURB_H)
+	# To be knocked over and roll down the road: in the empty parking lane on the left going up,
+	# not in line, so that one rolls past the other. The other lane has the car, the sidewalk
+	# beyond it the walkers.
+	for at: Vector2 in [Vector2(-3.6, -20), Vector2(-4.6, -28)]:
+		_prop_on(&"trash_can", Transform3D(
+			Basis(Vector3.RIGHT, atan(HILL_GRADE)), Vector3(at.x, _hill_y(at.y), at.y)))
 
 func _prop(kind: StringName, at: Vector2, surface_y: float) -> void:
+	_prop_on(kind, Transform3D(Basis.IDENTITY, Vector3(at.x, surface_y, at.y)))
+
+## Stands it on `surface`: origin on the ground, Y the way the ground faces.
+func _prop_on(kind: StringName, surface: Transform3D) -> void:
 	var prop := LooseProp.make(kind)
-	prop.position = Vector3(at.x, surface_y + prop.half_height + 0.005, at.y)
+	prop.transform = surface.translated_local(Vector3.UP * (prop.half_height + 0.005))
 	add_child(prop, true)
 	props.append(prop)
 

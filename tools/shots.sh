@@ -6,7 +6,7 @@
 set -u
 
 if [ $# -ne 1 ] || [ -z "$1" ]; then
-	echo "usage: bash tools/shots.sh <overview|walk|fight|drive|impact|bike|drunk|perf|measure>" >&2
+	echo "usage: bash tools/shots.sh <overview|walk|fight|drive|impact|bike|drunk|perf|roll|measure>" >&2
 	exit 1
 fi
 
