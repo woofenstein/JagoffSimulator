@@ -7,6 +7,13 @@ gamepads have not been tried, and the owner has not said whether jumping down th
 him, or what to do about the missing animations. The decisions made along the way are in `docs/stage1-decisions.md`,
 and the complete build ledger is `docs/stage1-build-ledger.md`.
 
+**Update, later on 2026-12-26.** Asked to try the Xbox and PS5 pads and say what worked and what did
+not, and for a call on the steps jump, the owner replied: "All good. Proceed". The builder reads that
+as: the pads worked. The owner gave no detail on which pad or which actions, so that is a reading, not
+an itemised result. The steps jump was not answered and stays at 3.0 m; the animation decision is
+still open. Stage 1 was merged into `main` on that word. Where this document says below that pads are
+untried, this paragraph is the later state.
+
 Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/perf_perf.json`
 (`bash tools/shots.sh perf`), unless a line names another source. `artifacts/` is not in Git, so the numbers are copied here.
 
@@ -404,7 +411,7 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 |---|---|---|
 | The owner plays for ten minutes and says walking, fighting and driving feel good | Played on 2026-12-26 with keyboard and mouse. Walking: "Feels good". Fighting: "Feels good". Driving: "Feels good". No error lines; no slider change saved. How long they played was not written down | **Met** |
 | Every B2 item works with keyboard... | The owner played it on keyboard and mouse. The tests in the table above cover each item; no item-by-item ticks came back from the owner | **Met** |
-| ...and with gamepad | **Not confirmed: no real Xbox or PS5 pad has been tried** ("Keyboard only so far"). Simulated presses only. Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone` | **OPEN** |
+| ...and with gamepad | **Owner's word, later on 2026-12-26: "All good. Proceed"**, in reply to being asked to try both pads; read as the pads worked, with no item-by-item detail. Before that: "Keyboard only so far". Simulated presses in the tests. Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone` | **OPEN** |
 | No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health. A hard fall is a knockdown like any other: `test_a_drop_past_the_line_floors_him_once_and_he_gets_up`. Nor does one stand still for good beside the hill or the ramps: `test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to`, `test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back` | **Met**, by tests |
 | Automated checks pass; a scripted run makes pictures with no errors | Full suite 587 of 587 (`bash tools/test.sh`, commit 9608e7e). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors. After the hard fall and the first three pedestrian cuts, `measure` was run again (same numbers); no picture run was. The fourth cut came later and cannot change its numbers: `measure` switches the pedestrians off | **Met** |
 | 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | **Met**, apart from those hitches. The screen must be set above 30 Hz to see it |

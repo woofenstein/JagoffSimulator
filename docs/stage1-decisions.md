@@ -20,6 +20,11 @@ You played on 2026-12-26 and said "Feels good" to walking, to fighting and to dr
 only so far" about gamepads. No slider changes were saved. Three things are still open: trying a real
 gamepad, decision 21 (jumping down the steps) and the missing animations (Part 1, last heading).
 
+**Update, later on 2026-12-26.** Asked to try both gamepads and to decide the steps jump, you replied
+"All good. Proceed". That is read as: the pads worked (you gave no detail), and Stage 1 was merged
+into `main` on that word. The steps jump stays at 3.0 m and the animations are still undecided. If
+"All good" meant something else, say so and the gamepad line reopens.
+
 ---
 
 # Part 1: Decisions worth your attention
