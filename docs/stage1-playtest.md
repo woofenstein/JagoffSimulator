@@ -64,8 +64,9 @@ with a pad if you can.
       back. A punch only staggers him.
 - [ ] **Knock things over.** Run into or kick the cones, cans and parking chairs along the street.
 - [ ] **Make something roll downhill.** Two trash cans stand on the left side of the hill as you walk
-      up. Kick or shove them from different sides / B, X on Xbox; Circle, Square on PS5. One rolls
-      only if it ends up lying sideways across the road. R stands them up again.
+      up. Right click kick, F shove / B, X on Xbox; Circle, Square on PS5. Try it from different
+      sides: a can rolls only if it ends up lying sideways across the road. R (or down on the
+      pad's D-pad) stands them up again.
 - [ ] **Ride the bike.** It stands ahead and to your left, at the corner. E, then W, S, A, D /
       Y or Triangle, triggers, left stick. Coast down the hill.
 - [ ] **Take a car.** One is parked up the hill on the right, one far down the street to your left.
