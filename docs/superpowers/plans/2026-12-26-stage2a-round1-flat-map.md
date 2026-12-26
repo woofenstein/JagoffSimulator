@@ -35,7 +35,9 @@
 - Least possible time for a route is its length divided by 58.34 m/s (the car's top speed).
 - When rules pull against each other: position, then room, then drive times (§5.1).
 - A check that cannot be met is never loosened quietly: it becomes a listed exception with a reason, shown to the owner (§8).
-- Streets, bridges, tunnels, rivers, hills and neighborhoods keep their real names; no real brand, team or person appears (A7).
+- Streets, bridges, tunnels, rivers, hills and neighborhoods keep their real names; no real brand, team or person appears (A7). **Call, for the owner to judge in round 1:** a bridge whose official name is a modern person or a team goes by its street or older name (Sixth, Seventh and Ninth Street Bridges; Homestead High Level Bridge; 16th, 40th and 62nd Street Bridges). The page shows only names from the map file, never a label from the reference table.
+- One road is one line. A divided highway is drawn as a single centreline with its lanes each way; round 1 draws no ramps, and an interchange is a join marked as one.
+- Building the real map takes no more than 120 s. A test script builds a map once and shares it between its tests.
 - The page loads nothing from the internet and is generated, never edited by hand (§7).
 - Commit by path; messages end with the session's `Co-Authored-By` trailer.
 - Work happens on branch `stage2a-flat-map`, cut from `main`.
@@ -46,7 +48,7 @@ Failure modes the spec implies that are most likely to bite, each pinned by a te
 
 1. A road name matches the wrong road. "Penn Avenue" exists in several boroughs of the county. Extraction selects by name and a bounding box, and fails naming the candidates when the pieces do not join into one line. (Task 3)
 2. The two height tiles meet at 80 degrees west, which runs through Downtown. Heights must be continuous across the seam. (Task 2)
-3. The warp folds the map where a river push meets a hand move, so places swap sides. A fold test runs over the whole built map. (Task 5, Task 8)
+3. The warp folds the map where a river push meets a hand move or where two rivers meet at the Point, so places swap sides. A fold test runs over the whole built map. (Task 5, Task 8)
 4. A target has no route at all. The check fails naming both places; it neither crashes nor passes. (Task 7, Task 8)
 5. A note typed on the page contains quotes, angle brackets or line breaks. It is shown and copied as plain text, and the page still opens from a file with no network. (Task 9)
 
@@ -152,9 +154,12 @@ Not delegated. The controller asks the owner once, with this list, then download
   - `landmarks.json`: area landmarks by name (the airport, the large parks): id `lm:<slug>`, name, centroid, outline.
   - `heights.json`: `{"south": f, "west": f, "north": f, "east": f, "step_arcsec": 3, "cols": int, "rows": int, "source": str}` and `heights.bin`: `cols * rows` little-endian signed 16-bit metres, row-major from the north-west corner. The box covers every item above plus 2 km.
 - `road_list.json` entries: `{"slug": str, "names": [str], "box": [south, west, north, east], "kind": str}`. It lists every road and crossing named in A5 "Links that must exist" and "Suburbs", and what round 1 needs to join them.
+- **One line per road.** Where the Census file draws a divided road as two carriageways under one name, the extraction keeps one carriageway (the longer joined chain) and says so in `source_names`. Ramps are not extracted. Junctions are not the reference table's business: roads are joined in the map file (Task 7), so simplifying each line on its own is safe.
 
+- [ ] **Step 0: Look before building.** From the real roads file, report in the task report, with counts and three examples each: how a parkway is drawn (one line or two, and under which names and road-class codes); whether ramps carry names; whether a parkway that passes over a street shares a point with it. If what is found makes "one line per road" unworkable as written, stop and report instead of improvising.
 - [ ] **Step 1: Write the failing tests** (`test_extract.py`; these read the real downloads and the produced table, and are skipped with a printed reason when `downloads/mapref` is absent).
   - `test_every_listed_road_is_one_joined_line`: each `road_list.json` entry yields exactly one line at least 300 m long.
+  - `test_a_divided_road_comes_out_as_one_carriageway`: for a parkway entry, no two points of the line more than 500 m apart along it are within 60 m of each other.
   - `test_a_name_that_matches_two_separate_roads_fails_with_both`: calling the road selector with `names = ["Penn Ave"]` and a box covering the whole county raises `ValueError` whose message lists more than one candidate.
   - `test_the_three_rivers_are_present`: ids `river:allegheny`, `river:monongahela`, `river:ohio`, each with a polygon over 1 km long.
   - `test_neighborhoods_are_complete`: between 85 and 95 items; every item has a centroid inside its own outline or within 200 m of it; `touches` is symmetric.
@@ -170,7 +175,7 @@ Not delegated. The controller asks the owner once, with this list, then download
 ### Task 4: Geometry, the reference loader and the map-file loader
 
 **Files:**
-- Create: `game/src/map/map_geo.gd`, `game/src/map/map_reference.gd`, `game/src/map/map_data.gd`, `game/test/unit/test_map_geo.gd`, `game/test/unit/test_map_data.gd`, `game/test/fixtures/map_small/` (a made-up city: one river, four areas of which one is `downtown` and full, six roads, one bridge, one tunnel, anchors `downtown_centre` and `highland_park_entrance`, one target, with its own small `reference/`)
+- Create: `game/src/map/map_geo.gd`, `game/src/map/map_reference.gd`, `game/src/map/map_data.gd`, `game/test/unit/test_map_geo.gd`, `game/test/unit/test_map_data.gd`, `game/test/fixtures/map_small/` (a made-up city: two rivers that meet at the origin, as Pittsburgh's do, four areas of which one is `downtown` and full, six roads, one bridge, one tunnel, anchors `downtown_centre` and `highland_park_entrance`, one target, with its own small `reference/`)
 
 **Interfaces:**
 - Produces:
@@ -178,9 +183,10 @@ Not delegated. The controller asks the owner once, with this list, then download
   - `class_name MapReference`: `static func load_from(dir: String) -> MapReference`; `var errors: PackedStringArray`; `func has(id: StringName) -> bool`; `func latlon(id: StringName) -> Vector2` (lat in x, lon in y; centroid or point); `func line(id: StringName) -> PackedVector2Array` (lat, lon pairs: outline, river polygon ring or road line); `func touches(id: StringName) -> Array[StringName]`; `func height_real(lat: float, lon: float) -> float` (bilinear).
   - `class_name MapData`: `static func load_from(dir: String, ref: MapReference) -> MapData`; `var errors: PackedStringArray`; `var origin: Vector2` (lat, lon); `var river_level_real: float`; `var condense: Dictionary`; `var anchors: Dictionary` (id to Dictionary); `var areas: Array[Dictionary]`; `var roads: Array[Dictionary]`; `var rivers: Array[Dictionary]`; `var height_edits: Array[Dictionary]`; `var targets: Array[Dictionary]`; `var links: Array[Dictionary]`; `var exceptions: Array[Dictionary]`; `func real_of(id: StringName) -> Vector2` (an anchor's real position in metres).
 - The map file's fields, which `MapData` validates:
-  - `map.json`: `origin {lat, lon, source}`, `river_level_real_m`, `condense {centre_radius_real_m, centre_factor, city_radius_real_m, city_factor, far_real_m, far_game_m}`, `anchors [{id, name, kind, ref, real [lat, lon], height_real_m, source, routable?, move? {dx, dz, reason}}]`, `targets [{from, to, kinds?, about_s?, min_s?, max_s?}]`, `links [{id, name, kind, road?, anchors?}]`, `exceptions [{check, entry, reason}]`.
+  - `map.json`: `origin {lat, lon, source}`, `river_level_real_m`, `condense {centre_radius_real_m, centre_factor, city_factor, sectors [{bearing_deg, city_radius_real_m, outer_factor}]}` (at least one sector; every factor above 0), `anchors [{id, name, kind, ref, real [lat, lon], height_real_m, source, routable?, move? {dx, dz, reason}}]`, `targets [{from, to, kinds?, about_s?, min_s?, max_s?}]`, `links [{id, name, kind, road?, anchors?}]`, `exceptions [{check, entry, reason}]`.
   - `areas.json`: `[{id, name, level: "full"|"recognizable"|"suburb", members: [reference ids] | outline_real: [[lat, lon]], centre: anchor id, main_street: road id}]`.
-  - `roads.json`: `[{id, name, kind, source, lanes_each_way, points_real: [[lat, lon]], spans?: [{kind: "bridge"|"tunnel", from, to, link}], y_overrides?: {index: metres}}]`.
+  - `roads.json`: `[{id, name, kind, source, lanes_each_way, points_real: [[lat, lon]], joins?: [{with: road id, interchange?: bool}], passes?: [{with: road id, how: "over"|"under"}], spans?: [{kind: "bridge"|"tunnel", from, to, link}], y_overrides?: {index: metres}}]`. A join or a pass is declared on either road of the pair, not both.
+  - A `move` longer than 300 m is an error: position comes before drive times, and a longer move tears the map.
   - `rivers.json`: `[{id, name, ref}]`. `heights.json`: `[{kind: "lower"|"raise"|"flatten", centre_real, radius_real_m, by_m | to_m, reason}]`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -190,7 +196,7 @@ Not delegated. The controller asks the owner once, with this list, then download
   - `test_resample_keeps_both_ends_and_the_spacing`, `test_crossing_ignores_a_shared_endpoint`, `test_point_in_polygon_on_a_square_with_a_notch`.
   - `test_the_small_map_loads_with_no_errors`.
   - `test_a_misspelled_field_is_reported_with_its_entry`: a road with `kindd` gives one error containing the road's id and `kindd`.
-  - `test_a_missing_field_is_reported_with_its_entry`, `test_an_unknown_road_kind_is_reported`, `test_an_anchor_whose_ref_is_not_in_the_reference_is_reported`, `test_an_anchor_with_ref_hand_needs_a_reason_in_source`, `test_a_span_index_past_the_end_of_its_road_is_reported`, `test_a_move_without_a_reason_is_reported`.
+  - `test_a_missing_field_is_reported_with_its_entry`, `test_an_unknown_road_kind_is_reported`, `test_an_anchor_whose_ref_is_not_in_the_reference_is_reported`, `test_an_anchor_with_ref_hand_needs_a_reason_in_source`, `test_a_span_index_past_the_end_of_its_road_is_reported`, `test_a_move_without_a_reason_is_reported`, `test_a_move_longer_than_300_m_is_reported`, `test_a_join_with_an_unknown_road_is_reported`, `test_a_sector_factor_of_zero_is_reported`.
   - `test_the_real_position_of_an_anchor_matches_the_projection`.
 - [ ] **Step 2:** Run `bash tools/test.sh -gtest=res://test/unit/test_map_geo.gd` and the same for `test_map_data.gd`; expect failures.
 - [ ] **Step 3:** Implement the three classes and write the fixture. Loading never stops at the first error; it collects them all.
@@ -206,15 +212,17 @@ Not delegated. The controller asks the owner once, with this list, then download
 
 **Interfaces:**
 - Consumes: `MapData`, `MapReference`, `MapGeo`.
-- Produces: `class_name MapWarp`; `static func make(data: MapData, ref: MapReference) -> MapWarp`; `func radial(d_real: float) -> float`; `func to_game(real: Vector2) -> Vector2`; `func folds(sample_step_real: float) -> Array[Vector2]` (real positions where the warp turns the map over; empty when sound).
+- Produces: `class_name MapWarp`; `static func make(data: MapData, ref: MapReference) -> MapWarp`; `func radial(d_real: float, bearing_deg: float) -> float`; `func to_game(real: Vector2) -> Vector2`; `func folds(sample_step_real: float) -> Array[Vector2]` (real positions where the warp turns the map over; empty when sound).
 - The warp is three steps in this order.
-  1. **Bands.** Bearing kept; distance `g(d)`: `centre_factor * d` up to `centre_radius_real_m`; from there `city_factor` per metre up to `city_radius_real_m`; from there a straight line to `far_game_m` at `far_real_m`, continued at the same rate beyond. `g` is continuous and strictly increasing.
+  1. **Bands.** Bearing kept; distance `g(d)`: `centre_factor * d` up to `centre_radius_real_m`; from there `city_factor` per metre up to the city's edge on that bearing; from there `outer_factor` per metre. The city's edge and the outer factor on a bearing are interpolated by angle, all the way round, between the `sectors`. Along any bearing `g` is continuous and strictly increasing. This is how a suburb is put at the distance its drive time needs (§5.1): by its sector's factor, not by a hand move.
   2. **River floor.** Where a river, after step 1, is narrower than 150 m, its banks are pushed apart about its centreline until it is 150 m, and the land beside each bank is pushed the same way by an amount that fades to nothing 400 m from the bank.
   3. **Hand moves.** An anchor with a `move` lands exactly `move` away from where steps 1 and 2 put it; anchors without one do not move; points between follow smoothly (inverse-distance weighting over all anchors, a moved anchor's pull reaching no farther than 600 m).
 
-- [ ] **Step 1: Write the failing tests** (data built in code; factors 0.5 and 0.25, radii 2000 and 9000, far 27000 to 6000).
-  - `test_radial_bands_have_the_stated_values`: `radial(1000) == 500`, `radial(2000) == 1000`, `radial(9000) == 2750`, `radial(27000) == 6000`, each within 0.01.
-  - `test_radial_is_strictly_increasing_to_40_km`.
+- [ ] **Step 1: Write the failing tests** (data built in code; centre factor 0.5 to 2000 m, city factor 0.25).
+  - `test_radial_bands_have_the_stated_values`: with one sector `{0, 9000, 0.2}`: `radial(1000, 77) == 500`, `radial(2000, 77) == 1000`, `radial(9000, 77) == 2750`, `radial(19000, 77) == 4750`, each within 0.01.
+  - `test_sectors_are_interpolated_by_angle`: with sectors `{0, 6000, 0.8}` and `{180, 9000, 0.2}`: `radial(9500, 0) == 4800`, `radial(7500, 90) == 2375`, `radial(9500, 90) == 3375`, `radial(9500, 270) == 3375`, each within 0.01.
+  - `test_radial_is_strictly_increasing_to_40_km_on_every_tenth_degree`.
+  - `test_two_rivers_meeting_at_the_origin_do_not_move_it_or_fold`: with both rivers narrower than the floor away from the origin, `to_game(Vector2.ZERO)` is `Vector2.ZERO` within 0.01 and `folds(50.0)` is empty.
   - `test_bands_keep_the_bearing`: with no river and no moves, twelve points keep their bearing within 0.001 degrees.
   - `test_a_narrow_river_is_widened_to_the_floor`: a straight real river 300 m wide in the city band, whose width after step 1 alone the test measures and finds under 150 m, ends with banks at least 150 m and at most 151 m apart along its length.
   - `test_a_wide_river_is_left_alone`: a real river 320 m wide in the centre band, 160 m after step 1 alone, is not moved.
@@ -263,15 +271,16 @@ Not delegated. The controller asks the owner once, with this list, then download
 - Consumes: everything from Tasks 4 to 6.
 - Produces:
   - `class_name MapRoads`; `static func make(data: MapData, warp: MapWarp, heights: MapHeights) -> MapRoads`; `const SPEED: Dictionary` and `const CAP_PCT: Dictionary` keyed by kind (Global Constraints); `const TOP_SPEED := 58.34`; `func line(road_id: StringName) -> PackedVector2Array` (game); `func profile(road_id: StringName) -> PackedFloat32Array` (height every 25 m along the line); `func steepest_pct(road_id: StringName) -> float`; `func tightest_radius(road_id: StringName) -> float`; `func length_by_kind() -> Dictionary`; `func unjoined_crossings() -> Array[Dictionary]` (`{a, b, at}`); `func drive_time(from: StringName, to: StringName, kinds: Array[StringName] = []) -> float` (seconds; `INF` when there is no route; empty `kinds` means all); `func route(from: StringName, to: StringName, kinds: Array[StringName] = []) -> PackedVector2Array`; `func route_length(from: StringName, to: StringName, kinds: Array[StringName] = []) -> float`.
-  - A junction is where two roads share a point of `points_real` (equal to six decimals). A profile follows the ground, except: a `y_overrides` point is fixed; a bridge or tunnel span runs straight between the heights at its two ends. A routable anchor joins the graph at the nearest point of any road within 150 m of it, and is unreachable otherwise.
+  - A junction exists only where a road declares a `join` with another. Its place is where the two game lines cross, or, for a road that ends at another, where its end comes within 15 m of the other's line. A declared join whose roads neither cross nor come within 15 m is reported by `unjoined_crossings()` with `at` unset. A crossing with a declared `pass`, or inside a bridge or tunnel span of either road, is not a junction and is not listed. A profile follows the ground, except: a `y_overrides` point is fixed; a bridge or tunnel span runs straight between the heights at its two ends. A routable anchor joins the graph at the nearest point of any road within 150 m of it, and is unreachable otherwise.
   - `class_name BuiltMap` (fields only): `data: MapData`, `ref: MapReference`, `warp: MapWarp`, `heights: MapHeights`, `roads: MapRoads`, `anchors_game: Dictionary` (id to `Vector2`), `areas_game: Dictionary` (id to `PackedVector2Array`), `rivers_game: Dictionary` (id to `Array[PackedVector2Array]`), `extent: Rect2`.
-  - `class_name MapBuild`; `static func build(dir: String) -> BuiltMap` (returns a map whose `data.errors` is non-empty when the file is bad, and builds nothing further).
+  - `class_name MapBuild`; `static func build(dir: String, with_heights: bool = true) -> BuiltMap` (returns a map whose `data.errors` is non-empty when the file is bad, and builds nothing further; without heights every profile is flat, which is all `fit` needs).
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_a_390_m_main_street_takes_30_s`: `drive_time` is 30.0 within 0.1.
   - `test_the_quickest_route_takes_the_parkway_and_the_main_street_only_route_does_not`: on the small map the all-kinds time is shorter than the `[&"main"]` time, and the second route's points all lie on main streets.
   - `test_no_route_is_infinite_and_does_not_crash`: an anchor 500 m from any road gives `INF` and an empty route.
-  - `test_two_roads_that_cross_without_a_shared_point_are_listed`, `test_a_bridge_over_a_road_is_not_listed`.
+  - `test_two_roads_that_cross_with_nothing_declared_are_listed`, `test_a_declared_join_makes_a_junction_at_the_crossing`, `test_a_road_ending_12_m_from_another_joins_it_when_declared`, `test_a_declared_join_that_never_meets_is_listed`, `test_a_declared_pass_is_neither_a_junction_nor_listed`, `test_a_bridge_over_a_road_is_not_listed`.
+  - `test_a_route_cannot_turn_at_a_pass`: two roads that cross with a `pass` and are joined nowhere else give `INF` between them.
   - `test_a_road_up_a_10_percent_slope_reports_10_percent` (within 0.5).
   - `test_a_bridge_span_is_straight_between_its_ends`: over a valley 30 m deep, the profile on the span never drops more than 0.1 m below the line between its ends.
   - `test_a_y_override_is_honoured_at_its_point`.
@@ -307,12 +316,13 @@ Not delegated. The controller asks the owner once, with this list, then download
     - `touching`: areas whose members touch in the reference touch on the map (outlines within 5 m).
     - `no_folds`: `warp.folds(100.0)` is empty. This is how the order along each river bank is kept.
     - `room`: each full area's `main_street` runs at least 400 m inside its outline; the Downtown outline's farthest point is at least 500 m from the origin.
-    - `crossings`: `roads.unjoined_crossings()` is empty.
+    - `crossings`: `roads.unjoined_crossings()` is empty: every place two roads cross is a declared join, a declared pass, or a bridge or tunnel.
+    - `build_time`: the build took no more than 120 s.
     - `dry`: no road point lies in a river outside a bridge span.
     - `local_streets`, `landmarks_dry`: state `later` in round 1.
   - An `exceptions` entry turns a failing entry of that check into `excepted`; an exception that matches nothing is itself a `fail` of `well_formed`.
   - `bash tools/map.sh check [--dir <map dir>] [--round N]` prints one line per check and each failing or excepted entry; exit 0 when nothing is `fail`.
-  - `bash tools/map.sh fit` prints the `city_factor` at which the Downtown to Highland Park main-street route takes 180 s (bisection between 0.10 and 0.60, to 0.001), and the time at the current factor. It changes no file.
+  - `bash tools/map.sh fit` prints the `city_factor` at which the Downtown to Highland Park main-street route takes 180 s, and the one at which it takes 240 s (bisection between 0.10 and 0.60, to 0.001), the time at the current factor, and each suburb target's time. It builds without heights and changes no file.
   - `bash tools/map.sh report` prints the measurements of §11: reach, road length by kind, the steepest stretch and tightest curve of each kind, every target's cruising and least time.
   - `tools/map.sh` finds Godot the way `tools/test.sh` does and runs `map_cli.gd` headless as a script.
 
@@ -379,7 +389,8 @@ Not delegated. The controller asks the owner once, with this list, then download
 - `origin`: the tip of the Point, read from the river polygons in the reference (the meeting of the Allegheny and Monongahela banks), with its source. `river_level_real_m`: the reference height on the river at the origin.
 - Areas, from A5: the fourteen full neighborhoods; the recognizable ones A5 names; every remaining reference neighborhood, alone or grouped with neighbors that touch it (§6); the suburbs of A5 at level `suburb`. A full neighborhood made of several official ones (Lawrenceville, Oakland, Squirrel Hill) lists them all as members and shows the name A5 uses. Every area names its `main_street` by the id the road will have in Task 11.
 - One centre anchor per area, at the reference centroid, `ref` set to the reference id.
-- `condense`: a first setting with the centre band covering Downtown, the North Shore, the lower North Side, the Strip, Station Square and the South Side Flats (§5.1), `far_real_m`/`far_game_m` such that the airport lands about 6 km out. Final values are fitted in Task 11.
+- `condense`: a first setting with the centre band covering Downtown, the North Shore, the lower North Side, the Strip, Station Square and the South Side Flats (§5.1), and one sector for each direction a suburb lies in, its `city_radius_real_m` read from how far the city's neighborhoods reach on that bearing. Final values are fitted in Task 11.
+- Before authoring, print the official neighborhood names from the reference and put in the task report how each name A5 uses maps onto them (the Mexican War Streets, Deutschtown, Station Square, Uptown and the Hill District are not all official names). Where an A5 place is only part of an official neighborhood, the area is that neighborhood and shows the name A5 uses.
 - Rivers: the three, by reference id.
 - `names.json`: the parody names of A7, each `{id, real_kind, name, status: "owner" | "candidate"}`. The University of Picksburg and Bony Melon are `owner`.
 - `heights.json`: empty unless a check requires an edit; each edit carries its reason.
@@ -411,12 +422,15 @@ Not delegated. The controller asks the owner once, with this list, then download
 - Produces: every round 1 road, crossing and target; a map on which every live check is `pass` or a listed exception.
 
 **What to author**
-- Roads, each from its reference line with `source` set to the reference id: the parkways (Parkway East, Parkway West, the interstates that join them, Route 28); the boulevards (Bigelow, McKnight Road, Boulevard of the Allies, Saw Mill Run, and any other fast road a route needs); the main streets (Fifth, Forbes, Penn, Butler, Carson, West Liberty, and each area's `main_street`); ramps where a parkway meets a street. Roads that meet share a point.
+- Roads, each from its reference line with `source` set to the reference id: the parkways (Parkway East, Parkway West, the interstates that join them, Route 28); the boulevards (Bigelow, McKnight Road, Boulevard of the Allies, Saw Mill Run, and any other fast road a route needs); the main streets (Fifth, Forbes, Penn, Butler, Carson, West Liberty, and each area's `main_street`); ramps where a parkway meets a street. Roads that meet declare a `join`; a parkway meets a street only at a join marked `interchange`; everywhere else that two roads cross, one declares a `pass`. Bridges take the names in Global Constraints.
 - Bridges and tunnels as spans with their `link` ids: the Fort Pitt and Liberty tunnels, the Squirrel Hill Tunnel, the Fort Pitt and Fort Duquesne bridges, the Three Sisters, Smithfield, Birmingham, Hot Metal, Highland Park, Liberty, and the bridge to Homestead. Each end is an anchor whose `ref` is the Wikidata row; an end's exact position is where the road line meets the river bank.
 - Both inclines, each as two anchors and a `links` entry of kind `incline`.
 - `links`: everything under A5 "Links that must exist", and the crossings the suburbs need.
 - `targets`: `downtown_centre` to `highland_park_entrance`, kinds `main` only, `about_s` 180, `max_s` 240; each near suburb `min_s` 60, `max_s` 240; each far suburb `min_s` 240, `max_s` 360 (§5.3).
-- Fit `city_factor` with `bash tools/map.sh fit`. Place each suburb on its bearing with a recorded `move` whose reason is "drive time" where its target needs one.
+- Fit `city_factor` with `bash tools/map.sh fit`, then each sector's `outer_factor` so its suburbs meet their targets and nothing passes 7000 m. A suburb is never moved by hand to meet a drive time.
+- **When the rules pull against each other, in this order (§5.1).**
+  - A suburb whose target cannot be met without passing 7000 m or folding the map keeps its position; its target is reported as moved, with the time it has.
+  - A full neighborhood whose main street is under 400 m: first raise `city_factor`, as far as keeps Highland Park at or under 240 s; then choose a longer real street as its `main_street`; only then list a `room` exception with its length.
 - Where a road breaks its slope cap: re-route it, give it a `y_overrides` cut or fill, or lower the hill, and record which and why. Where that cannot be done, add an exception with its reason; do not change a cap.
 
 - [ ] **Step 1: Write the failing tests** (added to `test_map_round1.gd`).
@@ -442,7 +456,7 @@ Not delegated. The controller asks the owner once, with this list, then download
 - [ ] **Step 1:** `bash tools/map.sh draw --round 1`.
 - [ ] **Step 2:** Open the page in the browser pane and exercise it: pan, zoom, each layer switch, two-place route with both times, a note containing `<b>"x"</b>` and a line break, the copy button. Read the console for errors. If the pane cannot reach a local file, serve the folder from a local static server; if it still cannot be exercised, say so to the owner.
 - [ ] **Step 3:** Compare the drawing with a real map for the things a wrong reference join would break: each bridge lands on both banks it should; each tunnel comes out on the right side of its hill; the Parkways leave Downtown in the right directions; the inclines climb Mount Washington; no neighborhood is across a river from where it belongs. Fix through the map file and re-run Task 11's checks, or list what is doubtful for the owner.
-- [ ] **Step 4:** Write `docs/map/round-01/changes.md`: what the drawing shows; the calls the owner is asked to judge (§10 round 1 questions; the river floor; the halved hills; the enlarged centre; which neighborhoods were grouped); every exception and every target that moved, in plain words.
+- [ ] **Step 4:** Write `docs/map/round-01/changes.md`: what the drawing shows; the calls the owner is asked to judge (§10 round 1 questions; the river floor; the halved hills; the enlarged centre; which neighborhoods were grouped; how the names A5 uses map onto the official neighborhoods; the bridge names used); every exception and every target that moved, in plain words.
 - [ ] **Step 5:** Start `docs/stage2a-markup.md` with a round 1 heading, ready for the owner's words and what changed.
 - [ ] **Step 6:** Commit. Send the page and the change list to the owner with the short list of questions only a local can answer.
 

@@ -349,6 +349,22 @@ Each is the designer's call and was told to the owner with the plan.
   road given its own cut or fill). A local will know a wrong hill at once, and hand-drawn
   hilltops would be wrong more often. The parent design's rule still holds for streets: no
   street network is imported.
+- **Main roads start from the real road lines. [Call]** Section 6 says main roads are made by
+  hand, line by line, and section 3 lists "real street data imported and shrunk" as something
+  to avoid. The parkways, boulevards and main streets, a few dozen named roads chosen one by
+  one, are each traced from the Census Bureau's line for that road, pushed through the
+  condensing, and then corrected by hand. A divided highway is one line; ramps are left for
+  later. Tracing them is more accurate than drawing them from memory, and it is not the
+  thing section 3 warns against: no street network is imported, and local streets are still
+  a pattern, not real streets.
+- **A suburb is placed by its direction's factor, not by a hand move. [Call]** Outside the
+  city, how much the map is shrunk depends on the direction, so that each suburb lands at
+  the distance its drive time needs (5.1). A hand move is for small corrections and may not
+  be longer than 300 m.
+- **Bridges named for a modern person or a team go by their street or older name. [Call]**
+  The parent design keeps bridge names real and also keeps real people and teams out. So:
+  the Sixth, Seventh and Ninth Street Bridges, and the Homestead High Level Bridge. The
+  owner judges this in round 1.
 - **Drive times are between named places. [Call]** A click on the drawing picks the nearest
   named place, and the page shows the time the map program worked out for that pair. The
   page does not work out routes itself, so there is one routing rule, not two.
