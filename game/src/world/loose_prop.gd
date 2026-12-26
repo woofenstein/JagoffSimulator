@@ -24,9 +24,16 @@ const MAX_CONTACTS := 32
 ## Nearer than this (m) to the line through the middle of what runs into it, it is on neither
 ## side of that one's path: see `knock_aside()`.
 const NO_SIDE := 0.001
+## How far (m) it is lifted off the ground when a side is tried for room, so that the ground
+## is not what is found: see `_has_room()`. Less than a kerb is high (0.15 m), which is in its
+## way as a wall is, and than the trunk of someone lying in the road (0.24 m); as much as it
+## can be without those, because a fast car presses a lying can into the road for a moment.
+const ROOM_LIFT := 0.1
 
 var kind: StringName
 var half_height: float
+## How far its shape reaches level from its middle when it stands, m.
+var reach: float
 ## Whoever last struck it or knocked it aside, a person or a vehicle, while it is still moving
 ## from that: the one to blame for what it runs into. Null once it has come to rest.
 var sent_by: Node3D
@@ -39,6 +46,12 @@ var _linear_before := Vector3.ZERO
 var _angular_before := Vector3.ZERO
 ## The physics frame in which it was last knocked aside: see `knock_aside()`.
 var _shed_frame := -1000000
+var _shape: Shape3D
+## The parts of the limp bodies it does not touch for now, and the physics frame in which a
+## vehicle last drove it while it had any: see `_pass_over()`. By `RID`: one of them may be
+## freed before it is let go of, and the physics server keeps no count of that.
+var _passed: Array[RID] = []
+var _passed_frame := -1000000
 
 static func make(kind_name: StringName) -> LooseProp:
 	assert(MASSES.has(kind_name), "unknown prop kind %s" % kind_name)
@@ -109,6 +122,10 @@ func pushing_vehicle() -> RigidBody3D:
 			return vehicle
 	return null
 
+## True while there is someone lying limp whom it does not touch: see `_pass_over()`.
+func is_passing_over() -> bool:
+	return not _passed.is_empty()
+
 ## The velocity that `point` of it (world coordinates) had when the last physics step began. A
 ## prop that struck something that does not give, such as a standing person, in that step has
 ## already lost its speed: this is what it struck with. Stale, and near nothing, for a prop
@@ -126,7 +143,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
 			or _linear_now.length() < AT_REST):
 		sent_by = null
-	_shed(state)
+	var driven := _shed(state)
+	if driven:
+		_pass_over(state)
+	if not _passed.is_empty():
+		_touch_again(driven)
 
 ## Something that it does not slow, a vehicle or a person on foot, has run into it: `coming` is
 ## that one's velocity and `into` the level direction from that one into it. Left to the contact
@@ -134,23 +155,36 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 ## going. So it is knocked aside: sent across their path, to the side of it that it is nearer
 ## (dead ahead, to the right), at `props.shed_side_share` of the speed they came at and no slower
 ## than `props.shed_side_speed`, but never faster than they came: a car creeping into it or a
-## man walking into it does not flick it away. Nothing slower than `props.shed_min_speed` does
-## any of this, and nothing does it again within `props.shed_rearm_time`: one that is still
-## being pushed then is knocked again, which keeps it going aside for as long as it is.
+## man walking into it does not flick it away. Nothing does it again within
+## `props.shed_rearm_time`: one that is still being pushed then is knocked again, which keeps it
+## going aside for as long as it is.
+##
+## `half_width` is how far to the side of their middle it has to be to be out of their way. A
+## side on which it cannot get that far (a wall, a parked car, someone standing or lying there)
+## is no way out: it goes to the other side, and with no room on either it is not sent aside at
+## all, only pushed on ahead as the contact pushes it.
+##
 ## `ahead` is for what comes fast: it is also sent on along their way that share faster than
 ## they came, so that it parts from them (see `_shed()`).
-func knock_aside(by: Node3D, coming: Vector3, into: Vector3, ahead := 0.0) -> void:
+func knock_aside(by: Node3D, half_width: float, coming: Vector3, into: Vector3, ahead := 0.0) -> void:
 	var rearm := Tunables.f(&"props", &"shed_rearm_time") * Engine.physics_ticks_per_second
 	if Engine.get_physics_frames() - _shed_frame < rearm:
 		return
 	coming.y = 0.0
 	var closing := coming.dot(into)
-	if closing < Tunables.f(&"props", &"shed_min_speed"):
+	if closing <= 0.0:
 		return
 	var heading := coming.normalized()
 	var aside := heading.cross(Vector3.UP)
-	if (global_position - by.global_position).dot(aside) < -NO_SIDE:
+	var off := (global_position - by.global_position).dot(aside)
+	if off < -NO_SIDE:
 		aside = -aside
+		off = -off
+	var clear := half_width + reach
+	if not _has_room(by, aside * maxf(clear - off, reach)):
+		aside = -aside
+		if not _has_room(by, aside * (clear + off)):
+			aside = Vector3.ZERO
 	var want := minf(maxf(closing * Tunables.f(&"props", &"shed_side_share"),
 		Tunables.f(&"props", &"shed_side_speed")), closing)
 	var send := aside * maxf(want - linear_velocity.dot(aside), 0.0)
@@ -162,40 +196,107 @@ func knock_aside(by: Node3D, coming: Vector3, into: Vector3, ahead := 0.0) -> vo
 	sent_by = by
 	_shed_frame = Engine.get_physics_frames()
 
-## A vehicle driving into it knocks it aside: see `knock_aside()`. The level part of the contact
-## normal is the way in, so one that is lying on it, or that it is lying on, does nothing. A
-## person on foot calls `knock_aside()` himself: his capsule is among its contacts only now and
-## then, and by then has lost the speed it came with.
+## True if there is room for it `motion` from where it is: nothing of the world there, no
+## vehicle and nobody, standing or lying. `by`, who is pushing it, does not count, nor does
+## another loose prop, which gives way, nor the ground it stands on.
+##
+## Only the place it would get to is tried: what lies on the way there is in the path of `by`
+## as well. And not by a cast: one that starts in touch with a wall does not find that wall, and
+## a prop standing against a wall is the case that matters.
+func _has_room(by: Node3D, motion: Vector3) -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _shape
+	query.transform = global_transform.translated(Vector3.UP * ROOM_LIFT + motion)
+	query.collision_mask = collision_mask & ~Layers.PROP
+	query.exclude = [get_rid()]
+	if by is CollisionObject3D:
+		query.exclude = [get_rid(), (by as CollisionObject3D).get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+## A vehicle driving into it at `props.shed_min_speed` or faster knocks it aside: see
+## `knock_aside()`. One creeping into it only pushes it. The level part of the contact normal is
+## the way in, so one that is lying on it, or that it is lying on, does nothing. A person on
+## foot calls `knock_aside()` himself, at any pace: his capsule is among its contacts only now
+## and then, and by then has lost the speed it came with.
 ##
 ## A vehicle also sends it on ahead, `props.shed_ahead_share` faster than itself. The contact
 ## alone only brings it up to the vehicle's speed, and a fast vehicle (0.23 m a tick at 28 m/s)
 ## is first seen touching it with its nose already past the front of it: a can lying in the
 ## road then stays under the leading edge of the hull, pressed into the road and lifting the
 ## car, for as long as it takes to slide off the nose.
-func _shed(state: PhysicsDirectBodyState3D) -> void:
+##
+## True if one did drive into it that fast in this step, whether or not it was knocked.
+func _shed(state: PhysicsDirectBodyState3D) -> bool:
+	var driven := false
 	for i in state.get_contact_count():
-		var vehicle := state.get_contact_collider_object(i) as RigidBody3D
-		if vehicle == null or not vehicle.is_in_group(&"vehicle"):
+		var vehicle := state.get_contact_collider_object(i) as Vehicle
+		if vehicle == null:
 			continue
 		var normal := state.get_contact_local_normal(i)
-		knock_aside(vehicle, state.get_contact_collider_velocity_at_position(i),
-			Vector3(normal.x, 0.0, normal.z), Tunables.f(&"props", &"shed_ahead_share"))
+		var into := Vector3(normal.x, 0.0, normal.z)
+		var coming := state.get_contact_collider_velocity_at_position(i)
+		if Vector3(coming.x, 0.0, coming.z).dot(into) < Tunables.f(&"props", &"shed_min_speed"):
+			continue
+		driven = true
+		knock_aside(vehicle, vehicle.half_width(), coming, into, Tunables.f(&"props", &"shed_ahead_share"))
+	return driven
+
+## A vehicle is driving it and it has met someone lying limp: it stops touching him, all of him,
+## and passes over him as the vehicle itself does. Held between the nose and 80 kg of him it
+## could not be knocked aside: it pushed him along the road for metres, and then went under the
+## car on top of him and lifted it.
+func _pass_over(state: PhysicsDirectBodyState3D) -> void:
+	for i in state.get_contact_count():
+		var bone := state.get_contact_collider_object(i) as PhysicalBone3D
+		if bone == null or bone.get_rid() in _passed:
+			continue
+		for part in bone.get_parent().get_children():
+			if part is PhysicalBone3D:
+				_passed.append((part as PhysicalBone3D).get_rid())
+				PhysicsServer3D.body_add_collision_exception(get_rid(), _passed[-1])
+		# Asleep it would not look again, and would never touch him again.
+		can_sleep = false
+
+## It touches them again once no vehicle has driven it for `props.shed_rearm_time` and it is
+## clear of them. Knocked on ahead it is off the nose between one knock and the next: let go
+## then, it would be against him again, with the car coming up behind it. And let go while still
+## inside him, it would catch on him there.
+func _touch_again(driven: bool) -> void:
+	var now := Engine.get_physics_frames()
+	if driven:
+		_passed_frame = now
+	if now - _passed_frame < Tunables.f(&"props", &"shed_rearm_time") * Engine.physics_ticks_per_second:
+		return
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _shape
+	query.transform = global_transform
+	query.collision_mask = Layers.RAGDOLL
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, MAX_CONTACTS):
+		if hit[&"rid"] in _passed:
+			return
+	for part in _passed:
+		PhysicsServer3D.body_remove_collision_exception(get_rid(), part)
+	_passed.clear()
+	can_sleep = true
 
 func _add_cylinder_shape(radius: float, height: float) -> void:
 	var shape := CylinderShape3D.new()
 	shape.radius = radius
 	shape.height = height
+	reach = radius
 	_add_shape(shape, height)
 
 func _add_box_shape(size: Vector3) -> void:
 	var shape := BoxShape3D.new()
 	shape.size = size
+	reach = Vector2(size.x, size.z).length() * 0.5
 	_add_shape(shape, size.y)
 
 func _add_shape(shape: Shape3D, height: float) -> void:
 	var node := CollisionShape3D.new()
 	node.shape = shape
 	add_child(node)
+	_shape = shape
 	half_height = height * 0.5
 
 func _add_cylinder_mesh(top: float, bottom: float, height: float, at: Vector3, gray: float) -> void:

@@ -198,7 +198,7 @@ func _after_slide(before: Vector3, delta: float) -> void:
 			# Out of his way, unless it is stuck and stops him, or he is in the middle of
 			# kicking or shoving it somewhere.
 			if gave and prop is LooseProp and attacker.phase == Attacker.Phase.IDLE:
-				(prop as LooseProp).knock_aside(self, before, into)
+				(prop as LooseProp).knock_aside(self, RADIUS, before, into)
 	if not pushed.is_empty():
 		# Props side by side each give speed back along their own normal, which can add up.
 		var flat := Vector2(velocity.x, velocity.z).limit_length(Vector2(before.x, before.z).length())
@@ -224,13 +224,16 @@ func _push_prop(prop: RigidBody3D, into: Vector3, before: Vector3, delta: float)
 
 ## True if something other than a floor or slope stops `prop` from moving by `motion`. A loose
 ## prop in its way counts only if that one is stuck too. `seen` holds the props already asked.
+## A wall it is pushed more along than into does not stop it: it slides along that one, and a
+## prop standing against the wall he walks beside would else count as stuck for good.
 func _is_stuck(prop: RigidBody3D, motion: Vector3, seen: Array[RigidBody3D]) -> bool:
 	seen.append(prop)
 	var hits := KinematicCollision3D.new()
 	if not prop.test_move(prop.global_transform, motion, hits, safe_margin, false, max_slides):
 		return false
 	for i in hits.get_collision_count():
-		if _is_floor(hits.get_normal(i)):
+		var normal := hits.get_normal(i)
+		if _is_floor(normal) or motion.slide(normal).length() > -motion.dot(normal):
 			continue
 		var other := hits.get_collider(i) as RigidBody3D
 		if other == null or other.freeze or not other.collision_layer & Layers.PROP:

@@ -49,6 +49,17 @@ var _exits: PackedVector3Array
 var _exit_query := PhysicsShapeQueryParameters3D.new()
 
 
+## How far to the side of its middle something has to be to be out of its way, m: half the
+## width of the widest box it is built of.
+func half_width() -> float:
+	var half := 0.0
+	for child in get_children():
+		var part := child as CollisionShape3D
+		if part != null and part.shape is BoxShape3D:
+			half = maxf(half, absf(part.position.x) + (part.shape as BoxShape3D).size.x * 0.5)
+	return half
+
+
 func forward_speed() -> float:
 	return linear_velocity.dot(-global_transform.basis.z)
 
