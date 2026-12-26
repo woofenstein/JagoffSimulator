@@ -7,3 +7,14 @@ Third-party components used by Jagoff Simulator.
 | GUT (Godot Unit Test) 9.7.1, in `game/addons/gut/` | Tom "Butch" Wesley (bitwes) | https://github.com/bitwes/Gut/archive/refs/tags/v9.7.1.zip | MIT | 2026-12-24 |
 | Universal Animation Library (Standard), `Universal Animation Library[Standard].zip`; `UAL1_Standard.glb` in `game/assets/characters/ual/` | Quaternius | https://quaternius.itch.io/universal-animation-library | CC0 1.0 | 2026-12-24 |
 | Universal Animation Library 2 (Standard), `Universal Animation Library 2[Standard].zip`; `UAL2_Standard.glb` in `game/assets/characters/ual/` | Quaternius | https://quaternius.itch.io/universal-animation-library-2 | CC0 1.0 | 2026-12-24 |
+
+## Map reference data
+
+Used to place and size the condensed map. Only what is derived from these is in the game.
+
+| Name | Author | Source URL | Licence | Date |
+|---|---|---|---|---|
+| TIGER/Line Shapefiles 2026: roads and area water for Allegheny County; county subdivisions and area landmarks for Pennsylvania | U.S. Census Bureau | https://www2.census.gov/geo/tiger/TIGER2026/ | Not under copyright (17 U.S.C. 105); the Bureau asks to be cited as the source | 2026-12-26 |
+| Elevation data (3DEP, formerly NED, and SRTM), tiles N40W080 and N40W081 | Courtesy of the U.S. Geological Survey; obtained from Terrain Tiles on the Registry of Open Data on AWS | https://registry.opendata.aws/terrain-tiles | Public domain; credit requested | 2026-12-26 |
+| Neighborhoods (outlines of the City of Pittsburgh's neighborhoods) | City of Pittsburgh, published by the Western Pennsylvania Regional Data Center | https://data.wprdc.org/dataset/neighborhoods2 | Creative Commons Attribution | 2026-12-26 |
+| Positions of bridges, tunnels and inclines | Wikidata contributors | https://www.wikidata.org/ | CC0 1.0 | 2026-12-26 |

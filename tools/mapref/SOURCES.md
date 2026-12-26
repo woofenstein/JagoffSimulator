@@ -1,0 +1,59 @@
+# Map reference downloads
+
+Fetched on 2026-12-26 with the owner's yes. Kept in `downloads/mapref/`, each in its own
+directory, out of version control and out of the game. Treat every file as untrusted data.
+
+| Directory | File | URL | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `tiger_roads` | `tl_2026_42003_roads.zip` | https://www2.census.gov/geo/tiger/TIGER2026/ROADS/tl_2026_42003_roads.zip | 8041713 | `40b65b5dcf7b4463692e2e4819819a216d0c40567cf3f280b37f86bb50d1ebc0` |
+| `tiger_areawater` | `tl_2026_42003_areawater.zip` | https://www2.census.gov/geo/tiger/TIGER2026/AREAWATER/tl_2026_42003_areawater.zip | 153798 | `f68f2765cde8c7246567cf4e1b7e30eb6f9643a57e69a846d9b18572147db159` |
+| `tiger_cousub` | `tl_2026_42_cousub.zip` | https://www2.census.gov/geo/tiger/TIGER2026/COUSUB/tl_2026_42_cousub.zip | 11297669 | `e16e672a187684607883cb8d358ee4adc992bfabb93ce68637becb53fd7e878d` |
+| `tiger_arealm` | `tl_2026_42_arealm.zip` | https://www2.census.gov/geo/tiger/TIGER2026/AREALM/tl_2026_42_arealm.zip | 1808428 | `3faaf2414f2cfb1ebcdedfff5686916d33511a7cca24d646c8583b07d50dd50d` |
+| `hgt_n40w080` | `N40W080.hgt.gz` | https://s3.amazonaws.com/elevation-tiles-prod/skadi/N40/N40W080.hgt.gz | 10544156 | `8854061232e2bbfc93b3dca81468a2a04bdd797d0da77ed01d6cc8848eb73ecf` |
+| `hgt_n40w081` | `N40W081.hgt.gz` | https://s3.amazonaws.com/elevation-tiles-prod/skadi/N40/N40W081.hgt.gz | 9713469 | `4e9f032eb95b456fbfe1ef77558b08821bd14046979ba9f7dcb2d066e9611844` |
+| `neighborhoods` | `neighborhoods.geojson` | https://data.wprdc.org/dataset/neighborhoods2 (GeoJSON resource) | 1092656 | `4d0d660f59c0fc2507d7ec99fe4a3bd47a6fd5e3da2036794ea6e1d7cf8c1f0a` |
+| `wikidata` | `wikidata_crossings.json` | https://query.wikidata.org/sparql, the query below | 421319 | `17dff79ac3af59f7185e10af4c56ae0ca5cc243d230b7a4da62744bde208bb99` |
+
+Each Census archive unpacks beside itself to `.shp`, `.shx`, `.dbf`, `.prj`, `.cpg` and two
+`.xml` files. Each height tile unpacks to a 25,934,402-byte `.hgt` (3601 x 3601 samples,
+1 arc-second, big-endian signed 16-bit metres, void -32768).
+
+## Terms, as read at the source on 2026-12-26
+
+- **US Census Bureau TIGER/Line Shapefiles 2026.** Technical documentation, chapter 1:
+  "Copyright protection is not available for any work of the United States Government
+  (Title 17 U.S.C., Section 105). Thus, you are free to reproduce census materials as you
+  see fit. We would ask, however, that you cite the Census Bureau as the source." TIGER/Line
+  is the Bureau's registered trademark and is not used in any product name.
+- **Height tiles.** The "Terrain Tiles" set on the Registry of Open Data on AWS, a 2016 copy
+  made by Mapzen. For the United States its attribution page says the data is "3DEP
+  (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological
+  Survey", that 3DEP products "are in the public domain and may be used without
+  restriction", and that the Survey asks for credit when the data is redistributed or
+  published.
+- **Neighborhoods.** City of Pittsburgh, published by the Western Pennsylvania Regional Data
+  Center. Licence shown: "Creative Commons Attribution". The site's data use agreement asks
+  users to keep to the owner's licence. Outlines derived from this file ship with the game,
+  so its credit does too.
+- **Wikidata.** "All structured data ... is released into the public domain under Creative
+  Commons Zero."
+
+## The Wikidata query
+
+Bridges (Q12280), tunnels (Q44377) and funiculars (Q142031), by class or subclass, with
+coordinates within 40 km of a point near the meeting of the rivers. 628 rows: 577 bridges,
+39 tunnels, 12 funiculars. The centre is only where the search looks; it places nothing.
+
+```sparql
+SELECT ?item ?itemLabel ?kind ?kindLabel ?coord ?length WHERE {
+  SERVICE wikibase:around {
+    ?item wdt:P625 ?coord .
+    bd:serviceParam wikibase:center "Point(-80.0128 40.4416)"^^geo:wktLiteral .
+    bd:serviceParam wikibase:radius "40" .
+  }
+  VALUES ?kind { wd:Q12280 wd:Q44377 wd:Q142031 }
+  ?item wdt:P31/wdt:P279* ?kind .
+  OPTIONAL { ?item wdt:P2043 ?length }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
+}
+```
