@@ -94,12 +94,24 @@ The file keeps the real figures beside the game figures, so the rules can be re-
 
 - **Origin.** The Point. East is +x, south is +z, up is +y, in metres.
 - **Rule.** Each anchor keeps its real compass bearing from the Point. Its distance from the
-  Point is multiplied by one factor inside the city, chosen so that the drawn drive from
-  Downtown to Highland Park takes the target time. Outside the city the factor tapers, so
-  that the far suburbs land about 6 km from the Point.
+  Point is set in three bands, joined so that nothing overlaps or swaps order:
+  - **The centre** (Downtown, the North Shore, the lower North Side, the Strip, Station
+    Square and the South Side Flats) is shrunk the least. Its factor is chosen so that
+    Downtown is at least five blocks from the Point to its inland edge and each full
+    neighborhood there has its four-block main street. A centre drawn somewhat large for
+    the map is accepted; the alternative is a Downtown three blocks long.
+  - **The rest of the city** is shrunk by one factor, chosen so that the drive from Downtown
+    to Highland Park takes its target time (5.3).
+  - **Suburbs** are not placed by a factor. Each sits on its real bearing, at the distance
+    its drive-time target needs. A near suburb sits just past the city's edge.
 - **Then by hand.** Any anchor may be moved after the rule has placed it, so that each
   neighborhood has room for what it must hold. Every such move is recorded in the file with
   its reason.
+- **When the rules pull against each other, this is the order.** First, places are in the
+  right positions relative to each other. Second, each place has room for what it must
+  hold. Third, drive times. So if room and the 3 minutes to Highland Park cannot both be
+  had, room wins and the target moves, to no more than 4 minutes; the owner has said that
+  time may change. The builder reports any target that moved.
 - **Limits on moving things** (checked, section 8): an anchor's bearing from the Point stays
   within 15 degrees of the real one; places that touch in reality touch on the map; the
   order of places along each river bank is kept.
@@ -128,6 +140,7 @@ streets follow separate rules. **[Call]**
   | Kind of road | Steepest allowed |
   |---|---|
   | Parkway and its ramps | 8 % |
+  | Boulevard | 10 % |
   | Main street | 15 % |
   | Local street | 25 % |
   | Named steep street, each one listed in the file | 35 % |
@@ -146,18 +159,34 @@ Targets, from Downtown, set by the builder at the owner's request (parent design
 
 | Destination | Target |
 |---|---|
-| Highland Park | about 3 minutes |
-| Near suburbs: Dormont, Mt. Lebanon, Green Tree, Homestead, Millvale, Sharpsburg, Aspinwall | 2 to 4 minutes |
-| Far suburbs: Monroeville, Robinson and the airport, McKnight Road, West Mifflin | about 5 minutes |
+| Highland Park, along main streets only | about 3 minutes; sets the city's scale |
+| Near suburbs: Dormont, Mt. Lebanon, Green Tree, Homestead, Millvale, Sharpsburg, Aspinwall | 1 to 4 minutes, by the quickest route |
+| Far suburbs: Monroeville, Robinson and the airport, McKnight Road, West Mifflin | 4 to 6 minutes, by the quickest route |
 
-- **The targets mean cruising, not racing. [Call]** A drive time is the length of the
-  shortest route along the drawn roads, taken at a fixed speed for each kind of road: local
-  streets 25 mph (11.2 m/s), main streets 30 mph (13 m/s), parkways 60 mph (26.8 m/s).
-  Corners, stops and traffic are not counted.
+- **The targets mean cruising, not racing. [Call]** A drive time is the length of a route
+  along the drawn roads, taken at a fixed speed for each kind of road. Corners, stops and
+  traffic are not counted.
+
+  | Kind of road | Speed | Examples |
+  |---|---|---|
+  | Parkway and its ramps | 60 mph (26.8 m/s) | Parkway East and West, Route 28, the interstates |
+  | Boulevard | 40 mph (17.9 m/s) | Bigelow Boulevard, McKnight Road, Boulevard of the Allies, Saw Mill Run Boulevard |
+  | Main street | 30 mph (13 m/s) | Penn Avenue, Butler Street, Fifth and Forbes, Carson Street |
+  | Local street, named steep street | 25 mph (11.2 m/s) | |
+
+  The builder puts each drawn road in a kind by what it is really like to drive; the owner
+  corrects any on the drawing.
+- **The Highland Park drive that sets the scale** runs from the middle of Downtown to the
+  park's entrance along main streets only (Penn Avenue and Butler Street), with no parkway
+  and no boulevard. A quicker way round, by Route 28 and the Highland Park Bridge for
+  instance, is expected and is shown on the drawing; it does not set the scale.
+- **Near suburbs have no least time.** Millvale and Green Tree are really just across a
+  bridge or through a tunnel, and may be a minute away.
 - The car's top speed is 130 mph, so on empty gray roads a parkway leg driven flat out takes
   well under half its target. The drawing therefore shows two figures for a route: the
   cruising time, and the least possible time (its length at top speed), labelled as such.
-- A target is met when the cruising time is within 20 % of it.
+- A target given as "about" is met when the cruising time is within 20 % of it; a range is
+  met anywhere inside it.
 - All targets are starting points, to be corrected after the owner drives the gray map.
 
 ## 6. The map file
@@ -171,11 +200,19 @@ be several files by kind if one grows unwieldy; to the owner it is "the map file
 - **Rivers:** each bank as a line, with the river level.
 - **Heights:** enough hilltops, ridges, valleys and bluff lines to give the height of any
   point on the map.
-- **Roads:** name, kind (parkway, ramp, main street, local street, named steep street), the
+- **Roads:** name, kind (parkway, ramp, boulevard, main street, local street, named steep
+  street), the
   line it follows, lanes each way, and which stretches are bridges or tunnels.
 - **Other ways to move:** both inclines and the notable city steps.
 - **Neighborhoods and suburbs:** outline, name, level of detail (full, recognizable, suburb)
   and the street pattern used to fill it.
+  - **Which neighborhoods. [Call]** Every official City of Pittsburgh neighborhood appears on
+    the map by name, in its right place; the owner asked for the whole city. The fourteen
+    full neighborhoods and the ones the parent design names as recognizable each get their
+    own outline. The remaining small ones may share an outline and a street pattern with
+    their neighbors, as a group that shows every name, and each group has a main street and
+    at least one landmark. The round 1 list tells the owner which were grouped, and any
+    group can be split on request.
 - **Landmarks:** a footprint, a rough height and a label, as plain stand-ins. Labels for
   anything that takes a parody name come from the names file, not from the map file.
 - **The required links** of the parent design (A5), as a list the checks read.
@@ -209,16 +246,18 @@ parody names approved or proposed so far.
 
 Automated, run from the command line, on every change to the file.
 
-- Every neighborhood and suburb named in the parent design (A5) is present, at its level.
+- Every neighborhood and suburb named in the parent design (A5) is present, at its level,
+  and every official city neighborhood is present by name, alone or in a group.
 - Every required link (A5) exists and joins the roads on both sides.
 - Every neighborhood and suburb can be reached by road from Downtown.
 - Every stretch of every road is within its slope cap (5.2).
-- Every drive-time target is met (5.3).
+- Every drive-time target is met (5.3), or it moved under the order in 5.1 and is reported.
 - Nothing is farther than 7 km from the origin.
 - No river is narrower than its floor inside the city.
 - Each anchor's bearing from the Point is within 15 degrees of real; places that touch in
   reality touch; the order along each river bank is kept (5.1).
-- Each full neighborhood's main street is at least four blocks long.
+- Each full neighborhood's main street is at least four blocks long, and Downtown is at
+  least five blocks from the Point to its inland edge.
 - No two roads cross without a junction, unless one is marked as a bridge or tunnel there.
 - No road, block or landmark sits in a river, unless it is a bridge.
 - The file is well formed: no missing or misspelled field, with a message naming the entry.
@@ -313,5 +352,6 @@ None of these holds up Stage 2a.
 - The suburb list and the build order are still the designer's calls: the owner has seen
   both and has not objected, but has not confirmed either in words.
 - Three parody names are unpicked, and the zoo has no name.
-- The river floor of 150 m, the halved heights and the slope caps are calls the owner judges
-  on the drawing and, for slopes, in 2b.
+- The river floor of 150 m, the halved heights, the enlarged centre, the grouping of small
+  neighborhoods and the slope caps are calls the owner judges on the drawing and, for
+  slopes, in 2b.

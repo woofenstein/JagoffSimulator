@@ -129,13 +129,15 @@ Highland Park, then handed all drive times to the builder: "Pick the appropriate
 I have no problem with Highland Park time being changed."
 
 **Drive-time targets. [Call, delegated by the owner]** From Downtown on a clear road:
-- Highland Park: about 3 minutes.
+- Highland Park: about 3 minutes along main streets.
 - Near suburbs, a bridge or tunnel away (Dormont, Mt. Lebanon, Green Tree, Homestead,
-  Millvale, Sharpsburg, Aspinwall): 2 to 4 minutes.
+  Millvale, Sharpsburg, Aspinwall): 1 to 4 minutes.
 - Far suburbs, a parkway drive (Monroeville, Robinson and the airport, McKnight Road, West
-  Mifflin): about 5 minutes, two to three of them on the parkway at 60 mph. The farthest
+  Mifflin): 4 to 6 minutes, two to three of them on the parkway at 60 mph. The farthest
   point, the airport, is about 6 km from Downtown.
-All of these are starting targets, to be corrected after the owner drives the gray map.
+All of these are starting targets, to be corrected after the owner drives the gray map. The
+Stage 2a design (section 5) says how they are measured and which gives way when they pull
+against room or position.
 
 **[Call]** What 3 minutes works out to: about 2.3 to 2.8 km of game road at 29 to 35 mph on a
 clear road (Stage 1 record, drive-time table), so four to five 100 m blocks for each of the
