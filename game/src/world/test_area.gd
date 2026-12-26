@@ -311,9 +311,12 @@ func _build_steps() -> void:
 	_solids.append([_rect(x0, end_z, x1, head_room_z), -0.5, 1.0])
 	# Beside the steps runs the hill's sidewalk, and the mesh would join the two wherever it takes
 	# the difference in height for a step, which is more than anyone can step up (0.11 m). A strip
-	# between them, up to three treads below the landing, leaves them joined only where they are level.
+	# between them, up to three treads below the landing, keeps them apart where the steps are lower.
 	var level_z := top_z + 3.0 * STEPS_TREAD
 	_solids.append([_rect(x0, level_z, x0 + NAV_CELL, STEPS_FOOT_Z), 0.0, STEPS_RISE + 1.0])
+	# The same at the landing's north end, where the sidewalk has climbed past it and the railing
+	# makes a corner with that edge. They stay joined in between, where route points 6 and 11 are.
+	_solids.append([_rect(x0, end_z, x0 + NAV_CELL, end_z + 1.0), STEPS_RISE - 1.0, 3.0])
 
 func _build_straight() -> void:
 	var x1 := STRAIGHT_X0 + STRAIGHT_LEN

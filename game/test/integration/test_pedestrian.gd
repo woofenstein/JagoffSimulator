@@ -572,7 +572,8 @@ func test_a_pedestrian_can_floor_another_but_not_the_player() -> void:
 # --- Beside the hill
 
 ## The mesh used to lead over the hill's low sides at its toe, and from the steps onto the hill's
-## sidewalk before the two are level: further up than anyone can step. A pedestrian knocked off the
+## sidewalk where the two are not level (below the landing, and at its north end): further up than
+## anyone can step. A pedestrian knocked off the
 ## hill walked into one of those places and stood there for good. Each of these is put down beside
 ## the hill, alone, and sent to one point of the hill route: he has to get there, not near it.
 func test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to() -> void:
@@ -584,6 +585,10 @@ func test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to() ->
 		["from west of the hill's toe to route point 5", Vector3(-9.0, 0.05, -8.5), 5],
 		["from open ground east of the toe to route point 6", Vector3(9.5, 0.05, -8.5), 6],
 		["from open ground east of the toe to route point 13", Vector3(9.5, 0.05, -8.5), 13],
+		# The landing's north end, where the sidewalk beside it is already 0.18 m higher: he used
+		# to be led into the corner of the landing's railing and that edge.
+		["from the north end of the steps' landing to route point 8, up the hill", Vector3(8.1, 6.02, -33.6), 8],
+		["from the north end of the landing, by the sidewalk, to route point 10", Vector3(7.6, 6.02, -33.7), 10],
 	]
 	for walk in walks:
 		var index: int = walk[2]
