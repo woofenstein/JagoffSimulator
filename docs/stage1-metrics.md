@@ -14,7 +14,7 @@ Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/pe
 |---|---|---|---|
 | Walking | 1.50 m/s | 3.4 mph | Distance covered in 3 s on the flat, after 2 s to get going |
 | Running | 5.00 m/s | 11.2 mph | The same |
-| Car, top speed | 58.3 m/s | 130 mph | The speed at which full throttle in top gear neither gains nor loses, found by trying speeds and halving the gap |
+| Car, top speed | 58.3 m/s | 131 mph | The speed at which full throttle in top gear neither gains nor loses, found by trying speeds and halving the gap |
 | Car, reached 2300 m from a standstill | 54.7 m/s | 122 mph | Full throttle along the straight. The straight is too short to reach the top speed from rest |
 | Car, 0 to 60 mph | 7.33 s | | First tick of throttle to the first tick at 60 mph |
 | Car, 60 mph to 0 | 36.8 m | 121 ft | Full brake on the flat |
@@ -30,7 +30,8 @@ Slopes, on the test ramps (10 to 40 % in steps of 5):
 | He walks up | **at least 40 %** | From a standstill, 18 m further up in at most twice the time the flat takes, then stands without sliding. 13.5 s on 40 % |
 
 All three passed the steepest ramp there is. 40 % is where the ramps end, not where the car or the
-man does; the real limits are not known.
+man does. The car's real limit is not known. The man's nominal limit is the setting
+`player.max_slope`, 46 degrees (about 104 %); nothing above 40 % has been tested.
 
 Room left on each side when the car drives the middle of a lane at 30 m/s (67 mph) for 500 m:
 
@@ -59,7 +60,7 @@ the speeds.
 | Lane width | 3.0 m | Narrowest lane with at least 0.5 m each side at 30 m/s |
 | Sidewalk width | 1.8 m | 1.8 m unless two people side by side (2 x 0.64 m + 0.5 m = 1.78 m) do not fit. They fit, with 2 cm over |
 | Block length, on foot | 100 m | Running speed x 20 s |
-| Block length, by car | 78 to 104 m | 6 to 8 s at 13 m/s (about 30 mph) |
+| Block length, by car | 78 to 104 m | 6 to 8 s at 13 m/s (29 mph) |
 | Steepest street | 35 % | 5 points below the lower of what the car climbs and he walks |
 
 - One block length of 100 m satisfies both rules (7.7 s by car).
@@ -137,8 +138,11 @@ drive, at different frames each time (slowest first: 196, 81, 411, 189, 302; the
 time is that same wait: the game's own work was 1.7 to 3.4 ms. The empty project has hitches of up
 to 27 ms too. So most of them look like the same outside cause; that is inferred, not proven.
 
-**What it means for a GTX 1660 / RTX 3050 at 1080p.** The likely answer is that *this test area*
-would hold 60 frames a second, with moderate confidence. It is an estimate, not a measurement.
+**What it means for a GTX 1660 / RTX 3050 at 1080p.** On an average frame, *this test area*
+should hold 60 frames a second. On its heavier frames the graphics card probably still does
+(moderate confidence), but the processor may only just manage and could miss some (low confidence).
+This is an estimate, not a measurement, and it covers ordinary driving only: nobody was limp and
+nothing was piled up in the drive it rests on.
 
 - 95 % of frames need at most 4.4 ms of the card, 3.8 times less than the 16.7 allowed, and the 4090
   did that nearly asleep. During a separate `perf` run (same results to within a few percent)
@@ -148,8 +152,20 @@ would hold 60 frames a second, with moderate confidence. It is an estimate, not 
   RTX 3050, and far less memory speed than either. (From the cards' published specifications, as
   remembered, not looked up or measured here.)
 - Doubling the card's times gives about 4 ms on average and 9 ms for 95 % of frames, under 16.7.
-- The processor: at 60 frames a second there are two physics ticks per frame, so about 3.5 ms here.
-  On one two to three times slower, about 7 to 11 ms. That fits, but it is the tighter of the two.
+- The processor is the tighter of the two. At 60 frames a second every frame has two physics ticks;
+  here most had one, so the physics is counted twice below. "Slower" means a processor two to three
+  times slower than this one, against the same 16.7 ms:
+
+  | Processor's work per frame | Here | Slower |
+  |---|---|---|
+  | Average: 2 x 1.28 physics + 0.13 scripts + 0.57 renderer | 3.3 ms | 6.5 to 10 ms |
+  | Heavy frame, from the 95 % figures: 2 x 2.2 + 0.2 + 0.8 | 5.3 ms | 11 to 16 ms |
+  | Slowest frame recorded, as it was | 7.0 ms | 14 to 21 ms |
+
+  The heavy-frame line is on the high side: some measured frames already held two ticks, and the
+  three parts need not peak together. The average fits easily, the heavy frame barely, the slowest
+  perhaps not.
+- Limp bodies and pile-ups were not measured. They add physics work, the part with the least room.
 - What could make this wrong: the clocks jumped about and were sampled four times a second; cards of
   different generations do not compare by clock alone; the slower processor is assumed.
 - It says nothing about the real map, which will have far more to draw and more people. Only a run
@@ -193,7 +209,7 @@ road, 22 % slope (headless probe, not in the repository):
 
 - A cone lying across the slope rolls at the same pace. A chair on its side stays.
 - With `props.drag` at 0 the can covers 14.7 m in 5 s instead of 8.7 m. The drag is what holds it to
-  walking pace. `props.friction` at 1.0 instead of 0.35 made no difference to a rolling can.
+  a slow jog (2.8 m/s at most; he walks at 1.5). `props.friction` at 1.0 instead of 0.35 made no difference to a rolling can.
 - The pace is the owner's to judge; nothing was tuned.
 
 **Vehicles**

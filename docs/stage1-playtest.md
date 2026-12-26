@@ -124,8 +124,8 @@ No need to report these.
 
 ## 7. Things we want your eyes on
 
-- **Rolling.** A trash can or cone lying sideways across the hill rolls down it, but only at a brisk
-  walking pace. At a slant it curves off to the side. Pointing up and down the hill, or kicked
+- **Rolling.** A trash can or cone lying sideways across the hill rolls down it, but only at a slow
+  jog. At a slant it curves off to the side. Pointing up and down the hill, or kicked
   straight down it, it slides and stops. Funny enough, or should things take off down the hill?
 - **Kicked cans** fly above head height. Too much?
 - **You block your own view** of whoever you are fighting. Annoying?
@@ -139,7 +139,8 @@ No need to report these.
 
 ## 8. Four quick checks
 
-No test covers these.
+The first, second and fourth have only been tested with pretend input, never by hand. The third, the
+click, has not been tested at all.
 
 - [ ] In the car, hold W (or the trigger), open the panel and close it, still holding. **Nothing
       should move until you let go and press again.**
