@@ -5,6 +5,7 @@ extends Node
 ##
 ## A new scenario is a function here plus its line in `_scenarios`. It drives the player through
 ## `intent` as the controls would, waits on physics ticks, and calls `_shot()` for each picture.
+## `measure` is the exception: `Measure` does it, headless.
 ## The process exits 1 if any error was logged, or if it is not done in `TIME_LIMIT`.
 
 const ARGUMENT := "--shots="
@@ -27,6 +28,8 @@ var _frame_ms := PackedFloat32Array()
 var _last_frame_usec := 0
 var _skip_frames := WARM_UP_FRAMES
 var _measuring := true
+## More for the frame time file, from a scenario that has it.
+var _extra_times := {}
 
 var _scenarios: Dictionary[String, Callable] = {
 	"overview": _overview, "walk": _walk, "fight": _fight, "drive": _drive, "impact": _impact,
@@ -68,6 +71,13 @@ func _ready() -> void:
 		set_process(false)
 		return
 	OS.add_logger(_errors)
+	if _scenario == "measure":    # headless, with its own limits and nothing to see
+		set_process(false)
+		var measure := Measure.new()
+		measure.error_count = _errors.count
+		add_child(measure)
+		measure.run(_folder().path_join("metrics.json"))
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# It opens beside whatever the owner is doing. The window has the keyboard by now; minimising
 	# it hands that back, and being unfocusable it does not take it again.
@@ -291,8 +301,32 @@ func _drunk() -> void:
 			roundi(rad_to_deg(angle_difference(-PI * 0.5, player.facing_yaw)))])
 
 
+## The same drive twice: what is slow only the first time does not come back in the second.
 func _perf() -> void:
 	_measuring = false
+	var probe := FrameProbe.new()
+	add_child(probe)
+	var passes: Array[Dictionary] = []
+	for i in 2:
+		if i > 0:
+			main.respawn_all()
+			player.intent = PlayerIntent.new()
+			await _ticks(TICKS)
+		await _perf_drive(probe, i == 0)
+		passes.append(probe.result(PERF_FRAMES))
+	_frame_ms.resize(mini(_frame_ms.size(), PERF_FRAMES))
+	_extra_times = {
+		"passes": passes,
+		"vsync_mode": DisplayServer.window_get_vsync_mode(),
+		"max_fps": Engine.max_fps,
+		"screen_refresh_hz": DisplayServer.screen_get_refresh_rate(),
+		"window": str(get_window().size),
+		"renderer": RenderingServer.get_current_rendering_driver_name(),
+		"processor": OS.get_processor_name()}
+	await _shot("after the second drive, at x = %.0f" % player.global_position.x)
+
+
+func _perf_drive(probe: FrameProbe, counted: bool) -> void:
 	# All six on the pavements ahead, walking along the street.
 	for i in main.pedestrians.size():
 		var ped: Pedestrian = main.pedestrians[i]
@@ -313,14 +347,16 @@ func _perf() -> void:
 				return camera.is_position_in_frustum(ped.global_position + Vector3.UP)):
 			seen["all"] += 1
 	get_tree().process_frame.connect(look)
-	_frame_ms.clear()
-	_measuring = true
-	await _follow(car, [target], 12.0, 30.0, func() -> bool: return _frame_ms.size() >= PERF_FRAMES)
+	if counted:
+		_frame_ms.clear()
+		_measuring = true
+	probe.start()
+	await _follow(car, [target], 12.0, 30.0, func() -> bool: return probe.frames() > PERF_FRAMES)
 	_measuring = false
+	probe.recording = false
 	get_tree().process_frame.disconnect(look)
-	_frame_ms.resize(mini(_frame_ms.size(), PERF_FRAMES))
-	await _shot("after %d frames, at x = %.0f; all six in view in %d of %d" % [
-		_frame_ms.size(), car.global_position.x, seen["all"], seen["frames"]])
+	print("shots: %d frames, to x = %.0f; all six in view in %d of %d" % [
+		probe.frames(), car.global_position.x, seen["all"], seen["frames"]])
 
 
 # --- Driving the game
@@ -446,18 +482,10 @@ func _shot(what: String, camera: Camera3D = null) -> void:
 
 
 func _save_frame_times() -> void:
-	var sorted := _frame_ms.duplicate()
-	sorted.sort()
-	var total := 0.0
-	for ms in sorted:
-		total += ms
-	var count := sorted.size()
-	var times := {
-		"avg_ms": total / maxi(count, 1),
-		"p95_ms": sorted[ceili(count * 0.95) - 1] if count > 0 else 0.0,
-		"max_ms": sorted[-1] if count > 0 else 0.0,
-		"frames": count,
-		"adapter": RenderingServer.get_video_adapter_name()}
+	var times := FrameProbe.stats(_frame_ms)
+	times["frames"] = _frame_ms.size()
+	times["adapter"] = RenderingServer.get_video_adapter_name()
+	times.merge(_extra_times)
 	var path := _folder().path_join("perf_%s.json" % _scenario)
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:

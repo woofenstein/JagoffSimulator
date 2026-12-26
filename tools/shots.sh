@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Plays one scripted scenario in a 1920x1080 window and saves PNGs (<scenario>_<nn>.png) and
 # frame times (perf_<scenario>.json) to artifacts/. The scenarios are in
-# game/src/tools/shot_runner.gd. Exit code 1 if it logged an error or did not finish.
+# game/src/tools/shot_runner.gd. `measure` opens no window: it writes artifacts/metrics.json
+# (game/src/tools/measure.gd). Exit code 1 if it logged an error or did not finish.
 set -u
 
-if [ $# -ne 1 ]; then
-	echo "usage: bash tools/shots.sh <overview|walk|fight|drive|impact|bike|drunk|perf>" >&2
+if [ $# -ne 1 ] || [ -z "$1" ]; then
+	echo "usage: bash tools/shots.sh <overview|walk|fight|drive|impact|bike|drunk|perf|measure>" >&2
 	exit 1
 fi
 
@@ -21,8 +22,15 @@ fi
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
+options=(--resolution 1920x1080 --disable-vsync)
+limit=130
+if [ "$1" = measure ]; then
+	# One physics tick per frame, as many frames a second as the machine can do.
+	options=(--headless --fixed-fps 120)
+	limit=300
+fi
 # The runner gives up by itself after 100 s; this is for one that never got to run.
-timeout -k 10 130 "${matches[0]}" --path game --resolution 1920x1080 --disable-vsync -- "--shots=$1" 2>&1 | tee "$log"
+timeout -k 10 "$limit" "${matches[0]}" --path game "${options[@]}" -- "--shots=$1" 2>&1 | tee "$log"
 status=${PIPESTATUS[0]}
 
 # Errors from before the runner started, such as a script that does not compile.
