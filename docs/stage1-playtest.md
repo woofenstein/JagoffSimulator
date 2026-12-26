@@ -74,7 +74,7 @@ with a pad if you can.
 - [ ] **Hit someone with the car.** He tumbles, gets up and yells. Nobody gets hurt.
 - [ ] **Get knocked down yourself.** Ride the bike straight into a wall. You go limp and get up.
 - [ ] **Drive the long straight and the ramps.** The straight is behind you as you start, past the
-      street, with four lanes of different widths and its own parked car at the left-hand end. The
+      street, with four lanes of different widths and its own parked car by the "0 m" post. The
       ramps are to the right of the houses, marked 10 % to 40 %.
 - [ ] **Get drunk.** F1 / View or Create, drag "drunk level" to the right with the mouse, close the
       panel and walk. It only affects you on foot, never the car or bike.
@@ -118,6 +118,7 @@ No need to report these.
 - A parked bike hit by a car slides along upright instead of falling over.
 - A car can drive over someone lying down, and a can or chair can pass through him.
 - The hill road is too narrow to turn round in one go.
+- The car and the bike are plain boxes and tubes, not real models yet.
 - There is no sound.
 
 ## 7. Things we want your eyes on

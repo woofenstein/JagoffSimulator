@@ -15,6 +15,7 @@ const LANE_CLEARANCE := 0.5      ## m, the least the plan accepts on each side
 const LANE_RUN := 500.0          ## m driven at LANE_SPEED
 const RAMP_START := 5.0          ## m up the slope: the whole car stands on it, and the whole man
 const RAMP_CLIMB := 18.0         ## m gained from there to have climbed it. The ramps are 30 m long
+const FOOT_GAP := 4.0            ## m before the foot of a ramp
 const HOLD_TIME := 10.0          ## s
 const HOLD_SLIP := 0.02          ## m he or a parked car may move and still have held
 const LEAST := 0.01              ## anything required that is smaller counts as zero
@@ -256,8 +257,9 @@ func _reach_from(centre: float) -> float:
 
 # --- The ramps
 
-## Climbed: from a standstill with the whole car on the slope, full throttle, 18 m further up
-## within 20 s. Held: parked there, no more than 0.02 m from where it was put down after 10 s.
+## Climbed: full throttle from a standstill, twice, and both must do it within 20 s. Once with the
+## whole car on the slope, 18 m further up; once from the flat, its middle 4 m before the foot, to
+## the same height, which also shows whether the nose clears the foot. Held: parked there, no more than 0.02 m from where it was put down after 10 s.
 ## Walked: from a standstill on the slope, at a walk, 18 m further up in no more than twice the
 ## time the flat would take, and then not slid back more than 0.02 m in 2 s.
 ## The steepest is the last before the first failure, so 40 only means that no ramp is steeper.
@@ -282,8 +284,14 @@ func _measure_ramps() -> void:
 		car.intent.throttle = 1.0
 		var ticks := await _try(20.0, func() -> bool:
 			return car.global_position.distance_to(at) >= RAMP_CLIMB and car.global_position.y > at.y)
-		climbed[grade] = ticks >= 0
 		var detail := {"car_slip_m": slip, "car_climb_s": ticks / 120.0 if ticks >= 0 else -1.0}
+		var top := car.global_position.y
+		climbed[grade] = ticks >= 0
+		await _stand_car(foot.translated_local(Vector3(0, 0, FOOT_GAP)))
+		car.intent.throttle = 1.0
+		ticks = await _try(20.0, func() -> bool: return car.global_position.y >= top)
+		climbed[grade] = climbed[grade] and ticks >= 0
+		detail["car_climb_from_flat_s"] = ticks / 120.0 if ticks >= 0 else -1.0
 		car.parked = true
 		car.place(area.spawn_point(&"car_straight"))
 
@@ -317,8 +325,8 @@ func _measure_ramps() -> void:
 ## 0.01 m/s.
 func _bike_top_speed() -> float:
 	var bike: Bike = main.bike
-	car.place(area.spawn_point(&"car_hill"))    # off the straight
-	bike.place(area.spawn_point(&"straight_start"))
+	# The car stands at the start of the straight.
+	bike.place(area.spawn_point(&"car_straight").translated_local(Vector3(0, 0, -10)))
 	player.put_back(bike.exit_transform())
 	await _ticks(60)
 	if not bike.enter(player):

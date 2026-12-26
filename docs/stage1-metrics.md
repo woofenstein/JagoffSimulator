@@ -6,8 +6,7 @@ The record Stage 1 hands to Stage 2.
 game ships with now. Parts marked *waits for the owner* are filled in after the playtest.
 
 Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/perf_perf.json`
-(`bash tools/shots.sh perf`), both from commit c2253e5 or the same code just before it, unless a
-line names another source. `artifacts/` is not in Git, so the numbers are copied here.
+(`bash tools/shots.sh perf`), unless a line names another source. `artifacts/` is not in Git, so the numbers are copied here.
 
 ## Settled speeds (before the owner's tuning)
 
@@ -26,7 +25,7 @@ Slopes, on the test ramps (10 to 40 % in steps of 5):
 
 | What | Steepest | How it was decided |
 |---|---|---|
-| Car climbs | **at least 40 %** | From a standstill with all four wheels on the slope, 18 m further up within 20 s. It took 5.3 s on 40 % |
+| Car climbs | **at least 40 %** | From a standstill, twice, each within 20 s: with all four wheels on the slope, 18 m further up (5.3 s on 40 %), and from the flat 4 m before the foot to the same height (4.3 s on 40 %) |
 | Parked car holds | **at least 40 %** | Moved no more than 2 cm in 10 s after being put down. It moved 0.5 cm on 40 % |
 | He walks up | **at least 40 %** | From a standstill, 18 m further up in at most twice the time the flat takes, then stands without sliding. 13.5 s on 40 % |
 
@@ -122,10 +121,15 @@ process and physics times were not used: they are renewed once a second with tha
 **60 frames a second here:** the average and the 95 % figure hold it with room to spare. 7 frames of
 the first 600 and 5 of the second took longer than 16.7 ms.
 
+The same file's top lines (`avg_ms`, `p95_ms`, `max_ms`), the ones quoted before this task, time the
+first drive from script start to script start instead of from drawing end to drawing end: 8.88 on
+average, 95 % under 11.0, worst 52.0, 8 frames over 16.7. Both are right; compare like with like.
+
 **What caps the average: something outside the game.** The processor's part is about 2 ms and the
 card's about 2 ms; the other 7 ms or so are spent waiting inside the drawing call. An empty Godot
 project at the same size waits the same way: 8.7 and 8.9 ms on average. Whether it is the graphics
-driver, Windows or the screen is open. Godot's own frame limit and vsync were both off.
+driver, Windows or the screen is open. Godot's own frame limit and vsync were both off. Both windows
+were in the background, as all scripted runs are, so a limit on background windows is not ruled out.
 
 **The hitches are not the game loading things for the first time.** They come back in the second
 drive, at different frames each time (slowest first: 196, 81, 411, 189, 302; then 353, 122, 457,
@@ -136,10 +140,11 @@ to 27 ms too. So most of them look like the same outside cause; that is inferred
 **What it means for a GTX 1660 / RTX 3050 at 1080p.** The likely answer is that *this test area*
 would hold 60 frames a second, with moderate confidence. It is an estimate, not a measurement.
 
-- The 4090 was nearly asleep. During a separate `perf` run (same results to within a few percent)
+- 95 % of frames need at most 4.4 ms of the card, 3.8 times less than the 16.7 allowed, and the 4090
+  did that nearly asleep. During a separate `perf` run (same results to within a few percent)
   `nvidia-smi` showed its core at about 240 to 330 MHz of 3120 and its memory mostly at 405 of
   10501. Its card times are those of a much slower card.
-- At about 300 MHz a 4090 has roughly twice the computing power of a GTX 1660 and about that of an
+- The one outside assumption: at about 300 MHz a 4090 has roughly twice the computing power of a GTX 1660 and about that of an
   RTX 3050, and far less memory speed than either. (From the cards' published specifications, as
   remembered, not looked up or measured here.)
 - Doubling the card's times gives about 4 ms on average and 9 ms for 95 % of frames, under 16.7.
@@ -192,6 +197,8 @@ the repository):
   cannot easily watch anything roll. Follow-up for the controller: put a can or two up there?
 
 **Vehicles**
+- The car and the bike are plain boxes and cylinders built in code. The design asked for downloaded
+  free (CC0) models; this needed no download and suits a gray test area.
 - Full lock held above 25 m/s (56 mph) spins the car within seconds; short taps do not. The lasting
   cure would be more grip at the rear (`car.rear_grip_bias`, not built).
 - No engine braking (about 1.4 km to coast to a stop from 60 mph), no power slides, 2.8 degrees of
@@ -218,6 +225,8 @@ the repository):
 - The click that brings the window back may throw a punch.
 
 **Test runs and tools**
+- The rare Jolt "exceeded the maximum number of jobs" warning did not appear in the unfiltered logs of
+  `measure` (twice) or `perf` (twice). The scripted runs do not fail on it, so it has to be looked for.
 - What caps the frame rate at about 114 a second, and what causes the hitches, is open.
 - Leaving the area in a vehicle while a car stands on the player's start puts him inside that car
   (**R** or walking out fixes it).
@@ -250,6 +259,6 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 | The owner plays ten minutes and says walking, fighting and driving feel good | None. The checklist is `docs/stage1-playtest.md` | Waits for the owner |
 | Every B2 item works with keyboard and gamepad | Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`. Presses were simulated, and not every item was played through with a pad | Real pads wait for the owner. Rolling downhill is only partly there |
 | No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health | Shown by tests |
-| Automated checks pass; a scripted run makes pictures with no errors | Full suite 565 of 565 (`bash tools/test.sh`, on the code of c2253e5). All eight picture runs ended with 0 errors in Task 15; `perf` was run again here, 0 errors | Met; repeat after the tuning |
+| Automated checks pass; a scripted run makes pictures with no errors | Full suite 565 of 565 (`bash tools/test.sh`, on the commit this table was last changed in). All eight picture runs ended with 0 errors in Task 15; `perf` was run again here, 0 errors | Met; repeat after the tuning |
 | 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | Met apart from those hitches. The screen must be set above 30 Hz to see it |
 | The record in B5 is written | This draft | Waits for the owner's tuning and the animation decision |
