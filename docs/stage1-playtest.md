@@ -63,9 +63,9 @@ with a pad if you can.
       on PS5. Shove or kick someone: he goes limp, gets up, then yells, backs off or shoves you
       back. A punch only staggers him.
 - [ ] **Knock things over.** Run into or kick the cones, cans and parking chairs along the street.
-- [ ] **Make something roll downhill.** No loose thing starts on the hill. The nearest trash can is
-      on the sidewalk about 30 steps to your left: kick it along to the hill if you have the
-      patience. See section 7.
+- [ ] **Make something roll downhill.** Two trash cans stand on the left side of the hill as you walk
+      up. Kick or shove them from different sides / B, X on Xbox; Circle, Square on PS5. One rolls
+      only if it ends up lying sideways across the road. R stands them up again.
 - [ ] **Ride the bike.** It stands ahead and to your left, at the corner. E, then W, S, A, D /
       Y or Triangle, triggers, left stick. Coast down the hill.
 - [ ] **Take a car.** One is parked up the hill on the right, one far down the street to your left.
@@ -123,9 +123,9 @@ No need to report these.
 
 ## 7. Things we want your eyes on
 
-- **Rolling.** A trash can lying sideways across the hill rolls down it, but only at a brisk walking
-  pace. Lying at a slant it curves off the side; pointing up and down the hill it stays put. A cone
-  or chair laid on its side did not roll. Funny enough, or should things take off down the hill?
+- **Rolling.** A trash can or cone lying sideways across the hill rolls down it, but only at a brisk
+  walking pace. At a slant it curves off to the side. Pointing up and down the hill, or kicked
+  straight down it, it slides and stops. Funny enough, or should things take off down the hill?
 - **Kicked cans** fly above head height. Too much?
 - **You block your own view** of whoever you are fighting. Annoying?
 - **Attacking slows you to a walk at once**, even from a run or in the air.

@@ -178,23 +178,23 @@ owner's Adobe account.
 
 ## Known issues and follow-ups
 
-**Rolling downhill.** Measured with one run of each case on the 22 % hill road (headless probe, not in
-the repository):
+**Rolling downhill.** Two trash cans stand on the hill for it, in the empty parking lane on the left
+going up, 20 and 28 m from the middle of the crossing. Measured with one run of each case on clean
+road, 22 % slope (headless probe, not in the repository):
 
 | Trash can | What it does |
 |---|---|
-| Standing | Stays |
-| Lying across the slope | Rolls. 8.7 m in 5 s, about 2.3 m/s, at most 2.8 m/s; 88 m in 39 s, to the bottom |
-| Lying 20 or 45 degrees off that | Rolls 10 to 23 m downhill, curving, and falls off the edge of the hill |
-| Lying 70 degrees off, or along the slope | Stays |
-| Kicked or shoved downhill | Flies and slides 16 to 20 m, does not roll, stops |
-| Kicked or shoved across the road | From 0.3 m to 39 m downhill, depending on how it lands |
+| Standing, or lying along the slope | Stays |
+| Lying across the slope | Rolls. 8.7 m in 5 s, at most 2.8 m/s, to the bottom of the hill |
+| Lying 20 or 45 degrees off that | Rolls 12 to 29 m downhill, curving, and falls off the east side of the hill |
+| Lying 70 degrees off | Creeps 3 m, curving to the curb |
+| Kicked or shoved straight downhill | Flies and slides 18 to 21 m, does not roll, stops |
+| Kicked or shoved to the side or at a slant | From 2 m uphill to 30 m downhill, depending on how it lands |
 
-- A cone and a chair laid on their sides stayed put.
+- A cone lying across the slope rolls at the same pace. A chair on its side stays.
 - With `props.drag` at 0 the can covers 14.7 m in 5 s instead of 8.7 m. The drag is what holds it to
   walking pace. `props.friction` at 1.0 instead of 0.35 made no difference to a rolling can.
-- **No loose prop starts on the hill.** The nearest can is 30 m west of the crossing, so the owner
-  cannot easily watch anything roll. Follow-up for the controller: put a can or two up there?
+- The pace is the owner's to judge; nothing was tuned.
 
 **Vehicles**
 - The car and the bike are plain boxes and cylinders built in code. The design asked for downloaded
@@ -225,6 +225,8 @@ the repository):
 - The click that brings the window back may throw a punch.
 
 **Test runs and tools**
+- `artifacts/perf_perf.json` was measured before the two cans were put on the hill. They stand asleep
+  there, out of the drive it measures.
 - The rare Jolt "exceeded the maximum number of jobs" warning did not appear in the unfiltered logs of
   `measure` (twice) or `perf` (twice). The scripted runs do not fail on it, so it has to be looked for.
 - What caps the frame rate at about 114 a second, and what causes the hitches, is open.
@@ -243,7 +245,7 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 | Walks, runs, jumps, camera behind | `test_player_on_foot.gd`: `test_walks_at_walk_speed_on_the_flat`, `test_runs_at_run_speed_and_takes_time_to_get_there`, `test_jump_apex_matches_jump_height`; `test_camera_rig.gd`: `test_orbits_at_configured_distance_in_the_open` | walk_01 to walk_08 |
 | Shoves, punches, kicks; they fall, get up, react | `test_combat.gd`: `test_shove_and_kick_knock_down_but_punch_staggers`; `test_pedestrian.gd`: `test_reacts_after_getting_up_from_a_knockdown`, `test_yell_shows_a_bark_then_resumes`, `test_back_away_increases_distance`, `test_shove_back_staggers_the_player_but_never_knocks_him_down` | fight_01 to fight_09 |
 | Knocks over cones, cans, chairs | `test_combat.gd`: `test_hits_props`, `test_a_kick_gives_every_prop_the_ruled_speed`; `test_vehicle_impacts.gd`: `test_car_scatters_props` | fight_10, fight_11 |
-| ...and watches things roll downhill | **No test and no picture.** Only the probe above: a can rolls if it lies across the slope, and none starts on the hill | none |
+| ...and watches things roll downhill | `test_main_scene.gd`: `test_a_can_laid_across_the_hill_rolls_down_it`, `test_a_can_kicked_from_above_ends_lower_down_and_the_reset_key_stands_both_up_again`, `test_the_cans_on_the_hill_stand_still_until_touched` | roll_01 |
 | Parked car: in, up and down the hill, handbrake, out | `test_vehicle_entry.gd`: `test_enters_a_parked_car_within_range`, `test_on_the_hill_accelerating_drives_off_without_rolling_back`, `test_exits_on_the_drivers_side_and_car_holds`; `test_raycast_car.gd`: `test_climbs_the_22_percent_hill`, `test_handbrake_makes_it_rotate_more` | drive_01 to drive_10 (down the hill: drive_05) |
 | Rides a bike | `test_bike.gd`: `test_mount_pedal_and_reach_top_speed`, `test_steers`, `test_coasts_downhill_faster_than_pedalling_speed`, `test_dismount_leaves_the_player_standing_beside_it` | bike_01 to bike_04 |
 | Hits a pedestrian with the car | `test_vehicle_impacts.gd`: `test_car_knocks_a_pedestrian_down_and_they_get_up` | impact_01 to impact_06 |
@@ -257,8 +259,8 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 | Line | Evidence now | State |
 |---|---|---|
 | The owner plays ten minutes and says walking, fighting and driving feel good | None. The checklist is `docs/stage1-playtest.md` | Waits for the owner |
-| Every B2 item works with keyboard and gamepad | Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`. Presses were simulated, and not every item was played through with a pad | Real pads wait for the owner. Rolling downhill is only partly there |
+| Every B2 item works with keyboard and gamepad | Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone`. The pad presses were simulated | Real pads wait for the owner |
 | No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health | Shown by tests |
-| Automated checks pass; a scripted run makes pictures with no errors | Full suite 565 of 565 (`bash tools/test.sh`, on commit e92824a). All eight picture runs ended with 0 errors in Task 15; `perf` was run again here, 0 errors | Met; repeat after the tuning |
+| Automated checks pass; a scripted run makes pictures with no errors | Full suite 569 of 569 (`bash tools/test.sh`). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors | Met; repeat after the tuning |
 | 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | Met apart from those hitches. The screen must be set above 30 Hz to see it |
 | The record in B5 is written | This draft | Waits for the owner's tuning and the animation decision |
