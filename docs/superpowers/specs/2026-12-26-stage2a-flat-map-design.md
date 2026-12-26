@@ -271,10 +271,11 @@ Reference only: used to place and size things, never shipped with the game.
 
 | Purpose | Source | Terms |
 |---|---|---|
-| Heights | US Geological Survey elevation data | Public domain; confirm at the source |
-| Roads, rivers, place positions | US Census Bureau map files | Public domain; confirm at the source |
-| Neighborhood outlines | City of Pittsburgh open data | Read the terms at the source before use |
-| Cross-checking by eye | OpenStreetMap | Viewing is free. If any of its data is copied into the map file, its licence requires credit and has share-alike terms, to be read at the source first |
+| Heights | US Geological Survey elevation data, from the copy in Amazon's open "Terrain Tiles" set | Public domain; the Survey asks for credit. Read at the source on 2026-12-26 |
+| Roads, rivers, suburb outlines | US Census Bureau TIGER/Line map files | Not under copyright; the Bureau asks to be cited. Read at the source on 2026-12-26 |
+| Neighborhood outlines | City of Pittsburgh, through the Western Pennsylvania Regional Data Center | Creative Commons Attribution: credit is required, and it ships with the game because the outlines do. Read at the source on 2026-12-26 |
+| Positions of bridges, tunnels and inclines | Wikidata | Public domain (Creative Commons Zero). Read at the source on 2026-12-26 |
+| Cross-checking by eye | OpenStreetMap | Viewing is free. None of its data is copied into the map |
 
 - Public-domain sources are preferred. **[Call]**
 - **Every download needs the owner's yes at the time,** with the file's name, source and
@@ -333,6 +334,28 @@ Reference only: used to place and size things, never shipped with the game.
 | The walkable map must never join two places a person cannot climb between; every pedestrian needs a way out of standing still; all other items under "People walking" | Stage 3, with pedestrians |
 | All items under "Cars, once there is traffic" | Stage 3, with traffic |
 | Everything else on the list | Not scheduled |
+
+## 11a. Calls made while planning, after approval (2026-12-26)
+
+Each is the designer's call and was told to the owner with the plan.
+
+- **Hand-drawn lines are stored in real-world coordinates. [Call]** Roads, river banks and
+  outlines are kept as points on the real map and pushed through the condensing rule by the
+  program, exactly as anchors are. A target or a factor can then change without anything
+  being redrawn. A hand move of an anchor carries the lines near it along.
+- **Hills start from real elevation data. [Call]** Section 6 says heights are made by hand.
+  Instead the starting shape of the ground is the real elevation, pushed through the same
+  condensing and halved (5.2), and hand corrections are laid over it (a hilltop lowered, a
+  road given its own cut or fill). A local will know a wrong hill at once, and hand-drawn
+  hilltops would be wrong more often. The parent design's rule still holds for streets: no
+  street network is imported.
+- **Drive times are between named places. [Call]** A click on the drawing picks the nearest
+  named place, and the page shows the time the map program worked out for that pair. The
+  page does not work out routes itself, so there is one routing rule, not two.
+- **The 15-degree bearing limit applies to anchors more than 1.5 km (real) from the Point.
+  [Call]** Closer in, a few metres of movement swings the bearing by many degrees.
+- **Round 1 and round 2 are planned separately. [Call]** The first plan covers the tools and
+  the round 1 drawing and ends when the owner has it. Round 2 is planned from the mark-up.
 
 ## 12. Left to the builder
 
