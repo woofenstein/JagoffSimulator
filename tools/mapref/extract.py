@@ -295,7 +295,8 @@ def roads(pieces: dict, listed: list) -> tuple[list, dict]:
         line, dropped = select_road(pieces, entry["names"], entry["box"])
         source_names = list(entry["names"])
         if dropped:
-            source_names.append(f"one carriageway kept; {dropped:.0f} m running alongside it left out")
+            source_names.append(f"one line kept; {dropped:.0f} m running alongside it left out "
+                                "(the other carriageway, where the road is divided)")
         road_id = "road:" + entry["slug"]
         lines[road_id] = line
         items.append({"id": road_id, "name": entry["names"][0],
