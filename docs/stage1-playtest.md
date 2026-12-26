@@ -3,13 +3,18 @@
 About ten minutes. Nothing here is final art: it is a gray test street for judging how walking,
 fighting, driving and riding feel. You cannot break anything, and **R** puts everything back.
 
+**Stuck, wedged or upside down? Press R (D-pad down).**
+
 ## 1. Before you play: check the screen's refresh rate
 
 The game saw your screen running at **30 Hz**. At that setting it shows only 30 pictures a second,
 and everything feels slower and stickier than it is.
 
 1. Windows Settings > System > Display > Advanced display.
-2. Under "Choose a refresh rate", pick the highest one your screen offers (60 Hz or more).
+2. Under "Choose a refresh rate", pick **60 Hz or 120 Hz** if your screen offers it. The game
+   works out all movement 120 times a second, and those two rates fit that evenly. Other rates,
+   such as 144 Hz, work too, but motion can stutter slightly. If it offers neither, pick the
+   highest it has.
 3. In the game, look at the box at the top left. **FPS should say about 60 or more.** If it says 30,
    the setting did not take, and your answers below will be about the screen and not the game.
 
@@ -74,6 +79,11 @@ with a pad if you can.
       handbrake (Space / A or Cross) in a turn, stop, get out (E / Y or Triangle).
 - [ ] **Hit someone with the car.** He tumbles, gets up and yells. Nobody gets hurt.
 - [ ] **Get knocked down yourself.** Ride the bike straight into a wall. You go limp and get up.
+- [ ] **Fall off something high.** Walk off the side of the hill: off the outer edge of the
+      right-hand sidewalk anywhere above the top of the steps, or off the flat top of the hill. Or
+      climb the steps and, just below the landing at the top, step off to the right through the gap
+      between the houses. He should go limp when he lands, lie there a moment and get up. Nobody
+      gets hurt. A jump, a curb or a short drop should not do it.
 - [ ] **Drive the long straight and the ramps.** The straight is behind you as you start, past the
       street, with four lanes of different widths and its own parked car by the "0 m" post. The
       ramps are to the right of the houses, marked 10 % to 40 %.
@@ -93,7 +103,7 @@ For small steps, click a slider and use the arrow keys.
 | drunk | How much he sways and stumbles, how late he reacts |
 | shove, punch, kick | One group each: how long the wind-up and recovery take, reach, how hard it hits |
 | combat | How long a staggered person is off balance, how far kicked things fly |
-| ragdoll | How hard a hit must be to floor someone, how long he stays down, how far a car throws him |
+| ragdoll | How hard a hit must be to floor someone, how far he must fall to go limp ("hard fall height", 3 m to start with), how long he stays down, how far a car throws him |
 | npc | Pedestrians: walking speed, how often they yell, back off or shove back |
 | camera | How far back and how high the view is on foot and in the car, mouse and stick speed |
 | car | Engine, brakes, grip, steering, springs, weight |
@@ -128,6 +138,9 @@ No need to report these.
   jog. At a slant it curves off to the side. Pointing up and down the hill, or kicked
   straight down it, it slides and stops. Funny enough, or should things take off down the hill?
 - **Kicked cans** fly above head height. Too much?
+- **Falling.** A drop of 3 m or more floors him; less and he lands on his feet. Right height? Run
+  and jump down the steps from the top: he lands just about 3 m lower, so sometimes he keeps his
+  feet and sometimes he goes down and tumbles to the bottom. Funny, or annoying?
 - **You block your own view** of whoever you are fighting. Annoying?
 - **Attacking slows you to a walk at once**, even from a run or in the air.
 - **The car leans little** in corners, does not slow by itself when you let go of the gas, and

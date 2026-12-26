@@ -14,7 +14,7 @@ Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/pe
 |---|---|---|---|
 | Walking | 1.50 m/s | 3.4 mph | Distance covered in 3 s on the flat, after 2 s to get going |
 | Running | 5.00 m/s | 11.2 mph | The same |
-| Car, top speed | 58.3 m/s | 131 mph | The speed at which full throttle in top gear neither gains nor loses, found by trying speeds and halving the gap |
+| Car, top speed | 58.34 m/s | 130.5 mph | The speed at which full throttle in top gear neither gains nor loses, found by trying speeds and halving the gap |
 | Car, reached 2300 m from a standstill | 54.7 m/s | 122 mph | Full throttle along the straight. The straight is too short to reach the top speed from rest |
 | Car, 0 to 60 mph | 7.33 s | | First tick of throttle to the first tick at 60 mph |
 | Car, 60 mph to 0 | 36.8 m | 121 ft | Full brake on the flat |
@@ -153,12 +153,13 @@ nothing was piled up in the drive it rests on.
   remembered, not looked up or measured here.)
 - Doubling the card's times gives about 4 ms on average and 9 ms for 95 % of frames, under 16.7.
 - The processor is the tighter of the two. At 60 frames a second every frame has two physics ticks;
-  here most had one, so the physics is counted twice below. "Slower" means a processor two to three
-  times slower than this one, against the same 16.7 ms:
+  here most had one, so the physics is counted twice below. One tick took 1.28 ms on average: the
+  1.36 ms in the table above is per frame, and the 600 frames held 640 ticks (1.36 x 600 / 640).
+  "Slower" means a processor two to three times slower than this one, against the same 16.7 ms:
 
   | Processor's work per frame | Here | Slower |
   |---|---|---|
-  | Average: 2 x 1.28 physics + 0.13 scripts + 0.57 renderer | 3.3 ms | 6.5 to 10 ms |
+  | Average: 2 ticks x 1.28 physics + 0.13 scripts + 0.57 renderer | 3.3 ms | 6.5 to 10 ms |
   | Heavy frame, from the 95 % figures: 2 x 2.17 + 0.2 + 0.8 | 5.3 ms | 11 to 16 ms |
   | Slowest frame recorded, as it was | 7.0 ms | 14 to 21 ms |
 
@@ -234,6 +235,22 @@ road, 22 % slope (headless probe, not in the repository):
 - Attacks drop his speed to a walk at once. The shove rarely connects with a man on the ground.
 - Walking at a slant into a wall with a can against it can hold him for three seconds or more.
 - A pedestrian boxed in on both sides waits without limit.
+- Falling. A drop of `ragdoll.hard_fall_height` (3.0 m) or more floors whoever lands from it; it
+  goes by height, not speed. Two places sit at the line with the numbers as shipped: a running
+  jump down the steps from the top lands about 3.1 m below its highest point, so it floors him or
+  not depending on where he takes off (one of four tries; he then tumbles 5.7 m down the steps),
+  and the far end of the 10 % ramp is 2.99 m high, just under it. A man who lands at a run is
+  thrown on 1 to 3.5 m. With `player.max_slope` set below a slope's angle he slides down that
+  slope and goes limp at the bottom if it took him 3 m down (the steps below 30 degrees).
+- Closed: a pedestrian knocked off the hill used to walk into its side and stand there for good.
+  The navigation mesh no longer leads over the hill's low sides at its toe, or from the steps
+  onto the sidewalk where they are not level. In the full scene one kicked off the east sidewalk
+  where it is 8.6 m high was back on his route after 173 s (round the houses and up the steps).
+- Still open, and not seen to happen by itself: a pedestrian standing on the northmost half metre
+  of the steps' landing and sent to a route point further up the hill is caught in the corner
+  between the landing's railing and the sidewalk's edge. Someone knocked there first walks to
+  the nearest point of his route, which is level with him, and gets there (31 tries of 31). One
+  more cut in the mesh cures the contrived case (tried outside the repository, 56 walks of 56).
 
 **Camera and controls**
 - Views cut instantly between on foot, vehicle and knocked down. On foot the player hides his
@@ -247,8 +264,10 @@ road, 22 % slope (headless probe, not in the repository):
 - The rare Jolt "exceeded the maximum number of jobs" warning did not appear in the unfiltered logs of
   `measure` (twice) or `perf` (twice). The scripted runs do not fail on it, so it has to be looked for.
 - What caps the frame rate at about 114 a second, and what causes the hitches, is open.
-- Leaving the area in a vehicle while a car stands on the player's start puts him inside that car
-  (**R** or walking out fixes it).
+- Closed: leaving the area in a vehicle while a car stood on the player's start used to put him
+  inside that car. He now stands beside it.
+- `bash tools/shots.sh measure` deletes the last `artifacts/metrics.json` when it starts, so a run
+  that fails leaves no numbers behind.
 - The `overview` picture of the ramps cuts off the 10 % and 40 % labels.
 - The windowed test runs take the keyboard for about 0.7 s when they start.
 
@@ -267,6 +286,7 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 | Rides a bike | `test_bike.gd`: `test_mount_pedal_and_reach_top_speed`, `test_steers`, `test_coasts_downhill_faster_than_pedalling_speed`, `test_dismount_leaves_the_player_standing_beside_it` | bike_01 to bike_04 |
 | Hits a pedestrian with the car | `test_vehicle_impacts.gd`: `test_car_knocks_a_pedestrian_down_and_they_get_up` | impact_01 to impact_06 |
 | Is knocked down by a car or bike crash, gets up | `test_vehicle_impacts.gd`: `test_car_knocks_the_player_down_and_he_gets_up`; `test_bike.gd`: `test_crash_throws_the_rider_who_gets_up` | bike_05 to bike_07. By a car: impact_5b_thrown to impact_5d_up_again (Task 12) |
+| ...and by a hard fall (B3): limp, at rest, up again, camera on him | `test_hard_fall.gd`: `test_a_drop_past_the_line_floors_him_once_and_he_gets_up`, `test_a_drop_shorter_than_the_line_lands_on_his_feet`, `test_the_highest_jump_the_slider_allows_does_not_floor_him`, `test_running_down_the_steps_the_steepest_ramp_the_hill_and_off_a_kerb_does_not_floor_him`, `test_the_line_is_read_from_the_slider_as_he_lands`, `test_the_same_drop_floors_a_pedestrian_and_he_goes_back_to_his_route`; `test_main_scene.gd`: `test_stepping_off_the_steps_or_the_side_of_the_hill_he_goes_limp_and_gets_up`, `test_the_reset_key_in_mid_fall_leaves_him_standing_at_his_spawn` | None: no picture was made of it |
 | Drunk slider, on foot only | `test_player_on_foot.gd`: `test_drunk_level_changes_the_path_on_foot`; `test_raycast_car.gd`: `test_drunk_level_does_not_change_the_car`; `test_bike.gd`: `test_drink_does_not_change_the_ride` | drunk_01 to drunk_04 |
 | Tuning panel while playing | `test_ui.gd`: `test_slider_changes_take_effect_live`, `test_toggle_action_opens_and_closes`, `test_save_writes_to_the_save_path_and_reset_leaves_the_file_alone` | ui_1_panel_folded, ui_2_panel_bike_group (Task 14) |
 | The long straight and the ramps | `test_test_area.gd`: `test_cross_street_and_straight_are_flat`, `test_each_ramp_has_its_grade`; the measurements above drive both | overview_04, overview_05 |
@@ -277,7 +297,7 @@ Tests are in `game/test/integration/`; pictures are `artifacts/<name>.png`, from
 |---|---|---|
 | The owner plays ten minutes and says walking, fighting and driving feel good | None. The checklist is `docs/stage1-playtest.md` | Waits for the owner |
 | Every B2 item works with keyboard and gamepad | Every action has both bindings (`test_every_action_has_keyboard_or_mouse_and_gamepad`); `test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad`, `test_keys_mouse_and_gamepad_start_every_attack`, `test_keys_and_pad_buttons_open_and_close_both`, `test_he_can_walk_run_jump_and_ride_the_bike_with_a_pad_alone`. The pad presses were simulated | Real pads wait for the owner |
-| No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health | Shown by tests |
-| Automated checks pass; a scripted run makes pictures with no errors | Full suite 569 of 569 (`bash tools/test.sh`). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors | Met; repeat after the tuning |
+| No pedestrian stays down, nothing can die | `test_never_stays_down_under_random_hits`, `test_hits_that_keep_coming_do_not_keep_him_down_past_the_cap`; no character has health. A hard fall is a knockdown like any other: `test_a_drop_past_the_line_floors_him_once_and_he_gets_up`. Nor does one stand still for good beside the hill or the ramps: `test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to`, `test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back` | Shown by tests |
+| Automated checks pass; a scripted run makes pictures with no errors | Full suite 587 of 587 (`bash tools/test.sh`). All eight picture runs ended with 0 errors in Task 15; `perf`, `drive`, `bike`, `impact` and the new `roll` were run in Task 16, 0 errors. After the hard fall and the pedestrian fix went in, `measure` was run again (same numbers) and no picture run was | Met; repeat after the tuning |
 | 60 frames a second on the owner's machine, times logged | 95 % of frames within 10.2 ms with vsync off, 5 to 7 frames in 600 over 16.7 ms; logged in `artifacts/perf_perf.json` | Met apart from those hitches. The screen must be set above 30 Hz to see it |
 | The record in B5 is written | This draft | Waits for the owner's tuning and the animation decision |
