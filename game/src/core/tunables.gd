@@ -184,7 +184,7 @@ const DEFAULTS: Dictionary = {
 		"lean_rate": {"value": 8.0, "min": 1.0, "max": 30.0, "step": 1.0, "unit": "1/s"},
 		"frame_friction": {"value": 0.3, "min": 0.0, "max": 1.0, "step": 0.05, "unit": "-"},
 		"crash_window": {"value": 0.1, "min": 0.05, "max": 0.5, "step": 0.05, "unit": "s"},
-		"pivot_rate": {"value": 1.5, "min": 0.0, "max": 5.0, "step": 0.1, "unit": "rad/s"},
+		"pivot_rate": {"value": 86.0, "min": 0.0, "max": 270.0, "step": 1.0, "unit": "deg/s"},
 	},
 }
 

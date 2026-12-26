@@ -41,6 +41,8 @@ const GYRATION := Vector3(10.0, 0.55, 10.0)
 ## How fast it is brought back upright, 1/s, and the steepest it can point up or down, in degrees.
 const UPRIGHT_RATE := 30.0
 const MAX_PITCH := 50.0
+## Leaning less than this, in radians (half a degree), it is seen to stand straight.
+const STRAIGHT := 0.009
 
 ## The rider's hips, on the saddle, and how far he leans back, in degrees.
 const RIDER_HIPS := Vector3(0.0, 0.62, 0.22)
@@ -163,10 +165,12 @@ func _physics_process(delta: float) -> void:
 	if is_held() and sleeping:
 		return
 	_cast_wheels()
-	if is_held() and _settled():
+	# Not until it is seen to stand straight too: asleep, whatever lean is left would stay.
+	if is_held() and _settled() and absf(_lean) < STRAIGHT:
 		linear_velocity = Vector3.ZERO
 		angular_velocity = Vector3.ZERO
 		sleeping = true
+		_lean = 0.0
 	else:
 		_turn_handlebars(delta)
 		var turning := _apply_forces(delta)
@@ -312,14 +316,17 @@ func _apply_forces(delta: float) -> float:
 
 
 ## `turning`, in rad/s, as the rider lets it be. On its wheels the bike never comes round faster
-## than its tyres can bend its path, or it would spin. And pedalling with the bars turned while
-## something in front holds it still, he hauls it round at `bike.pivot_rate`: there is no reverse,
-## and a bike that has met a wall would never get away from it.
+## than its tyres can bend its path, or it would spin. And all but stopped, pedalling with the
+## bars turned and neither brake on, he hauls it round at `bike.pivot_rate`. That is for a bike
+## that has met a wall: there is no reverse, and it would never get away. Nothing checks for the
+## wall, so he also comes round a little as he sets off with the bars turned.
 func _steadied(turning: float) -> float:
 	if is_held() or wheels_on_ground() == 0:
 		return turning
-	if speed() < Tunables.f(&"car", &"tire_hold_speed") and intent.throttle > 0.0 and not is_zero_approx(intent.steer):
-		return -clampf(intent.steer, -1.0, 1.0) * Tunables.f(&"bike", &"pivot_rate")
+	var braking := intent.brake > 0.0 or intent.handbrake
+	if speed() < Tunables.f(&"car", &"tire_hold_speed") and intent.throttle > 0.0 and not braking \
+			and not is_zero_approx(intent.steer):
+		return -clampf(intent.steer, -1.0, 1.0) * deg_to_rad(Tunables.f(&"bike", &"pivot_rate"))
 	var most := Tunables.f(&"bike", &"tire_grip") * _gravity / maxf(speed(), 0.1)
 	return clampf(turning, -most, most)
 

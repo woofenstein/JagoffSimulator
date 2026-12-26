@@ -319,6 +319,20 @@ func test_he_can_get_away_from_a_wall_without_reverse() -> void:
 	assert_gt(bike.global_position.z - wall.global_position.z, 2.0)
 
 
+func test_with_a_brake_on_he_does_not_turn_it_on_the_spot() -> void:
+	await _mount()
+	for control: StringName in [&"brake", &"handbrake"]:
+		var yaw := bike.rotation.y
+		await _ride(1, 0, 1, 0.0)
+		bike.intent.brake = 1.0 if control == &"brake" else 0.0
+		bike.intent.handbrake = control == &"handbrake"
+		var turned := 0.0
+		for i in 2 * HZ:
+			await get_tree().physics_frame
+			turned = maxf(turned, absf(angle_difference(yaw, bike.rotation.y)))
+		assert_lt(rad_to_deg(turned), 5.0, "with the %s on" % control)
+
+
 func test_kerbs_do_not_throw_him() -> void:
 	for speed: float in [4.0, 9.0]:
 		_place_bike(Transform3D(Basis(Vector3.UP, PI), Vector3(49, 0, -35)))
@@ -506,6 +520,28 @@ func test_knocked_over_it_comes_back_upright() -> void:
 	await _ticks(HZ)
 	assert_lt(_roll(), 0.01)
 	assert_true(bike.sleeping, "and is held again")
+
+
+func test_left_in_the_middle_of_a_turn_it_ends_up_standing_straight() -> void:
+	for rate: float in [Tunables.f(&"bike", &"lean_rate"), 1.0]:
+		_place_bike(Transform3D(Basis.IDENTITY, OPEN))
+		await _ticks(10)
+		await _mount()
+		Tunables.set_value(&"bike", &"lean_rate", rate)
+		await _pedal_up_to(4.0)
+		await _ride(1, 0, 1, 1.5)
+		assert_gt(bike.lean_angle(), deg_to_rad(5.0), "leaning into the turn")
+		bike.intent.throttle = 0.0
+		bike.intent.brake = 1.0
+		for i in 3 * HZ:
+			if bike.can_exit():
+				break
+			await get_tree().physics_frame
+		assert_gt(bike.lean_angle(), deg_to_rad(1.0), "and still leaning as he gets off")
+		assert_true(bike.exit())
+		await _ticks(8 * HZ)
+		assert_almost_eq(bike.lean_angle(), 0.0, 0.001, "lean_rate %.0f" % rate)
+		assert_true(bike.sleeping, "held, at lean_rate %.0f" % rate)
 
 
 # --- how it rides ---
