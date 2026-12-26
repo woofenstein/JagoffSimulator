@@ -51,12 +51,6 @@ func after_each() -> void:
 
 # --- Helpers
 
-## Goes on while the tree is paused, which GUT's own waits do not.
-func _frames(count: int) -> void:
-	for i in count:
-		await get_tree().process_frame
-
-
 func _ticks(count: int) -> void:
 	for i in count:
 		await get_tree().physics_frame
@@ -258,17 +252,17 @@ func test_the_wheel_scrolls_the_list_and_never_moves_a_slider() -> void:
 
 func test_pause_stops_and_resume_restarts_the_tree() -> void:
 	_tap(&"pause")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_true(get_tree().paused)
 	pause_menu.resume_button.pressed.emit()
 	assert_false(get_tree().paused)
 
 func test_pause_action_also_resumes() -> void:
 	_tap(&"pause")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_true(pause_menu.is_open())
 	_tap(&"pause")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_false(pause_menu.is_open())
 	assert_false(get_tree().paused)
 
@@ -280,27 +274,27 @@ func test_a_pause_menu_that_goes_away_does_not_leave_the_game_stopped() -> void:
 
 func test_panel_and_pause_are_independent_and_input_waits_for_both() -> void:
 	_tap(&"toggle_tuning_panel")
-	await _frames(2)
+	await wait_process_frames(2)
 	_tap(&"pause")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_true(panel.is_open(), "pausing leaves the panel up")
 	assert_true(get_tree().paused)
 	panel.slider_for(&"car", &"mass").value = 2000.0
 	assert_almost_eq(Tunables.f(&"car", &"mass"), 2000.0, 0.0001)
 	_tap(&"pause")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_false(get_tree().paused)
 	assert_true(panel.is_open())
 	assert_true(FocusGuard.input_blocked, "the panel is still up")
 	assert_eq(guard.wanted_mouse_mode(), Input.MOUSE_MODE_VISIBLE)
 	_tap(&"pause")
-	await _frames(2)
+	await wait_process_frames(2)
 	_tap(&"toggle_tuning_panel")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_false(panel.is_open(), "the panel opens and closes while paused")
 	assert_true(FocusGuard.input_blocked, "still paused")
 	_tap(&"toggle_tuning_panel")
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_true(panel.is_open())
 	panel.close()
 	pause_menu.close()
@@ -311,20 +305,20 @@ func test_keys_and_pad_buttons_open_and_close_both() -> void:
 	for open: bool in [true, false]:
 		_key(KEY_F1, true)
 		_key(KEY_F1, false)
-		await _frames(2)
+		await wait_process_frames(2)
 		assert_eq(panel.is_open(), open)
 		_key(KEY_ESCAPE, true)
 		_key(KEY_ESCAPE, false)
-		await _frames(2)
+		await wait_process_frames(2)
 		assert_eq(pause_menu.is_open(), open)
 	for open: bool in [true, false]:
 		_button(JOY_BUTTON_BACK, true)
 		_button(JOY_BUTTON_BACK, false)
-		await _frames(2)
+		await wait_process_frames(2)
 		assert_eq(panel.is_open(), open)
 		_button(JOY_BUTTON_START, true)
 		_button(JOY_BUTTON_START, false)
-		await _frames(2)
+		await wait_process_frames(2)
 		assert_eq(pause_menu.is_open(), open)
 
 
@@ -387,89 +381,89 @@ func test_a_guard_that_goes_away_or_is_not_in_the_scene_blocks_nothing() -> void
 
 func test_a_key_held_throughout_does_nothing_until_pressed_again() -> void:
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 	panel.open()
 	_key(KEY_W, true, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	panel.close()
 	_key(KEY_W, true, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 0.0)
 	assert_eq(InputReader.read_player().move, Vector2.ZERO)
 	_key(KEY_W, false)
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 	assert_eq(InputReader.read_player().move, Vector2(0, 1))
 
 func test_a_key_first_pressed_while_blocked_does_nothing_until_pressed_again() -> void:
 	panel.open()
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	panel.close()
 	assert_eq(InputReader.read_drive().throttle, 0.0)
 
 ## The other window gets the key-up, so this one never hears of it.
 func test_a_key_let_go_while_the_window_is_away_does_not_block_the_trigger() -> void:
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	guard.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	guard.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 
 func test_a_key_still_down_when_the_window_comes_back_does_nothing_until_pressed_again() -> void:
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	guard.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	guard.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	for repeat in 3:
 		_key(KEY_W, true, true)
-		await _frames(2)
+		await wait_process_frames(2)
 		assert_eq(InputReader.read_drive().throttle, 0.0)
 	_key(KEY_W, false)
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 
 ## A held trigger or stick never holds quite still, and each tremor is a new event.
 func test_a_trigger_or_stick_held_throughout_does_nothing_until_let_go() -> void:
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_axis(JOY_AXIS_LEFT_Y, -1.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 	assert_eq(InputReader.read_player().move, Vector2(0, 1))
 	guard.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
-	await _frames(2)
+	await wait_process_frames(2)
 	guard.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	for tremor: float in [0.97, 0.99, 0.6]:
 		_axis(JOY_AXIS_TRIGGER_RIGHT, tremor)
 		_axis(JOY_AXIS_LEFT_Y, -tremor)
-		await _frames(2)
+		await wait_process_frames(2)
 		assert_eq(InputReader.read_drive().throttle, 0.0, "trigger at %.2f" % tremor)
 		assert_eq(InputReader.read_player().move, Vector2.ZERO)
 		assert_false(InputReader.read_player().run)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	_axis(JOY_AXIS_LEFT_Y, 0.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 0.0)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_axis(JOY_AXIS_LEFT_Y, -1.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 	assert_eq(InputReader.read_player().move, Vector2(0, 1))
 
 func test_a_trigger_let_go_while_paused_works_at_once_afterwards() -> void:
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	pause_menu.open()
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	pause_menu.close()
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
-	await _frames(2)
+	await wait_process_frames(2)
 	assert_eq(InputReader.read_drive().throttle, 1.0)
 
 func test_the_car_does_not_drive_on_under_the_panel_nor_after_it() -> void:
@@ -496,7 +490,7 @@ func test_getting_in_with_the_key_down_then_using_the_panel_is_not_a_press() -> 
 	_build_world()
 	player.use_input = true
 	_key(KEY_W, true)
-	await _frames(2)
+	await wait_process_frames(2)
 	var car := RaycastCar.new()
 	area.add_child(car)
 	car.place(Transform3D(Basis.IDENTITY, OPEN))
