@@ -5,8 +5,6 @@ extends RefCounted
 ## origin; after that, positions come out in real metres from it (x east, y south).
 ## The arrays handed out are the table's own: do not change them.
 
-## Files whose entries have an outline and a centroid.
-const OUTLINED: Array[String] = ["neighborhoods", "municipalities", "landmarks"]
 const FILES: Array[String] = ["neighborhoods", "municipalities", "landmarks", "points", "roads", "water"]
 const MICRO := 1000000.0
 

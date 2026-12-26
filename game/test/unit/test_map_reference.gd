@@ -184,6 +184,7 @@ func test_the_real_reference_table_loads_and_reads_sensibly() -> void:
 	assert_true(ref.is_water(Vector2(-150, 0)), "in mid-channel off the Point")
 	assert_false(ref.is_water(Vector2(150, 0)), "in the park")
 	assert_false(ref.is_water(ref.real(&"nb:Bloomfield")))
+	assert_between(ref.height_real(40.4443, -80.0093), 214.0, 220.0)    # the same bridge, by its coordinates
 	assert_between(ref.height_at(ref.real(&"wd:Q5471105")), 214.0, 220.0)    # Fort Duquesne Bridge, 217.0
 	assert_gt(ref.height_at(ref.real(&"wd:Q5471849")), 245.0)    # Fort Pitt Tunnel: the table gives 251.7
 
