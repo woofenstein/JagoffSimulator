@@ -1,0 +1,4 @@
+{"source": "Made up for the tests", "items": [
+{"id": "wd:Q1", "name": "South Bridge", "kind": "bridge", "at": [39.99, -79.98], "length_m": null},
+{"id": "wd:Q2", "name": "Southview Tunnel", "kind": "tunnel", "at": [39.975, -79.982], "length_m": null}
+]}

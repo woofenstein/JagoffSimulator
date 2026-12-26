@@ -1,0 +1,8 @@
+{"source": "Made up for the tests", "items": [
+{"id": "road:main-st", "name": "Main Street", "line": [[40.0002, -79.999], [40.002, -79.99], [40.004, -79.98], [40.007, -79.965], [40.01, -79.95], [40.011, -79.945]], "source_names": ["Main Street"]},
+{"id": "road:highland-ave", "name": "Highland Avenue", "line": [[40.01, -79.95], [40.02, -79.95], [40.028, -79.95]], "source_names": ["Highland Avenue"]},
+{"id": "road:north-parkway", "name": "North Parkway", "line": [[40.0016, -79.992], [40.007, -79.988], [40.012, -79.98], [40.026, -79.96], [40.028, -79.95]], "source_names": ["North Parkway", "one line kept; 4100 m running alongside it left out (the other carriageway, where the road is divided)"]},
+{"id": "road:bridge-st", "name": "Bridge Street", "line": [[40.012, -79.98], [39.993, -79.98], [39.987, -79.98], [39.984, -79.981]], "source_names": ["Bridge Street"]},
+{"id": "road:tunnel-rd", "name": "Tunnel Road", "line": [[39.984, -79.981], [39.98, -79.982], [39.97, -79.982], [39.964, -79.9825]], "source_names": ["Tunnel Road"]},
+{"id": "road:southview-rd", "name": "Southview Road", "line": [[39.964, -79.989], [39.964, -79.9825], [39.964, -79.976]], "source_names": ["Southview Road"]}
+]}

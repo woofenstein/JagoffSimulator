@@ -1,0 +1,6 @@
+{"source": "Made up for the tests", "items": [
+{"id": "nb:Downtown", "name": "Downtown", "centroid": [40.002, -79.99], "outline": [[40.0, -80.0], [40.012, -79.985], [39.994, -79.985], [40.0, -80.0]], "touches": ["nb:Lower Hill"]},
+{"id": "nb:Lower Hill", "name": "Lower Hill", "centroid": [40.004083, -79.979583], "outline": [[40.012, -79.985], [40.02, -79.975], [39.99, -79.975], [39.994, -79.985], [40.012, -79.985]], "touches": ["nb:Downtown", "nb:Upper Hill"]},
+{"id": "nb:Upper Hill", "name": "Upper Hill", "centroid": [40.006615, -79.966923], "outline": [[40.02, -79.975], [40.032, -79.96], [39.984, -79.96], [39.99, -79.975], [40.02, -79.975]], "touches": ["nb:Lower Hill", "nb:Highland Park"]},
+{"id": "nb:Highland Park", "name": "Highland Park", "centroid": [40.010133, -79.949333], "outline": [[40.032, -79.96], [40.048, -79.94], [39.976, -79.94], [39.984, -79.96], [40.032, -79.96]], "touches": ["nb:Upper Hill"]}
+]}

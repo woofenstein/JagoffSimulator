@@ -1,0 +1,199 @@
+extends GutTest
+## The reference table's loader, on the made-up city, on water built in the test, and on the real table.
+
+const SMALL := "res://test/fixtures/map_small/reference"
+const REAL := "res://data/map/reference"
+
+func _small() -> MapReference:
+	var ref := MapReference.load_from(SMALL)
+	ref.project(40.0, -80.0)
+	return ref
+
+## A place on the small map, in thousandths of a degree east and north of the origin.
+func _at(east: float, north: float) -> Vector2:
+	return MapGeo.to_real(40.0 + north / 1000.0, -80.0 + east / 1000.0, 40.0, -80.0)
+
+## A closed ring from corners in thousandths of a degree (east, north), as the table writes one.
+func _ring(corners: Array[Vector2i]) -> Array:
+	var ring := []
+	for c: Vector2i in corners + ([corners[0]] as Array[Vector2i]):
+		ring.append([40.0 + c.y / 1000.0, -80.0 + c.x / 1000.0])
+	return ring
+
+func _water(polygons: Array, islands: Array = []) -> MapReference:
+	var ref := MapReference.from_tables({"water": {"source": "test", "items": [
+		{"id": "river:a", "name": "A", "polygons": polygons, "islands": islands}]}})
+	ref.project(40.0, -80.0)
+	return ref
+
+func _square(west: int, south: int, size: int = 10) -> Array:
+	return _ring([Vector2i(west, south), Vector2i(west + size, south),
+		Vector2i(west + size, south + size), Vector2i(west, south + size)])
+
+func _has_error(errors: PackedStringArray, parts: Array[String]) -> bool:
+	for e in errors:
+		if parts.all(func(p: String) -> bool: return e.contains(p)):
+			return true
+	return false
+
+func test_the_small_reference_loads_with_no_errors() -> void:
+	var ref := _small()
+	assert_eq(ref.errors, PackedStringArray())
+	for id: StringName in [&"nb:Downtown", &"mu:Southview", &"lm:highland-park", &"wd:Q1", &"road:main-st", &"river:north"]:
+		assert_true(ref.has(id), id)
+	assert_false(ref.has(&"nb:Nowhere"))
+
+func test_positions_and_lines_are_in_real_metres() -> void:
+	var ref := _small()
+	assert_almost_eq(ref.real(&"nb:Downtown"), _at(10, 2), Vector2(0.01, 0.01))
+	assert_almost_eq(ref.real(&"wd:Q1"), Vector2(1703.61, 1111.95), Vector2(0.01, 0.01))
+	var road := ref.line_real(&"road:southview-rd")
+	assert_eq(road.size(), 3)
+	assert_almost_eq(road[0], _at(11, -36), Vector2(0.01, 0.01))
+	var outline := ref.line_real(&"nb:Downtown")
+	assert_eq(outline.size(), 4)
+	assert_eq(outline[0], outline[3])
+
+func test_touches_lists_the_neighbours() -> void:
+	var ref := _small()
+	assert_eq(ref.touches(&"nb:Lower Hill"), [&"nb:Downtown", &"nb:Upper Hill"] as Array[StringName])
+	assert_eq(ref.touches(&"wd:Q1"), [] as Array[StringName])
+
+func test_height_is_exact_at_a_node_and_bilinear_between() -> void:
+	var ref := _small()
+	assert_almost_eq(ref.height_real(39.975, -79.98), 320.0, 0.001)
+	# Between nodes 220 and 230 m along the row, and between that row and one of 320 m.
+	assert_almost_eq(ref.height_real(39.97, -79.9775), 225.0, 0.001)
+	assert_almost_eq(ref.height_real(39.9725, -79.9775), 272.5, 0.001)
+	assert_almost_eq(ref.height_at(_at(22.5, -27.5)), 272.5, 0.05)
+
+func test_height_past_the_edge_of_the_grid_is_the_edge() -> void:
+	assert_almost_eq(_small().height_real(41.0, -79.0), 260.0, 0.001)
+
+func test_the_small_water_is_one_loop_with_no_seam_in_it() -> void:
+	var ref := _small()
+	var banks := ref.banks_real()
+	assert_eq(banks.size(), 1)
+	assert_eq(banks[0].size(), 20, "19 bank vertices and the first again")
+	assert_eq(banks[0][0], banks[0][19])
+	assert_eq(ref.water_rings_real(&"river:north").size(), 2)
+	assert_true(ref.is_water(_at(38.5, 33.0)), "on the seam between the two rings of the north river")
+	assert_true(ref.is_water(_at(-20, 1)), "on the line between the two labels")
+	assert_true(ref.is_water(_at(-2, 0)), "just off the Point")
+	assert_false(ref.is_water(_at(2, 0)), "just inside the Point")
+
+func test_an_island_is_land_and_its_back_channel_is_water() -> void:
+	var ref := _small()
+	assert_eq(ref.islands_real().size(), 1)
+	assert_false(ref.is_water(_at(-35, 2.1)))
+	assert_true(ref.is_water(_at(-35, 2.8)), "the back channel")
+	assert_true(ref.is_water(_at(-35, 0)), "the main channel")
+
+func test_rings_that_touch_at_one_corner_stay_one_loop_through_it() -> void:
+	var a := _square(0, 0)
+	var b := _square(10, 10)
+	for reversed_too: bool in [false, true]:
+		if reversed_too:
+			b.reverse()
+		var ref := _water([a, b])
+		assert_eq(ref.errors, PackedStringArray())
+		var banks := ref.banks_real()
+		assert_eq(banks.size(), 1)
+		assert_eq(banks[0].size(), 9, "every edge of both squares, once")
+		assert_eq(banks[0].count(_at(10, 10)), 2)
+		assert_true(ref.is_water(_at(5, 5)))
+		assert_true(ref.is_water(_at(15, 15)))
+		assert_false(ref.is_water(_at(15, 5)))
+		assert_false(ref.is_water(_at(5, 15)))
+
+func test_rings_drawn_opposite_ways_round_still_lose_their_seam() -> void:
+	var b := _square(10, 0)
+	b.reverse()
+	var banks := _water([_square(0, 0), b]).banks_real()
+	assert_eq(banks.size(), 1)
+	assert_eq(banks[0].size(), 7)
+
+func test_land_ringed_by_water_is_a_loop_of_its_own_and_not_water() -> void:
+	# Two C shapes closed on each other round a 10 by 10 block of land.
+	var west := _ring([Vector2i(0, 0), Vector2i(15, 0), Vector2i(15, 10), Vector2i(10, 10),
+		Vector2i(10, 20), Vector2i(15, 20), Vector2i(15, 30), Vector2i(0, 30)])
+	var east := _ring([Vector2i(15, 0), Vector2i(30, 0), Vector2i(30, 30), Vector2i(15, 30),
+		Vector2i(15, 20), Vector2i(20, 20), Vector2i(20, 10), Vector2i(15, 10)])
+	var ref := _water([west, east])
+	assert_eq(ref.banks_real().size(), 2)
+	assert_false(ref.is_water(_at(15.5, 15)))
+	assert_true(ref.is_water(_at(5, 15)))
+	assert_true(ref.is_water(_at(25, 15)))
+
+func test_a_ring_that_is_not_closed_is_reported() -> void:
+	var open := _square(0, 0)
+	open.pop_back()
+	var ref := _water([open, _square(20, 0)])
+	assert_eq(ref.errors.size(), 1)
+	assert_true(_has_error(ref.errors, ["water.json", "river:a", "not closed"]), str(ref.errors))
+	assert_eq(ref.banks_real().size(), 1, "the good ring is still there")
+
+func test_water_filed_twice_is_reported() -> void:
+	assert_true(_has_error(_water([_square(0, 0), _square(0, 0)]).errors, ["water.json", "bank"]))
+
+func test_a_missing_directory_reports_every_file() -> void:
+	var ref := MapReference.load_from("res://test/fixtures/no_such_place")
+	for file: String in ["neighborhoods", "municipalities", "water", "roads", "points", "landmarks", "heights"]:
+		assert_true(_has_error(ref.errors, [file + ".json"]), file)
+
+func test_a_bad_entry_is_reported_and_the_rest_still_loads() -> void:
+	var ref := MapReference.from_tables({"points": {"items": [
+		{"id": "wd:A", "at": [40.0]}, {"at": [40.0, -80.0]}, {"id": "wd:B", "at": [40.0, -80.0]},
+		{"id": "wd:B", "at": [40.0, -80.0]}]}})
+	assert_eq(ref.errors.size(), 3, str(ref.errors))
+	assert_true(_has_error(ref.errors, ["points.json", "wd:A", "at"]))
+	assert_true(_has_error(ref.errors, ["points.json", "entry 2", "id"]))
+	assert_true(_has_error(ref.errors, ["points.json", "wd:B", "twice"]))
+	assert_true(ref.has(&"wd:B"))
+
+func test_a_height_grid_of_the_wrong_size_is_reported() -> void:
+	var head := {"north": 40.01, "south": 40.0, "west": -80.01, "east": -80.0, "step_arcsec": 18, "cols": 3, "rows": 3}
+	var bytes := PackedByteArray()
+	bytes.resize(16)
+	assert_true(_has_error(MapReference.from_tables({"heights": head}, bytes).errors, ["heights.bin", "18", "16"]))
+	bytes.resize(18)
+	assert_eq(MapReference.from_tables({"heights": head}, bytes).errors, PackedStringArray())
+	head["cols"] = 1
+	assert_true(_has_error(MapReference.from_tables({"heights": head}, bytes).errors, ["heights.json"]))
+
+func test_the_real_reference_table_loads_and_reads_sensibly() -> void:
+	var ref := MapReference.load_from(REAL)
+	assert_eq(ref.errors, PackedStringArray())
+	ref.project(40.441559, -80.013367)
+	assert_true(ref.has(&"road:bigelow-blvd"))
+	assert_true(ref.has(&"nb:Bloomfield"))
+	assert_eq(ref.water_rings_real(&"river:allegheny").size(), 4)
+	assert_eq(ref.islands_real().size(), 12)
+
+	var banks := ref.banks_real()
+	assert_eq(banks.size(), 2)
+	var longest := 0
+	var nearest := INF
+	for loop in banks:
+		assert_eq(loop[0], loop[loop.size() - 1])
+		longest = maxi(longest, loop.size())
+		nearest = minf(nearest, MapGeo.distance_to_polyline(Vector2.ZERO, loop))
+	assert_gt(longest, 900)
+	assert_lt(nearest, 0.01, "the tip of the Point is on a bank")
+
+	assert_true(ref.is_water(Vector2(-150, 0)), "in mid-channel off the Point")
+	assert_false(ref.is_water(Vector2(150, 0)), "in the park")
+	assert_false(ref.is_water(ref.real(&"nb:Bloomfield")))
+	assert_between(ref.height_at(ref.real(&"wd:Q5471105")), 214.0, 220.0)    # Fort Duquesne Bridge, 217.0
+	assert_gt(ref.height_at(ref.real(&"wd:Q5471849")), 245.0)    # Fort Pitt Tunnel: the table gives 251.7
+
+func test_a_real_road_whose_source_names_end_in_a_sentence_loads() -> void:
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REAL + "/roads.json"))
+	var with_a_note := &""
+	for item: Dictionary in raw["items"]:
+		if str(item["source_names"][-1]).begins_with("one line kept"):
+			with_a_note = StringName(item["id"])
+	assert_ne(with_a_note, &"")
+	var ref := MapReference.load_from(REAL)
+	ref.project(40.441559, -80.013367)
+	assert_gt(MapGeo.polyline_length(ref.line_real(with_a_note)), 100.0)

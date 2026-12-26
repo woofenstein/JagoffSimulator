@@ -1,0 +1,39 @@
+{
+	"origin": {"lat": 40.0, "lon": -80.0, "source": "river:south, the vertex at the tip of the confluence"},
+	"river_level_real_m": 200.0,
+	"condense": {
+		"centre_radius_real_m": 2000.0,
+		"centre_factor": 0.5,
+		"city_factor": 0.4,
+		"sectors": [
+			{"bearing_deg": 90.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3},
+			{"bearing_deg": 180.0, "city_radius_real_m": 3000.0, "outer_factor": 0.35},
+			{"bearing_deg": 270.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3}
+		]
+	},
+	"anchors": [
+		{"id": "the_point", "name": "The Point", "kind": "landmark", "ref": "hand", "real": [40.0, -80.0], "height_real_m": 200, "source": "hand: the tip of the confluence, a bank vertex of the water table"},
+		{"id": "downtown_centre", "name": "Downtown", "kind": "centre", "ref": "nb:Downtown", "real": [40.002, -79.99], "height_real_m": 210, "source": "nb:Downtown centroid", "routable": true},
+		{"id": "the_hill_centre", "name": "The Hill", "kind": "centre", "ref": "nb:Upper Hill", "real": [40.006615, -79.966923], "height_real_m": 246, "source": "nb:Upper Hill centroid", "routable": true},
+		{"id": "highland_park_centre", "name": "Highland Park", "kind": "centre", "ref": "nb:Highland Park", "real": [40.010133, -79.949333], "height_real_m": 260, "source": "nb:Highland Park centroid", "routable": true},
+		{"id": "highland_park_entrance", "name": "Highland Park entrance", "kind": "landmark", "ref": "lm:highland-park", "real": [40.028, -79.95], "height_real_m": 260, "source": "lm:highland-park, the middle of the south side of its outline", "routable": true},
+		{"id": "southview_centre", "name": "Southview", "kind": "centre", "ref": "mu:Southview", "real": [39.964, -79.9825], "height_real_m": 215, "source": "mu:Southview centroid", "routable": true},
+		{"id": "south_bridge", "name": "South Bridge", "kind": "bridge", "ref": "wd:Q1", "real": [39.99, -79.98], "height_real_m": 200, "source": "wd:Q1"},
+		{"id": "southview_tunnel", "name": "Southview Tunnel", "kind": "tunnel", "ref": "wd:Q2", "real": [39.975, -79.982], "height_real_m": 320, "source": "wd:Q2"},
+		{"id": "the_overlook", "name": "The Overlook", "kind": "landmark", "ref": "hand", "real": [39.97, -79.96], "height_real_m": 260, "source": "hand: a made-up hilltop, far from every road", "routable": true, "move": {"dx": 40.0, "dz": 0.0, "reason": "to have one hand move on the small map"}}
+	],
+	"required_places": [
+		{"name": "Downtown", "level": "full"},
+		{"name": "The Hill", "level": "recognizable"},
+		{"name": "Highland Park", "level": "recognizable"},
+		{"name": "Southview", "level": "suburb"}
+	],
+	"targets": [
+		{"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"], "about_s": 180.0, "max_s": 240.0}
+	],
+	"links": [
+		{"id": "south_bridge", "name": "South Bridge", "kind": "bridge", "road": "bridge_st"},
+		{"id": "southview_tunnel", "name": "Southview Tunnel", "kind": "tunnel", "road": "tunnel_rd"}
+	],
+	"exceptions": []
+}

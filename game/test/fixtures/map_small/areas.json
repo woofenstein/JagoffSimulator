@@ -1,0 +1,6 @@
+[
+	{"id": "downtown", "name": "Downtown", "level": "full", "members": ["nb:Downtown"], "centre": "downtown_centre", "main_street": "main_st"},
+	{"id": "the_hill", "name": "The Hill", "level": "recognizable", "members": ["nb:Lower Hill", "nb:Upper Hill"], "centre": "the_hill_centre", "main_street": "main_st"},
+	{"id": "highland_park", "name": "Highland Park", "level": "recognizable", "members": ["nb:Highland Park"], "centre": "highland_park_centre", "main_street": "highland_ave"},
+	{"id": "southview", "name": "Southview", "level": "suburb", "outline_real": [[39.97, -79.99], [39.97, -79.975], [39.958, -79.975], [39.958, -79.99], [39.97, -79.99]], "centre": "southview_centre", "main_street": "southview_rd"}
+]

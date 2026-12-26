@@ -1,0 +1,8 @@
+[
+	{"id": "main_st", "name": "Main Street", "kind": "main", "source": "road:main-st", "lanes_each_way": 2, "points_real": [[40.0002, -79.999], [40.002, -79.99], [40.004, -79.98], [40.007, -79.965], [40.01, -79.95], [40.011, -79.945]]},
+	{"id": "highland_ave", "name": "Highland Avenue", "kind": "main", "source": "road:highland-ave", "lanes_each_way": 1, "points_real": [[40.01, -79.95], [40.02, -79.95], [40.028, -79.95]], "joins": [{"with": "main_st"}]},
+	{"id": "north_parkway", "name": "North Parkway", "kind": "parkway", "source": "road:north-parkway", "lanes_each_way": 2, "points_real": [[40.0016, -79.992], [40.007, -79.988], [40.012, -79.98], [40.026, -79.96], [40.028, -79.95]], "joins": [{"with": "main_st", "interchange": true}, {"with": "highland_ave", "interchange": true}]},
+	{"id": "bridge_st", "name": "Bridge Street", "kind": "boulevard", "source": "road:bridge-st", "lanes_each_way": 2, "points_real": [[40.012, -79.98], [39.993, -79.98], [39.987, -79.98], [39.984, -79.981]], "joins": [{"with": "north_parkway", "interchange": true}], "passes": [{"with": "main_st", "how": "under"}], "spans": [{"kind": "bridge", "from": 1, "to": 2, "link": "south_bridge"}]},
+	{"id": "tunnel_rd", "name": "Tunnel Road", "kind": "parkway", "source": "road:tunnel-rd", "lanes_each_way": 2, "points_real": [[39.984, -79.981], [39.98, -79.982], [39.97, -79.982], [39.964, -79.9825]], "joins": [{"with": "bridge_st"}], "spans": [{"kind": "tunnel", "from": 1, "to": 2, "link": "southview_tunnel"}]},
+	{"id": "southview_rd", "name": "Southview Road", "kind": "main", "source": "road:southview-rd", "lanes_each_way": 1, "points_real": [[39.964, -79.989], [39.964, -79.9825], [39.964, -79.976]], "joins": [{"with": "tunnel_rd"}], "y_overrides": {"0": 5.0}}
+]

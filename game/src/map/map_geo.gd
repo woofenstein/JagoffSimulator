@@ -1,0 +1,79 @@
+class_name MapGeo
+extends RefCounted
+## Projection and flat geometry for the map code.
+## Positions are metres from the origin: x east, y south.
+
+const EARTH_RADIUS_M := 6371008.8
+
+## Latitude and longitude stay 64-bit floats up to here: a Vector2 holds 32 bits, which at
+## 80 degrees west is a third of a metre. In metres from the origin 32 bits are ample.
+static func to_real(lat: float, lon: float, origin_lat: float, origin_lon: float) -> Vector2:
+	return Vector2(
+		deg_to_rad(lon - origin_lon) * EARTH_RADIUS_M * cos(deg_to_rad(origin_lat)),
+		-deg_to_rad(lat - origin_lat) * EARTH_RADIUS_M)
+
+## Compass bearing of `v`: 0 north, clockwise, from 0 up to but not including 360.
+static func bearing_deg(v: Vector2) -> float:
+	var deg := fposmod(rad_to_deg(atan2(v.x, -v.y)), 360.0)
+	return 0.0 if deg >= 360.0 else deg
+
+static func polyline_length(p: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in range(1, p.size()):
+		total += p[i - 1].distance_to(p[i])
+	return total
+
+## Points every `spacing` along the line, measured round its bends, and its last point.
+static func resample(p: PackedVector2Array, spacing: float) -> PackedVector2Array:
+	assert(spacing > 0.0)
+	if p.size() < 2:
+		return p.duplicate()
+	var out := PackedVector2Array([p[0]])
+	var last := polyline_length(p) - spacing * 0.001    # a point this near the end is the end
+	var next := spacing
+	var walked := 0.0
+	for i in range(1, p.size()):
+		var step := p[i - 1].distance_to(p[i])
+		while next <= walked + step and next < last:
+			out.append(p[i - 1].lerp(p[i], (next - walked) / step))
+			next += spacing
+		walked += step
+	out.append(p[p.size() - 1])
+	return out
+
+## The first point may be repeated last or not. A point exactly on the edge may read either way.
+static func point_in_polygon(pt: Vector2, poly: PackedVector2Array) -> bool:
+	if poly.is_empty():
+		return false
+	var inside := false
+	var a := poly[poly.size() - 1]
+	for b in poly:
+		if (a.y > pt.y) != (b.y > pt.y) and pt.x < a.x + (b.x - a.x) * (pt.y - a.y) / (b.y - a.y):
+			inside = not inside
+		a = b
+	return inside
+
+## Where two segments cross, as a Vector2, or null. An end shared by both does not count;
+## an end of one on the middle of the other does. Parallel segments never cross.
+static func segment_crossing(a1: Vector2, a2: Vector2, b1: Vector2, b2: Vector2) -> Variant:
+	if a1 == b1 or a1 == b2 or a2 == b1 or a2 == b2:
+		return null
+	var a := a2 - a1
+	var b := b2 - b1
+	var turn := a.cross(b)
+	if is_zero_approx(turn):
+		return null
+	var along_a := (b1 - a1).cross(b) / turn
+	var along_b := (b1 - a1).cross(a) / turn
+	if along_a < 0.0 or along_a > 1.0 or along_b < 0.0 or along_b > 1.0:
+		return null
+	return a1 + a * along_a
+
+## INF for an empty line.
+static func distance_to_polyline(pt: Vector2, p: PackedVector2Array) -> float:
+	if p.size() == 1:
+		return pt.distance_to(p[0])
+	var best := INF
+	for i in range(1, p.size()):
+		best = minf(best, pt.distance_to(Geometry2D.get_closest_point_to_segment(pt, p[i - 1], p[i])))
+	return best

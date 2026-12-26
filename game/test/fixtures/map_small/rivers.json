@@ -1,0 +1,4 @@
+[
+	{"id": "north_river", "name": "North River", "ref": "river:north"},
+	{"id": "south_river", "name": "South River", "ref": "river:south"}
+]

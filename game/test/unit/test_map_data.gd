@@ -1,0 +1,307 @@
+extends GutTest
+## The map file's loader. Each error test spoils one thing in the small map and expects that one error.
+
+const SMALL := "res://test/fixtures/map_small"
+
+var _ref: MapReference
+var _files: Dictionary
+
+func before_all() -> void:
+	_ref = MapReference.load_from(SMALL + "/reference")
+
+func before_each() -> void:
+	_files = {}
+	for file: String in ["map", "areas", "roads", "rivers", "heights"]:
+		_files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
+
+func _entry(list: Array, id: String) -> Dictionary:
+	for e: Dictionary in list:
+		if e["id"] == id:
+			return e
+	fail_test("no entry " + id)
+	return {}
+
+func _road(id: String) -> Dictionary:
+	return _entry(_files["roads"], id)
+
+func _anchor(id: String) -> Dictionary:
+	return _entry(_files["map"]["anchors"], id)
+
+func _area(id: String) -> Dictionary:
+	return _entry(_files["areas"], id)
+
+## The spoiled map gives exactly one error, and it holds every one of `parts`.
+func _assert_one_error(parts: Array[String]) -> void:
+	var errors := MapData.from_tables(_files, _ref).errors
+	assert_eq(errors.size(), 1, str(errors))
+	for part in parts:
+		assert_string_contains(" ".join(errors), part)
+
+func test_the_small_map_loads_with_no_errors() -> void:
+	var data := MapData.load_from(SMALL, _ref)
+	assert_eq(data.errors, PackedStringArray())
+	assert_eq(data.origin_lat, 40.0)
+	assert_eq(data.origin_lon, -80.0)
+	assert_eq(data.river_level_real, 200.0)
+	assert_eq(data.condense["sectors"].size(), 3)
+	assert_eq(data.anchors.size(), 9)
+	assert_eq(data.areas.size(), 4)
+	assert_eq(data.roads.size(), 6)
+	assert_eq(data.rivers.size(), 2)
+	assert_eq(data.height_edits.size(), 1)
+	assert_eq(data.targets.size(), 1)
+	assert_eq(data.links.size(), 2)
+	assert_eq(data.exceptions.size(), 0)
+	assert_eq(data.required_places.size(), 4)
+
+func test_what_is_loaded_is_typed_and_has_its_defaults() -> void:
+	var data := MapData.load_from(SMALL, _ref)
+	var bridge: Dictionary = data.roads[3]
+	assert_eq(bridge["id"], &"bridge_st")
+	assert_eq(bridge["kind"], &"boulevard")
+	assert_typeof(bridge["lanes_each_way"], TYPE_INT)
+	assert_eq(bridge["points_real"].size(), 4)
+	assert_typeof(bridge["points_real"], TYPE_PACKED_VECTOR2_ARRAY)
+	assert_eq(bridge["joins"], [{"with": &"north_parkway", "interchange": true}] as Array[Dictionary])
+	assert_eq(bridge["passes"], [{"with": &"main_st", "how": &"under"}] as Array[Dictionary])
+	assert_eq(bridge["spans"], [{"kind": &"bridge", "from": 1, "to": 2, "link": &"south_bridge"}] as Array[Dictionary])
+	assert_typeof(bridge["spans"][0]["from"], TYPE_INT)
+	assert_eq(bridge["y_overrides"], {})
+	assert_eq(data.roads[5]["y_overrides"], {0: 5.0})
+	assert_eq(data.roads[1]["joins"][0]["interchange"], false)
+	assert_eq(data.anchors[&"the_point"]["routable"], false)
+	assert_eq(data.anchors[&"the_point"]["move"], {})
+	assert_eq(data.anchors[&"the_overlook"]["move"]["dx"], 40.0)
+	assert_eq(data.areas[1]["members"], [&"nb:Lower Hill", &"nb:Upper Hill"] as Array[StringName])
+	assert_eq(data.areas[1]["outline_real"].size(), 0)
+	assert_eq(data.areas[3]["members"].size(), 0)
+	assert_eq(data.areas[3]["outline_real"].size(), 5)
+
+func test_the_real_position_of_an_anchor_matches_the_projection() -> void:
+	var data := MapData.load_from(SMALL, _ref)
+	assert_almost_eq(data.real_of(&"south_bridge"), MapGeo.to_real(39.99, -79.98, 40.0, -80.0), Vector2(0.001, 0.001))
+	assert_eq(data.anchors[&"south_bridge"]["real"], data.real_of(&"south_bridge"))
+	assert_eq(data.anchors[&"south_bridge"]["lat"], 39.99)
+	assert_eq(data.anchors[&"south_bridge"]["lon"], -79.98)
+
+func test_loading_projects_the_reference_about_the_map_s_origin() -> void:
+	var ref := MapReference.load_from(SMALL + "/reference")
+	_files["map"]["origin"]["lon"] = -80.01
+	var data := MapData.from_tables(_files, ref)
+	assert_almost_eq(ref.real(&"nb:Downtown"), data.real_of(&"downtown_centre"), Vector2(0.001, 0.001))
+	assert_almost_eq(ref.real(&"nb:Downtown").x, 1703.6, 0.1)
+
+func test_a_misspelled_field_is_reported_with_its_entry() -> void:
+	_road("main_st")["kindd"] = _road("main_st")["kind"]
+	_road("main_st").erase("kind")
+	_assert_one_error(["roads.json", "main_st", "kindd"])
+
+func test_a_missing_field_is_reported_with_its_entry() -> void:
+	_road("main_st").erase("lanes_each_way")
+	_assert_one_error(["roads.json", "main_st", "lanes_each_way"])
+
+func test_a_misspelled_top_level_field_is_reported() -> void:
+	_files["map"]["target"] = []
+	_assert_one_error(["map.json", "\"target\""])
+
+func test_an_unknown_road_kind_is_reported() -> void:
+	_road("main_st")["kind"] = "alley"
+	_assert_one_error(["roads.json", "main_st", "alley"])
+
+func test_an_unknown_area_level_is_reported() -> void:
+	_area("downtown")["level"] = "half"
+	_assert_one_error(["areas.json", "downtown", "half"])
+
+func test_an_anchor_whose_ref_is_not_in_the_reference_is_reported() -> void:
+	_anchor("the_hill_centre")["ref"] = "nb:Nowhere"
+	_assert_one_error(["map.json", "the_hill_centre", "nb:Nowhere"])
+
+func test_an_anchor_with_ref_hand_needs_a_reason_in_source() -> void:
+	for source: String in ["", "hand", "hand: "]:
+		_anchor("the_overlook")["source"] = source
+		_assert_one_error(["map.json", "the_overlook", "source"])
+
+func test_a_road_drawn_by_hand_needs_a_reason_in_source() -> void:
+	_road("main_st")["source"] = "hand"
+	_assert_one_error(["roads.json", "main_st", "source"])
+
+func test_a_span_index_past_the_end_of_its_road_is_reported() -> void:
+	_road("bridge_st")["spans"][0]["to"] = 4
+	_assert_one_error(["roads.json", "bridge_st", "span", "4"])
+
+func test_a_span_that_runs_backwards_is_reported() -> void:
+	_road("bridge_st")["spans"][0]["to"] = 1
+	_assert_one_error(["roads.json", "bridge_st", "span"])
+
+func test_a_span_with_an_unknown_link_is_reported() -> void:
+	_road("bridge_st")["spans"][0]["link"] = "no_bridge"
+	_assert_one_error(["roads.json", "bridge_st", "no_bridge"])
+
+func test_a_height_override_past_the_end_of_its_road_is_reported() -> void:
+	_road("southview_rd")["y_overrides"] = {"3": 5.0}
+	_assert_one_error(["roads.json", "southview_rd", "y_overrides", "3"])
+
+func test_a_move_without_a_reason_is_reported() -> void:
+	_anchor("the_overlook")["move"].erase("reason")
+	_assert_one_error(["map.json", "the_overlook", "reason"])
+
+func test_a_move_longer_than_300_m_is_reported() -> void:
+	_anchor("the_overlook")["move"].merge({"dx": 180.0, "dz": 240.0}, true)
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray(), "300 m is allowed")
+	_anchor("the_overlook")["move"]["dz"] = 241.0
+	_assert_one_error(["map.json", "the_overlook", "300"])
+
+func test_a_join_with_an_unknown_road_is_reported() -> void:
+	_road("highland_ave")["joins"][0]["with"] = "no_road"
+	_assert_one_error(["roads.json", "highland_ave", "no_road"])
+
+func test_a_join_with_itself_is_reported() -> void:
+	_road("highland_ave")["joins"][0]["with"] = "highland_ave"
+	_assert_one_error(["roads.json", "highland_ave", "itself"])
+
+func test_a_join_declared_on_both_roads_is_reported() -> void:
+	_road("main_st")["joins"] = [{"with": "highland_ave"}]
+	_assert_one_error(["roads.json", "main_st", "highland_ave", "join"])
+
+func test_a_pass_declared_on_both_roads_is_reported() -> void:
+	_road("main_st")["passes"] = [{"with": "bridge_st", "how": "over"}]
+	_assert_one_error(["roads.json", "main_st", "bridge_st", "pass"])
+
+func test_a_spoiled_road_does_not_spoil_the_roads_that_join_it() -> void:
+	_road("main_st")["lanes_each_way"] = 0
+	_assert_one_error(["roads.json", "main_st", "lanes_each_way"])
+
+func test_a_sector_factor_of_zero_is_reported() -> void:
+	_files["map"]["condense"]["sectors"][1]["outer_factor"] = 0.0
+	_assert_one_error(["map.json", "sector 2", "outer_factor"])
+
+func test_a_map_with_no_sector_is_reported() -> void:
+	_files["map"]["condense"]["sectors"] = []
+	_assert_one_error(["map.json", "sector"])
+
+func test_two_sectors_on_one_bearing_are_reported() -> void:
+	_files["map"]["condense"]["sectors"][1]["bearing_deg"] = 90.0
+	_assert_one_error(["map.json", "sector 2", "90"])
+
+func test_a_target_to_an_unknown_place_is_reported() -> void:
+	_files["map"]["targets"][0]["to"] = "nowhere"
+	_assert_one_error(["map.json", "target 1", "nowhere"])
+
+func test_a_target_that_asks_for_no_time_is_reported() -> void:
+	_files["map"]["targets"][0].erase("about_s")
+	_files["map"]["targets"][0].erase("max_s")
+	_assert_one_error(["map.json", "target 1", "about_s"])
+
+func test_a_target_with_an_unknown_kind_is_reported() -> void:
+	_files["map"]["targets"][0]["kinds"] = ["alley"]
+	_assert_one_error(["map.json", "target 1", "alley"])
+
+func test_a_link_needs_a_road_or_anchors_that_exist() -> void:
+	_files["map"]["links"][0]["road"] = "no_road"
+	_assert_one_error(["map.json", "south_bridge", "no_road"])
+	_files["map"]["links"][0].erase("road")
+	_assert_one_error(["map.json", "south_bridge", "road"])
+	_files["map"]["links"][0]["anchors"] = ["the_point", "nowhere"]
+	_assert_one_error(["map.json", "south_bridge", "nowhere"])
+
+func test_an_area_has_members_or_an_outline_and_not_both() -> void:
+	_area("southview")["members"] = ["mu:Southview"]
+	_assert_one_error(["areas.json", "southview", "members", "outline_real"])
+	_area("southview").erase("members")
+	_area("southview").erase("outline_real")
+	_assert_one_error(["areas.json", "southview", "members", "outline_real"])
+
+func test_an_area_with_an_unknown_member_or_centre_is_reported() -> void:
+	_area("downtown")["members"] = ["nb:Nowhere"]
+	_assert_one_error(["areas.json", "downtown", "nb:Nowhere"])
+	_area("downtown")["members"] = ["nb:Downtown"]
+	_area("downtown")["centre"] = "nowhere"
+	_assert_one_error(["areas.json", "downtown", "nowhere"])
+
+func test_a_main_street_not_drawn_yet_is_not_an_error_of_the_file() -> void:
+	# The ground is authored before the roads are; the "room" check looks for the street.
+	_area("downtown")["main_street"] = "later_st"
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+
+func test_a_river_that_is_not_in_the_reference_is_reported() -> void:
+	_files["rivers"][0]["ref"] = "nb:Downtown"
+	_assert_one_error(["rivers.json", "north_river", "nb:Downtown"])
+
+func test_a_height_edit_needs_the_figure_its_kind_uses() -> void:
+	_files["heights"][0]["kind"] = "flatten"
+	_assert_one_error(["heights.json", "edit 1", "to_m"])
+	_files["heights"][0].erase("by_m")
+	_files["heights"][0]["to_m"] = 20.0
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+
+func test_an_id_used_twice_is_reported() -> void:
+	_files["rivers"][1]["id"] = "north_river"
+	_assert_one_error(["rivers.json", "north_river", "twice"])
+
+func test_a_position_that_is_not_a_latitude_and_a_longitude_is_reported() -> void:
+	_road("main_st")["points_real"][2] = [40.0]
+	_assert_one_error(["roads.json", "main_st", "points_real"])
+	_road("main_st")["points_real"][2] = [-79.98, 400.0]
+	_assert_one_error(["roads.json", "main_st", "points_real"])
+
+func test_an_outline_left_open_is_closed() -> void:
+	_area("southview")["outline_real"].pop_back()
+	var outline: PackedVector2Array = MapData.from_tables(_files, _ref).areas[3]["outline_real"]
+	assert_eq(outline.size(), 5)
+	assert_eq(outline[0], outline[4])
+
+func test_a_default_can_be_changed_without_changing_the_next_map() -> void:
+	MapData.from_tables(_files, _ref).anchors[&"the_point"]["move"]["dx"] = 5.0
+	assert_eq(MapData.from_tables(_files, _ref).anchors[&"the_point"]["move"], {})
+
+## Puts `bad` in place of each field in turn, at every depth, and calls `then` with the field's path.
+func _spoil_each(node: Variant, path: String, bad: Variant, then: Callable) -> void:
+	var keys: Array = node.keys() if node is Dictionary else range(node.size())
+	for key: Variant in keys:
+		var good: Variant = node[key]
+		node[key] = bad
+		then.call("%s/%s" % [path, key])
+		node[key] = good
+		if good is Dictionary or good is Array:
+			_spoil_each(good, "%s/%s" % [path, key], bad, then)
+
+func test_a_value_of_the_wrong_sort_is_an_error_wherever_it_is() -> void:
+	var silent := PackedStringArray()
+	for file: String in _files:
+		_spoil_each(_files[file], file, null, func(path: String) -> void:
+			var errors := MapData.from_tables(_files, _ref).errors
+			if errors.is_empty() or not errors[0].contains(".json: "):
+				silent.append(path))
+	assert_eq(silent, PackedStringArray())
+	# Of another sort, some are allowed (an empty list of targets); none may stop the loader.
+	for bad: Variant in [{}, [], "", 7.5, true]:
+		for file: String in _files:
+			_spoil_each(_files[file], file, bad, func(_path: String) -> void: MapData.from_tables(_files, _ref))
+
+func test_every_error_is_collected() -> void:
+	_road("main_st")["kind"] = "alley"
+	_road("bridge_st").erase("name")
+	_area("downtown")["level"] = "half"
+	_files["map"]["condense"]["city_factor"] = 0.0
+	assert_eq(MapData.from_tables(_files, _ref).errors.size(), 4)
+
+func test_a_missing_directory_reports_every_file_and_nothing_else() -> void:
+	var errors := MapData.load_from("res://test/fixtures/no_such_place", _ref).errors
+	assert_eq(errors.size(), 5, str(errors))
+
+func test_a_file_that_is_not_json_is_reported_with_its_line() -> void:
+	var dir := "user://map_not_json"
+	DirAccess.make_dir_recursive_absolute(dir)
+	for file: String in _files:
+		var f := FileAccess.open("%s/%s.json" % [dir, file], FileAccess.WRITE)
+		f.store_string("[\n\t{,\n]" if file == "roads" else JSON.stringify(_files[file]))
+		f.close()
+	var errors := MapData.load_from(dir, _ref).errors
+	assert_eq(errors.size(), 1, str(errors))
+	assert_string_contains(errors[0], "roads.json")
+	assert_string_contains(errors[0], "line 2")
+
+func test_a_broken_reference_is_an_error_of_the_map() -> void:
+	var broken := MapReference.load_from("res://test/fixtures/no_such_place")
+	var errors := MapData.from_tables(_files, broken).errors
+	assert_true(errors.has(broken.errors[0]), str(errors))
