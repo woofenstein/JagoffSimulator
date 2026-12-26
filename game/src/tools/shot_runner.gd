@@ -22,7 +22,7 @@ var _scenario := ""
 var _errors := ErrorCounter.new()
 var _shots := 0
 ## A camera of its own for views the game's camera does not give.
-var _fixed := Camera3D.new()
+var _fixed: Camera3D
 var _frame_ms := PackedFloat32Array()
 var _last_frame_usec := 0
 var _skip_frames := WARM_UP_FRAMES
@@ -65,12 +65,16 @@ func is_active() -> bool:
 
 func _ready() -> void:
 	if not is_active():
-		_fixed.free()
 		set_process(false)
 		return
 	OS.add_logger(_errors)
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	get_window().unfocusable = true    # it opens beside whatever the owner is doing
+	# It opens beside whatever the owner is doing. The window has the keyboard by now; minimising
+	# it hands that back, and being unfocusable it does not take it again.
+	get_window().unfocusable = true
+	get_window().mode = Window.MODE_MINIMIZED
+	get_window().mode = Window.MODE_WINDOWED
+	_fixed = Camera3D.new()
 	add_child(_fixed)
 	_run()
 
@@ -143,7 +147,7 @@ func _walk() -> void:
 	player.intent.move = Vector2(0, 1)
 	await _ticks(480)
 	await _shot("half-way up the steps")
-	await _side_shot("on the steps, from above their left side", Vector3(-0.8, 0.8, -0.2))
+	await _side_shot("on the steps, from above", Vector3(0, 1.1, -1.0))
 	await _until(10.0, func() -> bool: return player.global_position.y > foot.y + TestArea.STEPS_RISE - 0.1)
 	await _ticks(60)
 	player.intent = PlayerIntent.new()

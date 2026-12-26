@@ -538,3 +538,26 @@ func test_a_prop_waits_until_there_is_room_where_it_belongs() -> void:
 	main.respawn_all()
 	await wait_physics_frames(60)
 	assert_lt(prop.global_position.distance_to(home), 0.1)
+
+## The mesh used to lead over the low sides of these ramps, higher than anyone can step.
+func test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back() -> void:
+	var main := await _start()
+	var on := func(grade: int, up: float, across: float) -> Vector3:
+		var base: Vector3 = main.area.ramp_base(grade).origin
+		return base + Vector3(across, maxf(up, 0.0) * grade / 100.0, -up)
+	var from: Dictionary[String, Vector3] = {
+		"on the 30 % ramp": on.call(30, 8.0, 0.0), "on the 35 % ramp": on.call(35, 8.0, 0.0),
+		"on the 40 % ramp": on.call(40, 8.0, 0.0), "before the 35 % ramp": on.call(35, -1.5, 0.0),
+		"before the 40 % ramp": on.call(40, -1.5, 0.0), "between the 35 and 40 % ramps": on.call(40, 1.0, -6.0)}
+	var peds: Array[Pedestrian] = main.pedestrians
+	for i in peds.size():
+		peds[i].put_back(Transform3D(Basis.IDENTITY, from.values()[i]))
+	var lost: Array[String] = from.keys()
+	var all_back := func() -> bool:
+		for i in peds.size():
+			for point in peds[i].route:
+				if peds[i].global_position.distance_to(point) < 1.5:
+					lost.erase(from.keys()[i])
+		return lost.is_empty()
+	await _within(120.0, all_back)
+	assert_eq(lost, [] as Array[String], "still not back on their routes")

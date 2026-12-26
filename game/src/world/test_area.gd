@@ -329,6 +329,10 @@ func _build_ramps() -> void:
 		var head_room_z := RAMP_Z - 100.0 / grade
 		var x := base.origin.x
 		_solids.append([_rect(x - RAMP_W * 0.5, back_z, x + RAMP_W * 0.5, head_room_z), -0.5, 1.0])
+		# Nearer the foot the mesh would lead over the sides: it climbs more than anyone can step
+		# up (0.11 m). A strip along each side leaves the foot as the only way on and off.
+		for side_x: float in [x - RAMP_W * 0.5, x + RAMP_W * 0.5]:
+			_solids.append([_rect(side_x - NAV_CELL, head_room_z, side_x + NAV_CELL, RAMP_Z), -0.5, 1.0])
 
 func _build_props() -> void:
 	var park := LANE_W + PARK_W * 0.5
