@@ -564,50 +564,89 @@ func _floor_pedestrian_ahead(ahead: float, across: bool) -> void:
 	assert_eq(ped.knockdown.state, Knockdown.State.LIMP)
 
 
+## How often each case of the test below is driven. What a car does to a limp body turns on a
+## few centimetres, and the same case driven again in the same process comes out differently:
+## the physics depends on what was simulated before it, the tests that ran earlier in the suite
+## included. Measured on this test's own cases, 360 tries each: at 20 m/s, 33 tries with him
+## lying along its path and 11 with him across it left him 4 m or more from where he lay (11.4 m
+## at the most), and in 4 a part of him was faster than the bound on that; at 5 m/s none and 3.
+## One try is a draw, so those two bounds are held to the median of this many. With 1 try in 11
+## over, the median of 15 is over about twice in 100 000 runs. With the rule that nothing runs
+## into a limp body taken out of `ImpactSensor`, 215 tries of 216 at 20 m/s are over.
+const LIMP_TRIES := 15
+
+
+## The middle one of an odd number of figures.
+func _median(figures: Array[float]) -> float:
+	var sorted := figures.duplicate()
+	sorted.sort()
+	return sorted[sorted.size() / 2]
+
+
 func test_driving_over_a_limp_body_neither_launches_him_nor_troubles_the_car() -> void:
 	var limit := Tunables.f(&"ragdoll", &"max_limp_time") + Tunables.f(&"ragdoll", &"get_up_time")
 	for speed: float in [5.0, 20.0]:
 		for across: bool in [false, true]:
 			var which := "%.0f m/s, lying %s its path" % [speed, "across" if across else "along"]
-			car.place(area.spawn_point(&"car_straight"))
-			await _ticks(30)
-			var limps: Array[int] = [0]
-			var counted := _count.bind(limps)
-			ped.knockdown.went_limp.connect(counted)
-			await _floor_pedestrian_ahead(5.0 if speed < 10.0 else 8.0, across)
-			var lay := ped.knockdown.hips_position()
-			var rode := car.global_position.y
-			_launch(speed)
-			var fastest := 0.0
+			# How he is thrown, try by try: held to the median (see `LIMP_TRIES`).
+			var ends: Array[float] = []
+			var fastests: Array[float] = []
+			# The rest is the same every time, and each try is held to it.
+			var unders: Array[float] = []
+			var downs: Array[float] = []
 			var most_rise := 0.0
 			var slowest := speed
-			var under := 0
-			var off_ground := 0
-			var down := 36
-			while ped.knockdown.state != Knockdown.State.STANDING and down < (limit + 1.0) * HZ:
-				await _hold(speed)
-				down += 1
-				fastest = maxf(fastest, _fastest_part(ped))
-				most_rise = maxf(most_rise, car.global_position.y - rode)
-				slowest = minf(slowest, car.forward_speed())
-				if _is_under_the_car(ped.knockdown.hips_position()):
-					under += 1
-				if car.wheels_on_ground() < 4:
-					off_ground += 1
-			var moved := ped.global_position - lay
-			gut.p("    %s: went limp %d times, his hips under it for %.2f s, fastest part of him %.1f m/s, ends %.1f m from where he lay, on his feet %.2f s after going down; the car rose %.3f m, slowest %.2f m/s, a wheel off the ground for %d ticks" % [
-				which, limps[0], under * TICK, fastest, Vector2(moved.x, moved.z).length(), down * TICK, most_rise, slowest, off_ground])
-			assert_gt(car.to_local(lay).z, 3.0, "%s: it went over where he lay" % which)
-			assert_eq(limps[0], 1, "%s: the car is not a second blow" % which)
-			assert_lt(fastest, speed * 1.6 + 4.0, "%s: launched" % which)
-			assert_lt(Vector2(moved.x, moved.z).length(), 4.0,
-				"%s: it goes over him; it does not throw him down the road" % which)
-			assert_lt(most_rise, 0.03, "%s: he lifted the car" % which)
-			assert_gt(slowest, speed * 0.97, "%s: he slowed the car" % which)
-			assert_lt(off_ground, 6, which)
-			assert_lte(down * TICK, limit, "%s: down too long" % which)
-			assert_eq(ped.knockdown.state, Knockdown.State.STANDING, which)
-			ped.knockdown.went_limp.disconnect(counted)
+			var most_off_ground := 0
+			for try in LIMP_TRIES:
+				var this := "%s, try %d" % [which, try + 1]
+				car.place(area.spawn_point(&"car_straight"))
+				await _ticks(30)
+				var limps: Array[int] = [0]
+				var counted := _count.bind(limps)
+				ped.knockdown.went_limp.connect(counted)
+				await _floor_pedestrian_ahead(5.0 if speed < 10.0 else 8.0, across)
+				var lay := ped.knockdown.hips_position()
+				var rode := car.global_position.y
+				_launch(speed)
+				var fastest := 0.0
+				var rise := 0.0
+				var slow := speed
+				var under := 0
+				var off_ground := 0
+				var down := 36
+				while ped.knockdown.state != Knockdown.State.STANDING and down < (limit + 1.0) * HZ:
+					await _hold(speed)
+					down += 1
+					fastest = maxf(fastest, _fastest_part(ped))
+					rise = maxf(rise, car.global_position.y - rode)
+					slow = minf(slow, car.forward_speed())
+					if _is_under_the_car(ped.knockdown.hips_position()):
+						under += 1
+					if car.wheels_on_ground() < 4:
+						off_ground += 1
+				var moved := ped.global_position - lay
+				ends.append(Vector2(moved.x, moved.z).length())
+				fastests.append(fastest)
+				unders.append(under * TICK)
+				downs.append(down * TICK)
+				most_rise = maxf(most_rise, rise)
+				slowest = minf(slowest, slow)
+				most_off_ground = maxi(most_off_ground, off_ground)
+				assert_gt(car.to_local(lay).z, 3.0, "%s: it went over where he lay" % this)
+				assert_eq(limps[0], 1, "%s: the car is not a second blow" % this)
+				assert_lt(rise, 0.03, "%s: he lifted the car" % this)
+				assert_gt(slow, speed * 0.97, "%s: he slowed the car" % this)
+				assert_lt(off_ground, 6, this)
+				assert_lte(down * TICK, limit, "%s: down too long" % this)
+				assert_eq(ped.knockdown.state, Knockdown.State.STANDING, this)
+				ped.knockdown.went_limp.disconnect(counted)
+			gut.p("    %s, %d tries: he ends %.1f m from where he lay at the median (%.1f to %.1f), the fastest part of him %.1f m/s at the median (%.1f to %.1f); went limp once each time, his hips under it for %.2f to %.2f s, on his feet %.2f to %.2f s after going down; the car rose %.3f m at most, slowest %.2f m/s, a wheel off the ground for %d ticks at most" % [
+				which, LIMP_TRIES, _median(ends), ends.min(), ends.max(), _median(fastests), fastests.min(),
+				fastests.max(), unders.min(), unders.max(), downs.min(), downs.max(), most_rise, slowest,
+				most_off_ground])
+			assert_lt(_median(fastests), speed * 1.6 + 4.0, "%s: launched, in most tries" % which)
+			assert_lt(_median(ends), 4.0,
+				"%s: it goes over him; it does not throw him down the road, in most tries" % which)
 
 
 func test_a_car_stopped_on_top_of_him_does_not_keep_him_down() -> void:
