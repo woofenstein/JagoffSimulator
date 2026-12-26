@@ -1,3 +1,4 @@
+import itertools
 import math
 import unittest
 
@@ -66,6 +67,16 @@ class JoinPiecesTest(unittest.TestCase):
     def test_two_carriageways_do_not_join_at_their_ends(self):
         east, west = line((0, 0), (500, 5), (1000, 0)), line((1000, 20), (500, 25), (0, 20))
         self.assertEqual(len(geom.join_pieces([east, west], 30)), 2)
+
+    def test_a_road_runs_on_through_a_divided_stretch(self):
+        before, after = line((-500, 0), (0, 0)), line((300, 0), (900, 0))
+        # Each way leaves its first node straighter than the other, so the two ends of the
+        # stretch disagree about which one carries the road on.
+        out, back = line((0, 0), (200, 10), (300, 0)), line((300, 0), (100, -10), (0, 0))
+        for pieces in itertools.permutations([before, out, back, after]):
+            through, left_over = geom.join_pieces(pieces, 30)
+            self.assertEqual({through[0], through[-1]}, {before[0], after[-1]})
+            self.assertEqual((len(through), len(left_over)), (5, 3))
 
     def test_pieces_that_close_a_loop_come_back_closed(self):
         ring = square(0, 0)

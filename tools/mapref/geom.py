@@ -36,10 +36,12 @@ def simplify(points, tolerance_m) -> list:
 def join_pieces(pieces, gap_m) -> list[list]:
     """Joins pieces end to end, turning them round as needed, into as few chains as it can.
 
-    The nearest ends join first; where several are equally near (a fork), the straightest pair
-    does. A join never doubles back on itself, so the two carriageways of a divided road stay apart
-    even where their ends are close. Every chain comes back, longest first, pointing the way its earliest piece did. A point
-    that two joined pieces share is kept once. Pieces of fewer than two points are ignored.
+    The nearest ends join first. Where several are equally near (a fork, or the end of a divided
+    stretch), the straightest pair joins unless another has more road behind it. A join never
+    doubles back on itself, so the two carriageways of a divided road stay apart even where their
+    ends are close. Every chain comes back, longest first, pointing the way its earliest piece
+    did. A point that two joined pieces share is kept once. Pieces of fewer than two points are
+    ignored.
     """
     pieces = [list(piece) for piece in pieces if len(piece) > 1]
     if not pieces:
@@ -64,31 +66,53 @@ def join_pieces(pieces, gap_m) -> list[list]:
                 candidates.append((round(distance, 1), facing, a, b))
     candidates.sort()
 
+    lengths = [_length(line) for line in flat]
     joined = {}
-    chain_of = list(range(len(pieces)))
-    for _, _, a, b in candidates:
-        old, new = chain_of[a[0]], chain_of[b[0]]
-        if a in joined or b in joined or old == new:
-            continue
+
+    def walk(end) -> list:
+        """The ends at which each piece is entered, going in at this end and on to the last."""
+        way = []
+        while end is not None:
+            way.append(end)
+            end = joined.get((end[0], 1 - end[1]))
+        return way
+
+    def try_join(distance, a, b) -> bool:
+        """Joins free end a to b, taking b from an equally near partner with less road behind it."""
+        partner = joined.get(b)
+        behind = walk(a)
+        if a in joined or b[0] in (piece for piece, _ in behind):
+            return False
+        if partner is not None:
+            rival = walk(partner)
+            if (distance > round(math.dist(spots[b], spots[partner]), 1)
+                    or partner[0] in (piece for piece, _ in behind)
+                    or sum(lengths[i] for i, _ in behind) <= sum(lengths[i] for i, _ in rival) + 1):
+                return False
+            del joined[partner]
         joined[a], joined[b] = b, a
-        chain_of = [new if chain == old else chain for chain in chain_of]
+        return True
+
+    # A swap can free an end that something else fits, so go round until nothing changes. It ends:
+    # each join or swap moves road from a shorter chain to a longer one.
+    changed = True
+    while changed:
+        changed = False
+        for distance, _, a, b in candidates:
+            if try_join(distance, a, b) or try_join(distance, b, a):
+                changed = True
 
     chains = []
     used = set()
     for i in range(len(pieces)):
         if i in used:
             continue
-        end = (i, 0)
-        while end in joined:  # back to where this chain starts
-            other, side = joined[end]
-            end = (other, 1 - side)
+        last, side = walk((i, 1))[-1]  # back to where this chain starts
         chain = []
-        while end is not None:
-            piece, side = end
+        for piece, side in walk((last, 1 - side)):
             used.add(piece)
             run = pieces[piece][::-1] if side else pieces[piece]
             chain += run[1:] if chain and chain[-1] == run[0] else run
-            end = joined.get((piece, 1 - side))
         chains.append(chain)
     return sorted(chains, key=lambda chain: -_length(_to_metres(chain, latitude)))
 
