@@ -124,6 +124,10 @@ or river road through wooded hills, long enough to feel like leaving town. Targe
 times are tuned after Stage 1: roughly a couple of minutes from Downtown to Highland Park and
 several minutes to a suburb.
 
+**Scale. [Owner, 2026-12-26]** Downtown to Highland Park takes about 3 minutes: about 2.6 km
+of game road at the Stage 1 speeds, roughly one-third of the real distance, which gives about
+five 100 m blocks per neighborhood along the way.
+
 **Constraints**
 - Map scale is not chosen until Stage 1 has fixed movement and driving speeds.
 - Before any 3D map work, the owner reviews and marks up a top-down 2D drawing of the
