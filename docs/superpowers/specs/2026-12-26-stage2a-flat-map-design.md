@@ -373,6 +373,24 @@ Each is the designer's call and was told to the owner with the plan.
 - **Round 1 and round 2 are planned separately. [Call]** The first plan covers the tools and
   the round 1 drawing and ends when the owner has it. Round 2 is planned from the mark-up.
 
+### Calls made while building (2026-12-26)
+
+- **The rivers are one body of water. [Call]** The Census files the three rivers as label
+  strips that lie side by side for over a kilometre below the Point, cuts each dam's pool
+  out as its own shape, and draws islands as separate shapes on top of the water. So banks
+  come from all the water taken together, with the shared edges between shapes dropped and
+  the islands taken out. The three river names are labels on that one body, placed by the
+  map file.
+- **"At least 150 m wide" is measured outer bank to outer bank. [Call]** Islands are ignored
+  for the floor, so the back channel behind an island may be narrower than 150 m. The owner
+  judges this on the drawing.
+- **I-79 and the Turnpike are not in round 1. [Call]** The parent design names neither, and
+  every listed suburb is reached by the Parkways, Route 28, the tunnels or McKnight Road.
+  Either is one line in the road list if the owner wants it.
+- **A road in the reference is one of its two carriageways, whole. [Call]** Ramps have no
+  names in the Census file, so roads that meet by a ramp do not touch in the reference; the
+  map file declares each such join.
+
 ## 12. Left to the builder
 
 - The file's format and layout, and whether it is one file or several.
