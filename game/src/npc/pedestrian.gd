@@ -131,6 +131,14 @@ func react_to(offender: Node3D) -> void:
 		mode = Mode.BACKING_AWAY
 
 
+## Back to his walk, with nobody to be angry at any more.
+func put_back(at: Transform3D) -> void:
+	super(at)    # he may get up in this, and would react to whoever floored him
+	_offender = null
+	bark_label.visible = false
+	_resume()
+
+
 # --- Being hit
 
 func _on_staggered() -> void:

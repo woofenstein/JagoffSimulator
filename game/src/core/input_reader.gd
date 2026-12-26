@@ -37,6 +37,14 @@ static func read_drive() -> DriveIntent:
 	return intent
 
 
+## True on the tick the reset key is pressed.
+static func read_respawn() -> bool:
+	if FocusGuard.input_blocked:
+		return false
+	FocusGuard.hold_back()
+	return _just_pressed(&"respawn")
+
+
 ## Call `FocusGuard.hold_back()` first.
 static func _just_pressed(action: StringName) -> bool:
 	return Input.is_action_just_pressed(action) and not FocusGuard.is_held_back(action)

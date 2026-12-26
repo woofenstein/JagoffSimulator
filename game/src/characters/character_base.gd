@@ -194,6 +194,31 @@ func give_way(velocity: Vector3) -> void:
 	_giving_way += velocity
 
 
+## Puts him on his feet at `at` (or beside it, if something solid is there), facing its -Z and
+## free to act, whatever he was in the middle of: limp, getting up, staggering, hitting out or in
+## the air. Not for someone who is riding: `Vehicle.release_driver()` first.
+func put_back(at: Transform3D) -> void:
+	attacker.cancel()
+	_stop_parting()
+	knockdown.stand_at(at.origin)
+	_stop_dead()
+	facing_yaw = atan2(at.basis.z.x, at.basis.z.z)
+	rig.play(&"idle")
+
+
+## Moves him to `point` (world coordinates) with nothing in between noticing. A kinematic body
+## whose position is only set is not put there: the physics engine sweeps it there on the next
+## step, at whatever speed that takes, and it bats away what is in between. Out of the physics
+## world for the move, he simply appears at the new spot.
+func move_to(point: Vector3) -> void:
+	var rid := get_rid()
+	var space := PhysicsServer3D.body_get_space(rid)
+	PhysicsServer3D.body_set_space(rid, RID())
+	global_position = point
+	force_update_transform()
+	PhysicsServer3D.body_set_space(rid, space)
+
+
 ## For a capsule about to come on where it may overlap other characters' (he has just got
 ## up: he had none, so anyone could walk onto him). Call it first. Two capsules that overlap
 ## are otherwise pushed fully apart in a tick, and which of the two is thrown depends on

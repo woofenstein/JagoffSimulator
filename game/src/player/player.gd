@@ -139,6 +139,13 @@ func stand_up_at(at: Transform3D) -> void:
 	left_vehicle.emit(left)
 
 
+## Also forgets the moves that drink still holds back.
+func put_back(at: Transform3D) -> void:
+	_pending.clear()
+	_current = Move.new()
+	super(at)
+
+
 func _decide(delta: float) -> void:
 	if intent.attack != &"":
 		attacker.start(intent.attack)    # drink delays his feet, not his fists

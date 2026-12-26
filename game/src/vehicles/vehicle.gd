@@ -184,6 +184,11 @@ func _read_driver() -> void:
 		_hold_changed()
 
 
+## Stands it at rest on the ground at `surface`, facing its -Z. Get its driver out first.
+func place(_surface: Transform3D) -> void:
+	pass
+
+
 ## `is_held()` may have changed.
 func _hold_changed() -> void:
 	pass

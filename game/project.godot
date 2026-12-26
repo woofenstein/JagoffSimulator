@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.7")
 [autoload]
 
 Tunables="*res://src/core/tunables.gd"
+ShotRunner="*res://src/tools/shot_runner.gd"
 
 [display]
 

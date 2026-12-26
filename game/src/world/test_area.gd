@@ -23,6 +23,8 @@ const RAMP_W := 8.0
 const APRON := 60.0
 const WALL_H := 3.0
 const WALL_T := 1.0
+## Whatever is lower than this has fallen out of the world.
+const LOWEST_Y := -10.0
 
 const STEPS_RISE := 6.0
 const STEPS_W := 1.8
@@ -80,6 +82,8 @@ const PAINT := Color(0.85, 0.85, 0.85)
 static var _cached_navmesh: NavigationMesh
 
 var nav_region: NavigationRegion3D
+## Every loose prop, each built where it belongs.
+var props: Array[LooseProp] = []
 
 var _built := false
 var _materials: Dictionary = {}
@@ -153,6 +157,16 @@ func pedestrian_routes() -> Array[PackedVector3Array]:
 func nearest_safe_point(pos: Vector3) -> Vector3:
 	return NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, pos)
 
+## False for what is beyond the walls, on top of one, or below the world. Height does not count.
+func contains(point: Vector3) -> bool:
+	return point.is_finite() and point.y >= LOWEST_Y \
+		and _ground_rect().has_point(Vector2(point.x, point.z))
+
+## The ground between the walls, in x/z.
+func _ground_rect() -> Rect2:
+	return _rect(STRAIGHT_X0 - APRON, _hill_top_z() - TOP_LANDING - APRON,
+		STRAIGHT_X0 + STRAIGHT_LEN + APRON, STRAIGHT_Z + (STRAIGHT_Z - _lane_start_z()) + APRON)
+
 ## Height of the hill road surface.
 func _hill_y(z: float) -> float:
 	return CURB_H + (HILL_START_Z - z) * HILL_GRADE
@@ -167,11 +181,12 @@ func _lane_start_z() -> float:
 	return STRAIGHT_Z - width * 0.5
 
 func _build_ground_and_walls() -> void:
-	var west := STRAIGHT_X0 - APRON
-	var east := STRAIGHT_X0 + STRAIGHT_LEN + APRON
-	var north := _hill_top_z() - TOP_LANDING - APRON
-	var south := STRAIGHT_Z + (STRAIGHT_Z - _lane_start_z()) + APRON
-	_block(_rect(west, north, east, south), -1.0, 0.0, GRAY_GROUND)
+	var ground := _ground_rect()
+	var west := ground.position.x
+	var east := ground.end.x
+	var north := ground.position.y
+	var south := ground.end.y
+	_block(ground, -1.0, 0.0, GRAY_GROUND)
 	for r: Rect2 in [
 		_rect(west - WALL_T, north - WALL_T, west, south + WALL_T),
 		_rect(east, north - WALL_T, east + WALL_T, south + WALL_T),
@@ -212,6 +227,7 @@ func _build_cross_street() -> void:
 		_outer_ramp(Vector2(side * half, -flat_z), Vector2(side * half, -ROAD_HALF), Vector2(side, 0))
 	for z: float in [-LANE_W, 0.0, LANE_W]:
 		_paint(_rect(-half, z - 0.06, half, z + 0.06), CURB_H)
+	_label("Street %d m" % CROSS_LEN, Vector3(-14.0, 3.0, -STREET_HALF), 0.02)
 
 func _build_hill() -> void:
 	var angle := atan(HILL_GRADE)
@@ -221,6 +237,7 @@ func _build_hill() -> void:
 	for h in HILL_POTHOLES:
 		holes.append(Vector4(h.x, -h.y, h.z, h.w))
 	_hill_section(frame, -HILL_LEN, 0.0, holes)
+	_label("Hill %d %%" % roundi(HILL_GRADE * 100.0), Vector3(-ROAD_HALF, 4.0, HILL_START_Z), 0.02)
 
 	var top_y := CURB_H + HILL_LEN * sin(angle)
 	var z1 := _hill_top_z()
@@ -263,6 +280,7 @@ func _build_steps() -> void:
 	var x := (x0 + x1) * 0.5
 	var top_z := STEPS_FOOT_Z - STEPS_RUN
 	var end_z := top_z - STEPS_LANDING
+	_label("Steps %d m" % STEPS_RISE, Vector3(x, 5.5, STEPS_FOOT_Z + STEPS_FOOT_GAP), 0.02)
 	steps.set_meta("rise_m", STEPS_RISE)
 	steps.set_meta("foot", Vector3(x, 0, STEPS_FOOT_Z + STEPS_FOOT_GAP))
 
@@ -293,6 +311,7 @@ func _build_straight() -> void:
 		_label("%.1f m" % w, Vector3(STRAIGHT_X0 + 8.0, 2.0, z + w * 0.5))
 		z += w
 		_paint(_rect(STRAIGHT_X0, z - 0.06, x1, z + 0.06), 0.005)
+	_label("Straight %d m" % STRAIGHT_LEN, Vector3(STRAIGHT_X0 + 8.0, 4.0, STRAIGHT_Z), 0.02)
 	var post_z := _lane_start_z() - 1.0
 	for i in int(STRAIGHT_LEN / 100.0) + 1:
 		var x := STRAIGHT_X0 + 100.0 * i
@@ -304,7 +323,7 @@ func _build_ramps() -> void:
 		var base := ramp_base(grade)
 		var angle := atan(grade / 100.0)
 		_slope(base * Transform3D(Basis(Vector3.RIGHT, angle)), RAMP_W, RAMP_LEN, GRAY_BLOCK)
-		_label("%d %%" % grade, base.origin + Vector3(0, 1.5, 1.0))
+		_label("%d %%" % grade, base.origin + Vector3(0, 1.5, 1.0), 0.03)
 		# The slanted back face reaches rise * grade beyond the top edge.
 		var back_z := RAMP_Z - RAMP_LEN * cos(angle) - RAMP_LEN * sin(angle) * grade / 100.0
 		var head_room_z := RAMP_Z - 100.0 / grade
@@ -327,6 +346,7 @@ func _prop(kind: StringName, at: Vector2, surface_y: float) -> void:
 	var prop := LooseProp.make(kind)
 	prop.position = Vector3(at.x, surface_y + prop.half_height + 0.005, at.y)
 	add_child(prop, true)
+	props.append(prop)
 
 func _build_navmesh() -> void:
 	var map := get_world_3d().navigation_map
@@ -489,10 +509,10 @@ func _box_mesh(size: Vector3, color: Color) -> MeshInstance3D:
 	node.mesh = mesh
 	return node
 
-func _label(text: String, at: Vector3) -> void:
+func _label(text: String, at: Vector3, pixel_size: float = 0.01) -> void:
 	var label := Label3D.new()
 	label.text = text
 	label.position = at
-	label.pixel_size = 0.01
+	label.pixel_size = pixel_size
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	add_child(label)

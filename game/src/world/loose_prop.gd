@@ -38,6 +38,8 @@ var reach: float
 ## from that: the one to blame for what it runs into. Null once it has come to rest.
 var sent_by: Node3D
 
+## Where it stood when it came into the scene: see `put_back()`.
+var _home: Transform3D
 ## How it was moving after the last physics step, and after the one before: the engine calls
 ## `_integrate_forces` when a step is over, so the older pair is how it went into the last step.
 var _linear_now := Vector3.ZERO
@@ -86,6 +88,7 @@ static func make(kind_name: StringName) -> LooseProp:
 	return prop
 
 func _ready() -> void:
+	_home = global_transform
 	# A prop lying asleep is not stepped, so it hears of a slider that moves; one that is
 	# moving looks every tick as well (`_integrate_forces`).
 	Tunables.changed.connect(_on_slider_changed)
@@ -108,6 +111,30 @@ func receive_hit(impulse: Vector3, at: Vector3, source: Node) -> void:
 	sent_by = source as Node3D
 	sleeping = false
 	apply_impulse(impulse, at - global_position)
+
+## Stands it where it was when it came into the scene, at rest and with nothing of what was
+## happening to it left over.
+func put_back() -> void:
+	global_transform = _home
+	force_update_transform()    # tell the physics now: see `RaycastCar.place()`
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_linear_now = Vector3.ZERO
+	_angular_now = Vector3.ZERO
+	_linear_before = Vector3.ZERO
+	_angular_before = Vector3.ZERO
+	sent_by = null
+	_shed_frame = -1000000
+	_touch_all_again()
+	sleeping = false
+
+## True if nobody and no vehicle is where `put_back()` would stand it.
+func is_home_free() -> bool:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _shape
+	query.transform = _home
+	query.collision_mask = Layers.CHARACTER | Layers.VEHICLE | Layers.RAGDOLL
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 ## The vehicle that is touching it and coming at it faster than `AT_REST`, if one is: it is
 ## being pushed along, and what it is pushed into is the vehicle's doing. Null if none is: a
@@ -274,6 +301,9 @@ func _touch_again(driven: bool) -> void:
 	for hit in get_world_3d().direct_space_state.intersect_shape(query, MAX_CONTACTS):
 		if hit[&"rid"] in _passed:
 			return
+	_touch_all_again()
+
+func _touch_all_again() -> void:
 	for part in _passed:
 		PhysicsServer3D.body_remove_collision_exception(get_rid(), part)
 	_passed.clear()

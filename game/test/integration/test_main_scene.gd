@@ -1,7 +1,166 @@
 extends GutTest
+## The scene the owner plays: everything is there and wired up, the reset key puts it all back,
+## and whatever leaves the area comes back.
+
+const ROUTE_PEDESTRIANS := 3
+const ALL_KEYS: Array[Key] = [KEY_W, KEY_S, KEY_E, KEY_R, KEY_F1, KEY_ESCAPE]
+
 
 func before_each() -> void:
 	Tunables.reset_to_defaults()
+
+
+## The main scene has a pause menu and a guard, which reach outside it.
+func after_each() -> void:
+	get_tree().paused = false
+	for key in ALL_KEYS:
+		_key(false, key)
+	Input.flush_buffered_events()
+	for action in InputMap.get_actions():
+		Input.action_release(action)
+	FocusGuard.input_blocked = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Tunables.reset_to_defaults()
+
+
+# --- Helpers
+
+func _start(settle: int = 60) -> Node3D:
+	var main: Node3D = load("res://main.tscn").instantiate()
+	add_child_autofree(main)
+	await wait_physics_frames(settle)
+	return main
+
+
+func _level(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0, v.z)
+
+
+## The player stands at his spawn, in charge of himself, with the camera on him, and stays so.
+func _assert_player_is_back(main: Node3D) -> void:
+	var player: Player = main.player
+	assert_null(player.vehicle)
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING)
+	assert_true(player.is_controllable())
+	assert_eq(main.camera_rig.target, player)
+	assert_eq(main.camera_rig.mode, CameraRig.Mode.FOOT)
+	await wait_physics_frames(240)
+	assert_lt(player.global_position.distance_to(main.area.spawn_point(&"player").origin), 0.5)
+	assert_eq(player.knockdown.state, Knockdown.State.STANDING, "still, two seconds on")
+	assert_true(player.is_controllable())
+	assert_true(player.is_on_floor())
+
+
+func _assert_parked_at(vehicle: Vehicle, at: Transform3D) -> void:
+	assert_true(vehicle.parked)
+	assert_null(vehicle.driver)
+	assert_lt(vehicle.global_position.distance_to(at.origin), 1.0, "%s at its spawn" % vehicle.name)
+	assert_gt(vehicle.global_basis.y.dot(Vector3.UP), 0.9)
+	assert_lt(vehicle.speed(), 0.05)
+
+
+## Ticks until `done` says so, or `seconds` of them. True if it did.
+func _within(seconds: float, done: Callable) -> bool:
+	for i in int(seconds * Engine.physics_ticks_per_second):
+		if done.call():
+			return true
+		await get_tree().physics_frame
+	return done.call()
+
+
+# --- What is there
+
+func test_main_scene_spawns_everything() -> void:
+	var main = load("res://main.tscn").instantiate()
+	add_child_autofree(main)
+	await wait_physics_frames(240)
+	assert_not_null(main.player)
+	assert_eq(main.cars.size(), 3)
+	assert_not_null(main.bike)
+	assert_eq(main.pedestrians.size(), 6)
+	for c in main.cars: assert_true(c.parked)
+	assert_eq(main.camera_rig.target, main.player)
+
+func test_ten_simulated_seconds_log_no_errors_and_nobody_is_down() -> void:
+	var main = load("res://main.tscn").instantiate()
+	add_child_autofree(main)
+	await wait_physics_frames(1200)
+	# GUT fails a test on any error the engine or push_error() logs while it runs.
+	for p in main.pedestrians:
+		assert_eq(p.knockdown.state, Knockdown.State.STANDING)
+	assert_true(main.player.is_on_floor())
+
+func test_respawn_returns_the_player_and_vehicles() -> void:
+	var main = load("res://main.tscn").instantiate()
+	add_child_autofree(main)
+	await wait_physics_frames(60)
+	main.player.global_position += Vector3(40, 0, 0)
+	main.cars[0].global_position += Vector3(0, 30, 0)
+	main.cars[0].rotate_z(PI)
+	main.respawn_all()
+	await wait_physics_frames(240)
+	assert_lt(main.player.global_position.distance_to(main.area.spawn_point(&"player").origin), 0.5)
+	assert_lt(main.cars[0].global_position.distance_to(main.area.spawn_point(&"car_hill").origin), 1.0)
+	assert_gt(main.cars[0].global_transform.basis.y.dot(Vector3.UP), 0.9)
+	assert_true(main.cars[0].parked)
+
+func test_the_bike_waits_at_its_spawn() -> void:
+	var main := await _start(240)
+	_assert_parked_at(main.bike, main.area.spawn_point(&"bike"))
+	assert_true(main.bike.sleeping)
+
+func test_three_pedestrians_walk_each_route_evenly_spread() -> void:
+	var main := await _start(1)
+	var routes: Array[PackedVector3Array] = main.area.pedestrian_routes()
+	assert_eq(main.pedestrians.size(), routes.size() * ROUTE_PEDESTRIANS)
+	for r in routes.size():
+		var length := 0.0
+		for i in routes[r].size():
+			length += routes[r][i].distance_to(routes[r][(i + 1) % routes[r].size()])
+		var along: Array[float] = []
+		for p in ROUTE_PEDESTRIANS:
+			var ped: Pedestrian = main.pedestrians[r * ROUTE_PEDESTRIANS + p]
+			assert_eq(ped.route, routes[r])
+			# How far round he is: up to the point he is heading for, less what is left to it.
+			var so_far := 0.0
+			for i in ped.route_index:
+				so_far += routes[r][i].distance_to(routes[r][i + 1])
+			along.append(so_far - ped.global_position.distance_to(routes[r][ped.route_index]))
+		for p in ROUTE_PEDESTRIANS:
+			var gap := fposmod(along[(p + 1) % ROUTE_PEDESTRIANS] - along[p], length)
+			assert_almost_eq(gap, length / ROUTE_PEDESTRIANS, 0.5, "route %d after pedestrian %d" % [r, p])
+	await wait_physics_frames(120)
+	var from: Array[Vector3] = []
+	for ped: Pedestrian in main.pedestrians:
+		from.append(ped.global_position)
+	await wait_physics_frames(360)
+	for i in main.pedestrians.size():
+		var ped: Pedestrian = main.pedestrians[i]
+		assert_eq(ped.mode, Pedestrian.Mode.ROUTE)
+		# 3 s at 1.3 m/s, less for turning a corner on the way.
+		assert_between(ped.global_position.distance_to(from[i]), 2.0, 4.5, "pedestrian %d" % i)
+
+func test_the_menus_and_the_readout_work() -> void:
+	var main := await _start(10)
+	assert_eq(main.debug_hud.player, main.player)
+	assert_string_contains(main.debug_hud.text, "Speed 0 mph")
+	assert_gt(main.tuning_panel.get_index(), main.pause_menu.get_index(), "drawn over the dimming")
+	_key(true, KEY_F1)
+	await wait_physics_frames(2)
+	assert_true(main.tuning_panel.visible)
+	assert_true(FocusGuard.input_blocked)
+	_key(false, KEY_F1)
+	_key(true, KEY_F1)
+	await wait_physics_frames(2)
+	assert_false(main.tuning_panel.visible)
+	assert_false(FocusGuard.input_blocked)
+	_key(true, KEY_ESCAPE)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_true(main.pause_menu.is_open())
+	assert_true(get_tree().paused)
+	assert_true(FocusGuard.input_blocked)
+	main.pause_menu.close()
 
 func test_first_playable_starts_with_the_player_standing_on_the_road() -> void:
 	var main: Node3D = load("res://main.tscn").instantiate()
@@ -35,24 +194,6 @@ func test_keyboard_walks_the_player_where_the_mouse_points_the_camera() -> void:
 	await wait_physics_frames(2)
 	assert_gt(main.player.global_position.x - from.x, 1.0)    # a quarter turn right of -Z is +X
 	assert_false(Input.is_action_pressed(&"move_forward"))
-
-func test_a_pedestrian_walks_each_route() -> void:
-	var main: Node3D = load("res://main.tscn").instantiate()
-	add_child_autofree(main)
-	await wait_physics_frames(120)
-	var routes: Array[PackedVector3Array] = main.area.pedestrian_routes()
-	assert_eq(main.pedestrians.size(), routes.size())
-	var from: Array[Vector3] = []
-	for i in main.pedestrians.size():
-		var ped: Pedestrian = main.pedestrians[i]
-		assert_eq(ped.route, routes[i])
-		from.append(ped.global_position)
-	await wait_physics_frames(360)
-	for i in main.pedestrians.size():
-		var ped: Pedestrian = main.pedestrians[i]
-		assert_eq(ped.mode, Pedestrian.Mode.ROUTE)
-		# 3 s at 1.3 m/s, less for turning a corner on the way.
-		assert_between(ped.global_position.distance_to(from[i]), 2.0, 4.5, "pedestrian %d" % i)
 
 func test_a_parked_car_waits_at_each_car_spawn() -> void:
 	var main: Node3D = load("res://main.tscn").instantiate()
@@ -121,3 +262,279 @@ func test_he_can_get_in_drive_and_get_out_with_the_keyboard_and_with_a_pad() -> 
 		assert_true(car.parked)
 		await wait_physics_frames(30)
 		assert_true(player.is_on_floor())
+
+# --- The reset key
+
+func _count_presses_that_respawn(main: Node3D, press: Callable) -> bool:
+	main.player.put_back(Transform3D(Basis.IDENTITY, Vector3(0, 0, 22)))
+	press.call()
+	await wait_physics_frames(3)
+	return main.player.global_position.distance_to(main.area.spawn_point(&"player").origin) < 0.5
+
+func test_the_reset_key_and_button_put_everything_back() -> void:
+	var main := await _start()
+	assert_true(await _count_presses_that_respawn(main, _key.bind(true, KEY_R)), "R")
+	assert_false(await _count_presses_that_respawn(main, func() -> void: pass), "still held")
+	_key(false, KEY_R)
+	assert_true(await _count_presses_that_respawn(main, _pad_button.bind(true, JOY_BUTTON_DPAD_DOWN)), "pad")
+	_pad_button(false, JOY_BUTTON_DPAD_DOWN)
+
+func test_the_reset_key_does_nothing_in_a_menu_nor_when_held_through_one() -> void:
+	var main := await _start()
+	main.tuning_panel.visible = true
+	assert_false(await _count_presses_that_respawn(main, _key.bind(true, KEY_R)), "panel open")
+	main.tuning_panel.visible = false
+	var repeat := InputEventKey.new()
+	repeat.physical_keycode = KEY_R
+	repeat.pressed = true
+	repeat.echo = true
+	for i in 5:
+		assert_false(await _count_presses_that_respawn(main, Input.parse_input_event.bind(repeat)), "held through it")
+	_key(false, KEY_R)
+	await wait_physics_frames(3)
+	assert_true(await _count_presses_that_respawn(main, _key.bind(true, KEY_R)), "pressed afresh")
+
+func test_respawn_while_driving_fast() -> void:
+	var main := await _start()
+	var car: RaycastCar = main.cars[1]
+	main.player.use_input = false
+	assert_true(car.enter(main.player))
+	car.intent.throttle = 1.0
+	assert_true(await _within(10.0, func() -> bool: return car.forward_speed() > 12.0), "up to speed")
+	main.respawn_all()
+	await _assert_player_is_back(main)
+	for i in 3:
+		_assert_parked_at(main.cars[i], main.area.spawn_point([&"car_hill", &"car_cross", &"car_straight"][i]))
+	assert_true(car.enter(main.player), "and it can be driven again")
+	car.intent.throttle = 1.0
+	assert_true(await _within(3.0, func() -> bool: return car.forward_speed() > 3.0))
+
+func test_respawn_while_riding_the_bike() -> void:
+	var main := await _start()
+	var bike: Bike = main.bike
+	main.player.use_input = false
+	watch_signals(bike)
+	assert_true(bike.enter(main.player))
+	bike.intent.throttle = 1.0
+	assert_true(await _within(10.0, func() -> bool: return bike.forward_speed() > 5.0), "up to speed")
+	main.respawn_all()
+	await _assert_player_is_back(main)
+	_assert_parked_at(bike, main.area.spawn_point(&"bike"))
+	assert_signal_not_emitted(bike, "crashed")
+
+func test_respawn_while_limp_and_while_getting_up() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	player.use_input = false
+	for state: Knockdown.State in [Knockdown.State.LIMP, Knockdown.State.GETTING_UP]:
+		player.put_back(Transform3D(Basis.IDENTITY, Vector3(0, 0, 22)))
+		await wait_physics_frames(30)
+		player.receive_hit(Vector3(500, 200, 0), player.global_position + Vector3.UP, self)
+		assert_true(await _within(8.0, func() -> bool: return player.knockdown.state == state))
+		await wait_physics_frames(20)
+		assert_eq(player.knockdown.state, state)
+		assert_eq(main.camera_rig.mode, CameraRig.Mode.LIMP)
+		main.respawn_all()
+		assert_false(player.rig.top_level)
+		await _assert_player_is_back(main)
+		assert_lt(player.knockdown.hips_position().distance_to(player.global_position + Vector3.UP * 0.95), 0.3,
+			"his body is where he is")
+		player.intent.move = Vector2(0, 1)
+		await wait_physics_frames(120)
+		assert_gt(player.global_position.distance_to(main.area.spawn_point(&"player").origin), 0.8, "he walks")
+		player.intent.move = Vector2.ZERO
+
+func test_respawn_in_mid_attack_mid_air_and_staggering() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	player.use_input = false
+	var in_the_middle_of: Dictionary[String, Callable] = {
+		"kick": func() -> void: assert_true(player.attacker.start(&"kick")),
+		"jump": func() -> void: player.intent.jump = true,
+		"stagger": func() -> void: player.stagger(Vector3(200, 0, 0)),
+		"fall": func() -> void: player.put_back(Transform3D(Basis.IDENTITY, Vector3(0, 6, 22))),
+	}
+	for what in in_the_middle_of:
+		player.put_back(Transform3D(Basis.IDENTITY, Vector3(0, 0, 22)))
+		await wait_physics_frames(30)
+		in_the_middle_of[what].call()
+		await wait_physics_frames(20)
+		player.intent.jump = false
+		main.respawn_all()
+		assert_eq(player.attacker.phase, Attacker.Phase.IDLE, what)
+		assert_eq(player.velocity, Vector3.ZERO, what)
+		await _assert_player_is_back(main)
+
+## Drink delays his moves; those asked for before the reset are not to be made after it.
+func test_respawn_forgets_the_moves_still_to_come_when_drunk() -> void:
+	var main := await _start()
+	var player: Player = main.player
+	player.use_input = false
+	Tunables.set_value(&"drunk", &"level", 1.0)
+	Tunables.set_value(&"drunk", &"stumble_chance", 0.0)
+	player.intent.move = Vector2(0, 1)
+	await wait_physics_frames(120)
+	player.intent.move = Vector2.ZERO
+	main.respawn_all()
+	await wait_physics_frames(60)
+	assert_lt(_level(player.global_position).length(), 0.02)
+
+func test_respawn_puts_the_pedestrians_back_on_their_routes() -> void:
+	var main := await _start(1)
+	var peds: Array[Pedestrian] = main.pedestrians
+	var homes: Array[Vector3] = []
+	for ped in peds:
+		homes.append(ped.global_position)
+	await wait_physics_frames(60)
+	peds[0].receive_hit(Vector3(500, 100, 0), peds[0].global_position + Vector3.UP, main.player)
+	peds[1].receive_hit(Vector3(200, 0, 0), peds[1].global_position + Vector3.UP, main.player)
+	peds[3].put_back(Transform3D(Basis.IDENTITY, main.area.ramp_base(35).origin))
+	await wait_physics_frames(60)
+	assert_eq(peds[0].knockdown.state, Knockdown.State.LIMP)
+	assert_true(peds[1].bark_label.visible or peds[1].mode != Pedestrian.Mode.ROUTE)
+	main.respawn_all()
+	for i in peds.size():
+		assert_eq(peds[i].knockdown.state, Knockdown.State.STANDING, "pedestrian %d" % i)
+		assert_eq(peds[i].mode, Pedestrian.Mode.ROUTE, "pedestrian %d" % i)
+		assert_false(peds[i].bark_label.visible)
+		assert_lt(peds[i].global_position.distance_to(homes[i]), 0.1, "pedestrian %d" % i)
+	await wait_physics_frames(360)
+	for i in peds.size():
+		assert_eq(peds[i].mode, Pedestrian.Mode.ROUTE, "pedestrian %d" % i)
+		assert_between(peds[i].global_position.distance_to(homes[i]), 2.0, 4.5, "pedestrian %d walks on" % i)
+
+func test_respawn_puts_the_loose_props_back() -> void:
+	var main := await _start(1)
+	var props: Array[LooseProp] = main.area.props
+	assert_eq(props.size(), 15)
+	var homes: Array[Transform3D] = []
+	for prop in props:
+		homes.append(prop.global_transform)
+	await wait_physics_frames(60)
+	for i in props.size():
+		props[i].receive_hit(Vector3(3, 4, 5) * props[i].mass, props[i].global_position + Vector3.UP * 0.3, main.player)
+	# One lies in a limp man and does not touch him for now, as when a car pushes it over him.
+	var ped: Pedestrian = main.pedestrians[0]
+	ped.receive_hit(Vector3(400, 0, 0), ped.global_position + Vector3.UP, self)
+	for part in ped.rig.skeleton.get_node(^"Ragdoll").get_children():
+		if part is PhysicalBone3D:
+			props[0]._passed.append(part.get_rid())
+			PhysicsServer3D.body_add_collision_exception(props[0].get_rid(), part.get_rid())
+	props[0].can_sleep = false
+	await wait_physics_frames(40)
+	main.respawn_all()
+	assert_false(props[0].is_passing_over())
+	assert_eq(props[0].get_collision_exceptions().size(), 0, "touches him again")
+	assert_true(props[0].can_sleep)
+	for i in 2:
+		for p in props.size():
+			assert_lt(props[p].global_position.distance_to(homes[p].origin), 0.05, "%s" % props[p].name)
+			assert_gt(props[p].global_basis.y.y, 0.99, "%s upright" % props[p].name)
+			assert_lt(props[p].linear_velocity.length(), 0.05, "%s at rest" % props[p].name)
+			assert_null(props[p].sent_by)
+		await wait_physics_frames(240)
+
+
+# --- What leaves the area comes back
+
+func test_the_area_knows_its_bounds() -> void:
+	var main := await _start(1)
+	var area: TestArea = main.area
+	for inside: Vector3 in [Vector3.ZERO, Vector3(0, 60, 0), Vector3(-134, 1, 40), Vector3(2484, 1, 40),
+			Vector3(0, 27, -140), Vector3(0, -9, 0)]:
+		assert_true(area.contains(inside), str(inside))
+	for outside: Vector3 in [Vector3(-136, 1, 40), Vector3(2486, 1, 40), Vector3(0, 1, 120), Vector3(0, 1, -210),
+			Vector3(0, -11, 0), Vector3(NAN, 0, 0)]:
+		assert_false(area.contains(outside), str(outside))
+
+func test_a_car_that_leaves_the_area_comes_back_without_its_driver() -> void:
+	var main := await _start()
+	var spawn: Transform3D = main.area.spawn_point(&"car_cross")
+	var car: RaycastCar = main.cars[1]
+	main.player.use_input = false
+	for out: Vector3 in [Vector3(-140, 1, 0), Vector3(0, -10.5, 0)]:
+		assert_true(car.enter(main.player))
+		car.intent.throttle = 1.0
+		await wait_physics_frames(30)
+		car.place(Transform3D(Basis.IDENTITY, out))
+		car.linear_velocity = Vector3(-20, 0, 0)
+		await wait_physics_frames(3)
+		await _assert_player_is_back(main)
+		_assert_parked_at(car, spawn)
+
+func test_the_bike_comes_back_too() -> void:
+	var main := await _start()
+	main.player.use_input = false
+	assert_true(main.bike.enter(main.player))
+	main.bike.place(Transform3D(Basis.IDENTITY, Vector3(0, 1, 130)))
+	await wait_physics_frames(3)
+	await _assert_player_is_back(main)
+	_assert_parked_at(main.bike, main.area.spawn_point(&"bike"))
+
+func test_a_car_comes_back_behind_another_that_stands_at_its_spawn() -> void:
+	var main := await _start()
+	var spawn: Transform3D = main.area.spawn_point(&"car_cross")
+	main.cars[2].place(spawn)
+	await wait_physics_frames(120)
+	main.cars[1].place(Transform3D(Basis.IDENTITY, Vector3(-140, 1, 0)))
+	await wait_physics_frames(240)
+	_assert_parked_at(main.cars[2], spawn)
+	_assert_parked_at(main.cars[1], spawn.translated_local(Vector3.BACK * 5.0))
+
+func test_a_standing_character_outside_the_area_comes_back() -> void:
+	var main := await _start()
+	main.player.use_input = false
+	for who: CharacterBase in [main.player, main.pedestrians[0]]:
+		for out: Vector3 in [Vector3(-140, 1, 20), Vector3(30, 3, 107), Vector3(20, -12, 20)]:
+			who.put_back(Transform3D(Basis.IDENTITY, out))
+			await wait_physics_frames(30)
+			assert_true(main.area.contains(who.global_position), "from %s" % out)
+			assert_true(who.is_on_floor(), "from %s" % out)
+			assert_eq(who.knockdown.state, Knockdown.State.STANDING)
+			assert_lt(_level(who.global_position - out).length(), 12.0, "near where he left, from %s" % out)
+
+func test_a_character_thrown_over_the_wall_comes_back() -> void:
+	var main := await _start()
+	for who: CharacterBase in [main.player, main.pedestrians[0]]:
+		who.put_back(Transform3D(Basis.IDENTITY, Vector3(-125, 0, 20)))
+		await wait_physics_frames(10)
+		who.knockdown.knock_down(Vector3(-1500, 900, 0), who.global_position + Vector3.UP)
+		assert_true(await _within(4.0, func() -> bool: return not main.area.contains(who.knockdown.hips_position())),
+			"over the wall")
+		var back := func() -> bool: return who.knockdown.state == Knockdown.State.STANDING \
+			and main.area.contains(who.global_position) and who.is_on_floor()
+		assert_true(await _within(12.0, back), "back on his feet inside")
+		await wait_physics_frames(60)
+		assert_true(main.area.contains(who.global_position))
+		assert_true(who.is_on_floor())
+
+func test_a_loose_prop_outside_the_area_comes_back() -> void:
+	var main := await _start()
+	var props: Array[LooseProp] = main.area.props
+	var homes: Array[Vector3] = []
+	for prop in props:
+		homes.append(prop.global_position)
+	props[0].global_position = Vector3(-120, 5, 20)
+	props[0].linear_velocity = Vector3(-60, 6, 0)
+	props[9].global_position = Vector3(40, -9.8, 20)
+	await wait_physics_frames(2)
+	assert_gt(props[0].global_position.distance_to(homes[0]), 50.0, "still inside the bounds")
+	await wait_physics_frames(360)
+	for i: int in [0, 9]:
+		assert_lt(props[i].global_position.distance_to(homes[i]), 0.1)
+		assert_gt(props[i].global_basis.y.y, 0.99)
+		assert_lt(props[i].linear_velocity.length(), 0.05)
+
+func test_a_prop_waits_until_there_is_room_where_it_belongs() -> void:
+	var main := await _start()
+	var prop: LooseProp = main.area.props[0]
+	var home := prop.global_position
+	var car: RaycastCar = main.cars[1]
+	prop.global_position = Vector3(-140, 1, 20)
+	car.place(Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(home.x, 0.15, home.z)))
+	await wait_physics_frames(120)
+	assert_gt(prop.global_position.distance_to(home), 50.0, "a car is parked there")
+	assert_lt(absf(car.global_position.y - 0.15 - car.ride_height()), 0.03, "and is not lifted")
+	main.respawn_all()
+	await wait_physics_frames(60)
+	assert_lt(prop.global_position.distance_to(home), 0.1)

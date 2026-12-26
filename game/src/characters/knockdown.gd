@@ -151,6 +151,19 @@ func knock_down(impulse: Vector3, at: Vector3) -> void:
 	went_limp.emit()
 
 
+## Ends whatever is happening to him: he stands at `point`, or as near to it as there is room, on
+## this tick. What would have come at the end of a get-up comes now, `got_up` included.
+func stand_at(point: Vector3) -> void:
+	if state == State.LIMP:
+		_get_up(true)    # his body is his own again; where that puts him does not matter
+	_body.move_to(point)
+	if state == State.GETTING_UP:
+		_stand()
+	else:
+		_step_clear()
+		_body.part_from_those_he_overlaps()
+
+
 ## Centre of the hips, wherever they are shown: animated, limp or getting up.
 func hips_position() -> Vector3:
 	if _simulator == null:
@@ -361,16 +374,7 @@ func _step_clear() -> void:
 		spot = _free_spot_near(ground)
 	if spot.is_empty():
 		spot = _safe_spot(_body.global_position)
-	# A kinematic body that is moved is not put there: the physics engine sweeps it there on
-	# the next step, at whatever speed that takes, and with his capsule coming back on it
-	# would bat away the very thing he is stepping clear of. Out of the physics world for the
-	# move, he simply appears at the new spot.
-	var rid := _body.get_rid()
-	var space := PhysicsServer3D.body_get_space(rid)
-	PhysicsServer3D.body_set_space(rid, RID())
-	_body.global_position = spot["position"]
-	_body.force_update_transform()
-	PhysicsServer3D.body_set_space(rid, space)
+	_body.move_to(spot["position"])
 
 
 ## The first WORLD surface under `from`, as `intersect_ray` reports it. Empty if there is none
