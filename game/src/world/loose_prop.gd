@@ -165,7 +165,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_angular_before = _angular_now
 	_linear_now = state.linear_velocity
 	_angular_now = state.angular_velocity
-	# `Tunables.reset_to_defaults()` and `load_from()` announce nothing: a moving prop looks.
+	# Every tick, as everything that goes by a slider does. `Tunables.changed` (see `_ready()`)
+	# tells a prop lying asleep, which is not stepped: it fires for a moved slider, and once for
+	# each key from `reset_to_defaults()` and `load_from()`.
 	_read_sliders()
 	if sent_by != null and (state.sleeping or not is_instance_valid(sent_by)
 			or _linear_now.length() < AT_REST):
