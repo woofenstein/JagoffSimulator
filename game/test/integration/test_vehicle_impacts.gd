@@ -1296,7 +1296,8 @@ func test_a_fast_car_sends_what_it_strikes_on_ahead_and_how_much_is_read_live() 
 	# the road before the two are seen to touch. Only brought up to the car's speed, the can
 	# stays under the leading edge of the hull, pressed into the road and lifting the car,
 	# until it has slid off the nose, and the next thing in the road meets a car still
-	# rocking from it. How far past depends on where the tick falls: six cans.
+	# rocking from it. How far past depends on where the tick falls, and one can by chance:
+	# twenty-four, a centimetre apart, over the road covered in a tick.
 	var speed := 28.0
 	var lying := Basis(Vector3.RIGHT, PI / 2.0)    # its axis across the road
 	var under: Array[int] = []
@@ -1307,10 +1308,10 @@ func test_a_fast_car_sends_what_it_strikes_on_ahead_and_how_much_is_read_live() 
 		under.append(0)
 		rose.append(0.0)
 		fastest.append(0.0)
-		for nth in 6:
+		for nth in 24:
 			car.place(area.spawn_point(&"car_straight"))
 			var can := _prop_ahead(&"trash_can", 20.0, 0.0)
-			can.global_transform = Transform3D(lying, _ahead(20.0 + nth * 0.04) + Vector3.UP * 0.33)
+			can.global_transform = Transform3D(lying, _ahead(20.0 + nth * 0.01) + Vector3.UP * 0.33)
 			await _ticks(60)
 			var height := car.global_position.y
 			_launch(speed)
