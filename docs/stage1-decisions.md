@@ -10,12 +10,12 @@ panel, so you can try the other way yourself first.
 
 - **Part 1** is the readable version of the decisions worth your attention.
 - **Part 2** lists small flaws that were found and left alone on purpose.
-- The **appendix** is the complete record, word for word, in engineers' language. A note such as
-  "(record 110)" points to the line there that starts with that number.
+- The **appendixes** are the record itself, word for word, in engineers' language. A note such as
+  "(record 110)" points to the line there that starts with that number, nearly always in Appendix B.
 
 You played on 2026-12-26 and said "Feels good" to walking, to fighting and to driving, and "Keyboard
-only so far" about gamepads. No slider changes were saved. Two questions are still yours: decision 21
-(jumping down the steps) and the missing animations (Part 1, last heading).
+only so far" about gamepads. No slider changes were saved. Three things are still open: trying a real
+gamepad, decision 21 (jumping down the steps) and the missing animations (Part 1, last heading).
 
 ---
 
@@ -201,8 +201,9 @@ in `docs/stage1-metrics.md` under "Animation gaps".
 
 # Part 2: Small findings set aside
 
-Reviews found these and they were left alone on purpose. The final review looked at the whole list and
-judged each one. "Fine as is" means no work is planned. "For Stage 2" means it is on the Stage 2 list.
+Reviews found these and they were left alone on purpose. The final review judged the list as
+it stood then. The last six rows came out of that review and the check after it, so their verdicts are
+a reading of what the reviewer wrote. "Fine as is" means no work is planned. "For Stage 2" means it is on the Stage 2 list.
 "Closed" means it has been dealt with since. The numbers point to the appendix; "M" numbers are the
 separate points inside a line.
 
@@ -260,8 +261,7 @@ separate points inside a line.
 
 # Appendix A: lines missing from the full record
 
-The full record below was picked out of the build ledger by a search, and these lines, worded a little
-differently, were missed. They are copied unedited. The final review did not judge all of
+These lines of the build ledger are not in the full record below. They are copied unedited. The final review did not judge all of
 them. The ones most likely to be noticed are on the Stage 2 list.
 
 ```

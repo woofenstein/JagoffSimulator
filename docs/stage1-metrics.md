@@ -2,9 +2,9 @@
 
 The record Stage 1 hands to Stage 2.
 
-**Final, 2026-12-26: the owner has played and changed no numbers.** Two things are still open: real
-gamepads have not been tried, and the owner has not decided about the missing animations. The
-decisions made along the way are in `docs/stage1-decisions.md`.
+**Final, 2026-12-26: the owner has played and changed no numbers.** Three things are still open: real
+gamepads have not been tried, and the owner has not said whether jumping down the steps should floor
+him, or what to do about the missing animations. The decisions made along the way are in `docs/stage1-decisions.md`.
 
 Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/perf_perf.json`
 (`bash tools/shots.sh perf`), unless a line names another source. `artifacts/` is not in Git, so the numbers are copied here.
@@ -370,7 +370,8 @@ project's own notes already said.
   turning-circle test passes by only 0.03 m. (260, 261)
 - Watch the game's log for the Jolt job warning. (133)
 
-**Still open, and missed by the final review's list** (Appendix A of the decisions file)
+**Noted during the build and not checked again since; not on the final review's list** (Appendix A of
+the decisions file)
 - He stalls for a moment when he touches a can, although his speed says otherwise. (125)
 - An attack's animation can drift from the moment it lands when its sliders are moved. (101)
 - Near a curb he usually gets up by the stiff blend, not the clip. (191)
