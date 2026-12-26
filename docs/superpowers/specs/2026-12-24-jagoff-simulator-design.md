@@ -124,9 +124,20 @@ or river road through wooded hills, long enough to feel like leaving town. Targe
 times are tuned after Stage 1: roughly a couple of minutes from Downtown to Highland Park and
 several minutes to a suburb.
 
-**Scale. [Owner, 2026-12-26]** Downtown to Highland Park takes about 3 minutes.
+**Scale. [Owner, 2026-12-26]** The owner first chose about 3 minutes from Downtown to
+Highland Park, then handed all drive times to the builder: "Pick the appropriate drive time.
+I have no problem with Highland Park time being changed."
 
-**[Call]** What that works out to: about 2.3 to 2.8 km of game road at 29 to 35 mph on a
+**Drive-time targets. [Call, delegated by the owner]** From Downtown on a clear road:
+- Highland Park: about 3 minutes.
+- Near suburbs, a bridge or tunnel away (Dormont, Mt. Lebanon, Green Tree, Homestead,
+  Millvale, Sharpsburg, Aspinwall): 2 to 4 minutes.
+- Far suburbs, a parkway drive (Monroeville, Robinson and the airport, McKnight Road, West
+  Mifflin): about 5 minutes, two to three of them on the parkway at 60 mph. The farthest
+  point, the airport, is about 6 km from Downtown.
+All of these are starting targets, to be corrected after the owner drives the gray map.
+
+**[Call]** What 3 minutes works out to: about 2.3 to 2.8 km of game road at 29 to 35 mph on a
 clear road (Stage 1 record, drive-time table), so four to five 100 m blocks for each of the
 six or so neighborhoods on the way. The time is the fixed part. The road length is
 provisional until the gray map is driven, because the arithmetic leaves out corners, hills
@@ -139,6 +150,16 @@ and by what it has to hold.
   condensed layout.
 - The map is large. It must load in pieces as the player moves, and the plan for Stage 2
   must check Godot's guidance on very large worlds once the scale is known.
+  - Checked on 2026-12-26 against the Godot 4.8 "Large world coordinates" page: on the
+    standard build, the largest recommended distance from the map's origin for a third-person
+    3D game is the 4096 to 8192 m band, and an open world whose on-foot area fits 8192 x
+    8192 m centred on the origin needs nothing special. Past that the choices are a custom
+    double-precision engine build or shifting the origin.
+  - Consequence: the origin sits near the middle of the map and nothing is farther than
+    about 6 km from it, so the standard build is kept. The city itself fits well inside the
+    4 km box; the far suburbs are in the 4 to 8 km band, where steps are about half a
+    millimetre. Whether that is visible on foot at the airport is to be checked in the gray
+    map.
 
 ### A6. Mechanics to build toward
 
