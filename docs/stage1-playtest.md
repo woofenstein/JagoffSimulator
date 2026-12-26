@@ -138,9 +138,10 @@ No need to report these.
   jog. At a slant it curves off to the side. Pointing up and down the hill, or kicked
   straight down it, it slides and stops. Funny enough, or should things take off down the hill?
 - **Kicked cans** fly above head height. Too much?
-- **Falling.** A drop of 3 m or more floors him; less and he lands on his feet. Right height? Run
-  and jump down the steps from the top: he lands just about 3 m lower, so sometimes he keeps his
-  feet and sometimes he goes down and tumbles to the bottom. Funny, or annoying?
+- **Falling.** A drop of 3 m or more floors him; less and he lands on his feet. Right height?
+- **Jumping down the steps** at a run sometimes floors him and sometimes does not: he lands just
+  about 3 m lower. Funny, or annoying? The "hard fall height" slider (`ragdoll` row of the panel)
+  moves that line.
 - **You block your own view** of whoever you are fighting. Annoying?
 - **Attacking slows you to a walk at once**, even from a run or in the air.
 - **The car leans little** in corners, does not slow by itself when you let go of the gas, and
