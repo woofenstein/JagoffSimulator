@@ -164,6 +164,17 @@ func _uprightness() -> float:
 	return bike.global_transform.basis.y.dot(Vector3.UP)
 
 
+## `car` is about to run into him: it throws him once, and he gets up again.
+func _is_thrown_by(car: RaycastCar, what: String) -> void:
+	await _ride(1, 0, 0, 2.5)
+	assert_null(player.vehicle, "off the bike: " + what)
+	assert_true(bike.parked, "nobody left riding it: " + what)
+	assert_eq(player.knockdown.state, Knockdown.State.LIMP, what)
+	car.intent.brake = 1.0
+	await _wait_for_standing(player, 9.0)
+	assert_eq(_falls, 1, "thrown once: " + what)
+
+
 ## Sine of the angle the body leans sideways.
 func _roll() -> float:
 	return absf(bike.global_transform.basis.x.y)
@@ -387,6 +398,110 @@ func test_a_car_running_into_him_throws_him_even_before_he_sets_off() -> void:
 	car.intent.brake = 1.0
 	await _wait_for_standing(player, 9.0)
 	assert_gt(_uprightness(), 0.98)
+
+
+func test_a_car_meeting_him_head_on_throws_him() -> void:
+	for car_speed: float in [5.0, 10.0]:
+		_place_bike(Transform3D(Basis.IDENTITY, OPEN))
+		await _ticks(10)
+		_falls = 0
+		await _mount()
+		await _pedal_up_to(9.0)
+		var car := _car(Transform3D(Basis(Vector3.UP, PI), _ahead(10.0)))
+		await _ticks(2)
+		car.linear_velocity = Vector3(0, 0, car_speed)
+		await _is_thrown_by(car, "head-on at %.0f m/s" % car_speed)
+		car.queue_free()
+		await _ticks(2)
+
+
+func test_a_car_meeting_him_from_the_side_throws_him() -> void:
+	for car_speed: float in [7.0, 10.0]:
+		_place_bike(Transform3D(Basis.IDENTITY, OPEN))
+		await _ticks(10)
+		_falls = 0
+		await _mount()
+		await _pedal_up_to(9.0)
+		# From his left, to meet him in one second.
+		var car := _car(Transform3D(Basis(Vector3.UP, -PI / 2.0), _ahead(9.0, -car_speed - 2.4)))
+		await _ticks(2)
+		car.linear_velocity = Vector3(car_speed, 0, 0)
+		await _is_thrown_by(car, "from the side at %.0f m/s" % car_speed)
+		car.queue_free()
+		await _ticks(2)
+
+
+func test_he_is_thrown_with_the_faster_of_the_speeds_before_and_after() -> void:
+	# [his speed, the car's], and the way he goes: on over the car, or back with it.
+	for row: Array in [[9.0, 4.0, -1.0], [4.0, 14.0, 1.0]]:
+		_place_bike(Transform3D(Basis.IDENTITY, OPEN))
+		await _ticks(10)
+		await _mount()
+		await _pedal_up_to(row[0])
+		var car := _car(Transform3D(Basis(Vector3.UP, PI), _ahead(8.0)))
+		await _ticks(2)
+		car.linear_velocity = Vector3(0, 0, row[1])
+		var before: Array[Vector3] = []
+		bike.crashed.connect(func(velocity: Vector3) -> void: before.append(velocity), CONNECT_ONE_SHOT)
+		await _ride(1, 0, 0, 2.0)
+		assert_null(player.vehicle)
+		if before.size() == 1:
+			assert_almost_eq(before[0].z, -float(row[0]), 0.3, "crashed carries the velocity before")
+		var hips := player.knockdown.hips_position()
+		await _ticks(3)
+		var his := (player.knockdown.hips_position().z - hips.z) * HZ / 3.0
+		assert_gt(his * float(row[2]), 2.0, "he at %.0f, the car at %.0f" % [row[0], row[1]])
+		car.intent.brake = 1.0
+		await _wait_for_standing(player, 9.0)
+		car.queue_free()
+		await _ticks(2)
+		Tunables.set_value(&"bike", &"top_speed", 9.0)
+
+
+func test_a_wall_met_at_a_slant_throws_him() -> void:
+	await _mount()
+	await _pedal_up_to(9.0)
+	var wall := _wall_ahead(6.0)
+	wall.rotation.y = deg_to_rad(60.0)
+	await _ride(1, 0, 0, 2.0)
+	assert_null(player.vehicle)
+	assert_eq(player.knockdown.state, Knockdown.State.LIMP)
+	await _wait_for_standing(player, 9.0)
+
+
+func test_a_kerb_taken_fast_turns_him_as_hard_as_a_crash_and_does_not_throw_him() -> void:
+	_place_bike(Transform3D(Basis(Vector3.UP, PI), Vector3(-60, 0, -12)))
+	await _ticks(10)
+	await _mount()
+	await _ride(0, 0, 0, 0.0)
+	var window := roundi(Tunables.f(&"bike", &"crash_window") * HZ)
+	# Onto the 0.3 m edge of the sidewalk and on over the street, starting a sixth of a tick
+	# further on each time: how hard it is depends on where the wheel meets the edge.
+	for row: Array in [[13.0, 40.0], [16.0, 30.0]]:
+		Tunables.set_value(&"bike", &"top_speed", row[0])
+		var hardest := 0.0
+		for start in 12:
+			var way := Vector3.BACK.rotated(Vector3.UP, deg_to_rad(row[1]))
+			var speed: float = row[0]
+			var from := _ground(Vector3(-60, 0, -10) + way * speed / HZ * start / 6.0)
+			bike.place(Transform3D(Basis.looking_at(way), from))
+			bike.linear_velocity = way * speed
+			var past: Array[Vector3] = []
+			for i in 2 * HZ:
+				await get_tree().physics_frame
+				if player.vehicle == null or bike.global_position.z > 12.0 or bike.global_position.x > -16.0:
+					break
+				past.append(bike.linear_velocity * Vector3(1, 0, 1))
+				if past.size() > window + 1:
+					past.pop_front()
+				for earlier in past:
+					hardest = maxf(hardest, earlier.distance_to(past[-1]))
+			assert_eq(player.vehicle, bike, "still on it at %.0f m/s, start %d" % [speed, start])
+			if player.vehicle == null:
+				return
+		gut.p("largest level change at %.0f m/s: %.2f" % [row[0], hardest])
+		if row[0] == 16.0:    # at 13 m/s it is on the line, to within the scatter
+			assert_gt(hardest, Tunables.f(&"bike", &"crash_speed_change"), "as hard as a crash")
 
 
 func test_crashing_again_after_getting_back_on() -> void:

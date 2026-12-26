@@ -13,8 +13,8 @@ extends Vehicle
 ## it stands on locked wheels and goes to sleep where it is, as a parked car does, until
 ## something hits it or it is let go.
 ##
-## A change of speed of `bike.crash_speed_change` within `bike.crash_window`, whatever the cause,
-## throws the rider off: see `_crash()`.
+## A sudden change of speed throws the rider off, and so does a sudden change of direction if
+## something hit the frame: see `_watch_for_crash()`.
 ##
 ## Every [bike] tunable is read each tick. The [car] ones that say when a tyre or a parked
 ## vehicle counts as standing still serve here too. `drunk.level` is never read.
@@ -90,8 +90,10 @@ var _lean := 0.0
 var _leaning := Node3D.new()
 var _handlebars := Node3D.new()
 var _seat_upright: Transform3D
-## Its velocity on each of the last ticks that he has been on it, oldest first: `_crash()`.
+## Its velocity on each of the last ticks that he has been on it, oldest first, and how many
+## ticks ago something last touched its frame: `_watch_for_crash()`.
 var _velocities: PackedVector3Array
+var _ticks_since_touch := 0
 
 
 func _init() -> void:
@@ -106,7 +108,9 @@ func _init() -> void:
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = COM
 	physics_material_override = PhysicsMaterial.new()
-	# Only to know whether anything is touching it while it is held (see _settled).
+	# Only to know whether anything is touching the frame (see _settled and _watch_for_crash).
+	# What it is, and at how many points, does not matter, so one point is enough: a full list
+	# drops the rest of them but is never empty.
 	contact_monitor = true
 	max_contacts_reported = 1
 	_ray.collision_mask = Layers.WORLD
@@ -357,24 +361,37 @@ func _velocity_at(point: Vector3) -> Vector3:
 
 # --- Crash
 
-## Looks for a change of speed within the window. A bike with nobody on it cannot crash.
+## A crash is a change of `bike.crash_speed_change` or more within `bike.crash_window`, either of
+## speed, whatever the cause, or of level velocity if something touched the frame in that time.
+## So a car that turns the bike round at the speed it had is a crash. A kerb taken fast at a
+## slant can change its way as much, but is met by the wheels alone, and he rides that out. Up
+## and down does not count: it is a drop or the foot of a hill. A bike with nobody on it cannot
+## crash.
 func _watch_for_crash() -> void:
 	if not is_instance_valid(driver):
 		return
+	_ticks_since_touch = 0 if get_contact_count() > 0 else _ticks_since_touch + 1
 	_velocities.append(linear_velocity)
 	var kept := 1 + maxi(roundi(Tunables.f(&"bike", &"crash_window") * Engine.physics_ticks_per_second), 1)
 	if _velocities.size() > kept:
 		_velocities = _velocities.slice(-kept)
+	var touched := _ticks_since_touch < _velocities.size() - 1
 	var before := linear_velocity
+	var largest := 0.0
 	for earlier in _velocities:
-		if absf(earlier.length() - speed()) > absf(before.length() - speed()):
+		var change := absf(earlier.length() - speed())
+		if touched:
+			change = maxf(change, ((earlier - linear_velocity) * Vector3(1.0, 0.0, 1.0)).length())
+		if change > largest:
+			largest = change
 			before = earlier
-	if absf(before.length() - speed()) >= Tunables.f(&"bike", &"crash_speed_change"):
+	if largest >= Tunables.f(&"bike", &"crash_speed_change"):
 		_crash(before)
 
 
-## Throws the rider off with the velocity the bike had `before`, over the handlebars, and parks
-## the bike. Struck from behind while it stood or was slow, he goes the way it was sent instead.
+## Throws the rider off over the handlebars and parks the bike. He goes with the faster of the
+## velocities the bike had `before` the blow and after it: on over the car that turned him back,
+## or, struck while he stood or was slow, the way the bike was sent.
 ## A crash always puts him down, however slow the sliders let one be.
 func _crash(before: Vector3) -> void:
 	var rider := driver
