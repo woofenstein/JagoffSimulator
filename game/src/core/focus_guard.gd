@@ -41,6 +41,11 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
+		# Keys let go from now on are let go in another window. One still down when this
+		# window is back shows itself by repeating: see `_input()`.
+		for source: Vector3i in _last.keys():
+			if source.x == 0:
+				_last.erase(source)
 		refresh()
 
 
@@ -50,11 +55,17 @@ func _input(event: InputEvent) -> void:
 		_last[Vector3i(1, motion.device, motion.axis)] = motion
 	elif event is InputEventKey:
 		var key := event as InputEventKey
-		_last[Vector3i(0, 0, key.physical_keycode)] = key
+		var source := Vector3i(0, 0, key.physical_keycode)
+		var was_down: bool = _last.has(source) and _last[source].is_pressed()
+		_last[source] = key
 		if key.pressed and not key.echo:    # a fresh press, whatever else is held
 			for action: StringName in _held_back.duplicate():
 				if key.is_action(action):
 					_held_back.erase(action)
+		elif key.pressed and not was_down:    # down since before the window was back
+			for action in _gameplay_actions():
+				if key.is_action(action):
+					_held_back.append(action)
 
 
 ## Blocks input and frees the mouse whenever `menu` is visible. It must live as long as this does.
@@ -101,12 +112,15 @@ func _on_joy_connection_changed(device: int, connected: bool) -> void:
 
 static func _let_go() -> void:
 	_held_back.clear()
-	for action in InputMap.get_actions():
-		if action in NOT_GAMEPLAY or action.begins_with("ui_"):
-			continue
+	for action in _gameplay_actions():
 		Input.action_release(action)
 		if _is_held(action):
 			_held_back.append(action)
+
+
+static func _gameplay_actions() -> Array[StringName]:
+	return InputMap.get_actions().filter(func(action: StringName) -> bool:
+		return not action in NOT_GAMEPLAY and not action.begins_with("ui_"))
 
 
 ## Whether a key is down, or a trigger or stick far enough over, that works `action`.

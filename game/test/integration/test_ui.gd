@@ -410,6 +410,30 @@ func test_a_key_first_pressed_while_blocked_does_nothing_until_pressed_again() -
 	panel.close()
 	assert_eq(InputReader.read_drive().throttle, 0.0)
 
+## The other window gets the key-up, so this one never hears of it.
+func test_a_key_let_go_while_the_window_is_away_does_not_block_the_trigger() -> void:
+	_key(KEY_W, true)
+	await _frames(2)
+	guard.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	guard.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await _frames(2)
+	assert_eq(InputReader.read_drive().throttle, 1.0)
+
+func test_a_key_still_down_when_the_window_comes_back_does_nothing_until_pressed_again() -> void:
+	_key(KEY_W, true)
+	await _frames(2)
+	guard.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	guard.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	for repeat in 3:
+		_key(KEY_W, true, true)
+		await _frames(2)
+		assert_eq(InputReader.read_drive().throttle, 0.0)
+	_key(KEY_W, false)
+	_key(KEY_W, true)
+	await _frames(2)
+	assert_eq(InputReader.read_drive().throttle, 1.0)
+
 ## A held trigger or stick never holds quite still, and each tremor is a new event.
 func test_a_trigger_or_stick_held_throughout_does_nothing_until_let_go() -> void:
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
