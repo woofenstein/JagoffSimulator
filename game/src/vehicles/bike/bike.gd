@@ -379,7 +379,8 @@ func _crash(before: Vector3) -> void:
 		at = exit_transform()
 	release_driver(at)
 	var impulse := thrown * Tunables.f(&"ragdoll", &"body_mass")
-	var least := Tunables.f(&"ragdoll", &"knockdown_impulse")
+	# A hair over the line: rounding must not leave it under.
+	var least := Tunables.f(&"ragdoll", &"knockdown_impulse") * 1.001
 	if impulse.length() < least:
 		impulse = thrown.normalized() * least
 	rider.receive_hit(impulse, rider.knockdown.hips_position(), self)

@@ -271,6 +271,22 @@ func test_the_rider_is_thrown_ahead_with_the_speed_the_bike_had() -> void:
 	assert_lt(-his.z, 11.0, "and no faster")
 
 
+func test_a_crash_puts_him_down_however_light_the_sliders_make_him() -> void:
+	Tunables.set_value(&"ragdoll", &"body_mass", 40.0)
+	for turn: float in [0.0, 0.3, 0.7, 1.1, 1.9, 2.6]:
+		_place_bike(Transform3D(Basis(Vector3.UP, turn), OPEN))
+		await _ticks(10)
+		await _mount()
+		await _pedal_up_to(5.0)
+		var wall := _wall_ahead(5.0)
+		wall.rotation.y = turn
+		await _ride(1, 0, 0, 2.0)
+		assert_eq(player.knockdown.state, Knockdown.State.LIMP, "turned %.1f" % turn)
+		wall.queue_free()
+		await _wait_for_standing(player, 9.0)
+		Tunables.set_value(&"bike", &"top_speed", 9.0)
+
+
 func test_a_crash_with_no_room_over_the_bike_puts_him_off_beside_it() -> void:
 	await _mount()
 	await _pedal_up_to(6.0)
