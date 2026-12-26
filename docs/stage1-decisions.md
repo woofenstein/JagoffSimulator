@@ -10,8 +10,11 @@ panel, so you can try the other way yourself first.
 
 - **Part 1** is the readable version of the decisions worth your attention.
 - **Part 2** lists small flaws that were found and left alone on purpose.
-- The **appendixes** are the record itself, word for word, in engineers' language. A note such as
-  "(record 110)" points to the line there that starts with that number, nearly always in Appendix B.
+- The **appendixes** are extracts from the build ledger, the running record of the work, word for
+  word and in engineers' language. A note such as "(record 110)", or just "(110)", means the line that
+  starts with that number, nearly always in Appendix B.
+- **The complete ledger is `docs/stage1-build-ledger.md`.** Its lines are not numbered: record N is on
+  line N + 5 there, so record 110 is on line 115.
 
 You played on 2026-12-26 and said "Feels good" to walking, to fighting and to driving, and "Keyboard
 only so far" about gamepads. No slider changes were saved. Three things are still open: trying a real
@@ -115,12 +118,13 @@ change in the `bike` group. (366, 372, 362, 374)
 
 **21. A drop of 3 m or more knocks him down. This one waits for your answer.** The design asked for
 it, but it was missing from both the plan and the game until the last review, when he still landed on
-his feet from 26 m. One result to know about: on the keyboard, jumping while running down the steps
-floors him every time, by 3 to 4 cm. (It was first written down as chance; that was wrong.) At 3.5 m
-it does not happen. *If wrong:* one notch on a slider (`ragdoll`, hard fall height). (423, 432, 440)
+his feet from 26 m. One result to know about: at a full run, which the keyboard always is, a jump
+taken from the middle of the steps floors him every time, by 3 to 4 cm. A jump from the first steps or
+the last 2 m does not. (It was first written down as chance; that was wrong.) At 3.5 m it does not
+happen. *If wrong:* one notch on a slider (`ragdoll`, hard fall height). (423, 432, 440)
 
 **22. Sliding down a steep slope can count as a fall.** Only if you set the steepest slope he can walk
-lower than it is now. *If wrong:* one extra condition. (432)
+much lower (below about 30 degrees; it is 46 now). *If wrong:* one extra condition. (432)
 
 **23. Getting up near a curb can look rough.** Hands and feet have no weight of their own when he is
 limp, and toes can sink into the road. Accepted for Stage 1. (162, 182)
@@ -186,10 +190,12 @@ were. The gamepad line stays open and is not claimed as done. (445)
 
 - How the work, tools and saved versions are set up: 7, 59, 60, 61, 405, 415, 425.
 - Gaps in the plan filled before building: 47, 48, 49, 50, 52.
-- Faulty or fragile tests repaired: 159, 160, 220, 253, 333. A limit that must not be loosened: 343.
+- Faulty or fragile tests repaired, two with a looser limit (220, 333): 159, 160, 220, 253, 333. The
+  cost of 220: a slowdown of up to 25 % when walking past two touching cones goes unnoticed.
+- A limit that must not be loosened: 343.
 - Small randomness, rounding and contact details nobody should notice: 111, 121, 157, 158, 183, 188.
-- Limits accepted, or set as fixed numbers: 228, 256, 331, 344, 345, 352.
-- Handed to the reviewer, tried and withdrawn, or to be watched for: 133, 238, 244, 306.
+- Limits and departures from the plan accepted, or numbers fixed: 228, 256, 306, 331, 344, 345, 352.
+- Handed to the reviewer, tried and withdrawn, or to be watched for: 133, 238, 244.
 
 ## Not a decision yet: the missing animations
 
@@ -204,7 +210,7 @@ in `docs/stage1-metrics.md` under "Animation gaps".
 Reviews found these and they were left alone on purpose. The final review judged the list as
 it stood then. The last six rows came out of that review and the check after it, so their verdicts are
 a reading of what the reviewer wrote. "Fine as is" means no work is planned. "For Stage 2" means it is on the Stage 2 list.
-"Closed" means it has been dealt with since. The numbers point to the appendix; "M" numbers are the
+"Closed" means it has been dealt with since. The numbers are record numbers, as in Part 1; "M" numbers are the
 separate points inside a line.
 
 | Area | What it is, in plain words | Judged |
@@ -248,7 +254,7 @@ separate points inside a line.
 | Putting things back | A car sent home can land on a pedestrian; a can sent home can land on another (402 M2 and M3) | Fine as is |
 | Putting things back | The main file's structure (402 M9) | For Stage 2 |
 | Tools | Notes, time limits and odd uses of the test and picture tools (63, 64, 65, 130, 131, 132, 136, 137, 138, 402 M4 to M8) | Fine as is |
-| Tools | A failed measuring run left old numbers behind (416 M2) | Closed; its wait for the game to start is still limited only from outside |
+| Tools | A failed measuring run left old numbers behind (416 M2) | Closed. One part remains: if the game never starts, only the script's overall time limit stops it |
 | Tools | A test whose figures move with what ran before it (416 M6); an overlong note (416 M7) | M6 for Stage 2 (tests); M7 fine as is |
 | Final review | Gravity slider moves only people on their feet; two of the engine's numbers are not sliders (427, Minors 6 and 8) | For Stage 2 |
 | Final review | The bike uses a slider from the car's group; two different "below the world" heights (427, Minors 7 and 10) | Left as they are; harmless today |
@@ -259,10 +265,11 @@ separate points inside a line.
 
 ---
 
-# Appendix A: lines missing from the full record
+# Appendix A: More lines from the build ledger
 
-These lines of the build ledger are not in the full record below. They are copied unedited. The final review did not judge all of
-them. The ones most likely to be noticed are on the Stage 2 list.
+These lines are not in the extract in Appendix B. They are copied unedited. Neither appendix is
+complete: for everything, see `docs/stage1-build-ledger.md` (record N is on line N + 5 there). The
+final review did not judge all of these. The ones most likely to be noticed are on the Stage 2 list.
 
 ```
 66:Task 1: minor (deferred, plan-mandated test text): test_project_setup.gd checks binding classes not exact keys; only Layers.RAGDOLL asserted; main scene only non-null.
@@ -278,7 +285,7 @@ them. The ones most likely to be noticed are on the Stage 2 list.
 230:Task 9: minor (deferred, carry to Stage 2 crowds): he paces for ever in front of a spaced row of 3+ obstacles (side re-chosen per obstacle; pedestrian.gd:337-339; fix: keep the side until the way ahead is clear).
 ```
 
-# Appendix B: The full record
+# Appendix B: Extract from the build ledger
 
 Everything from here to the end of this file is copied unedited.
 

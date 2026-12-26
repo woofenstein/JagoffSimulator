@@ -2,9 +2,10 @@
 
 The record Stage 1 hands to Stage 2.
 
-**Final, 2026-12-26: the owner has played and changed no numbers.** Three things are still open: real
+**Final, 2026-12-26: the owner has played and saved no slider change.** Three things are still open: real
 gamepads have not been tried, and the owner has not said whether jumping down the steps should floor
-him, or what to do about the missing animations. The decisions made along the way are in `docs/stage1-decisions.md`.
+him, or what to do about the missing animations. The decisions made along the way are in `docs/stage1-decisions.md`,
+and the complete build ledger is `docs/stage1-build-ledger.md`.
 
 Sources: `artifacts/metrics.json` (`bash tools/shots.sh measure`), `artifacts/perf_perf.json`
 (`bash tools/shots.sh perf`), unless a line names another source. `artifacts/` is not in Git, so the numbers are copied here.
@@ -101,7 +102,7 @@ The car has no cruising speed of its own; these are road speeds chosen for the t
 
 ## Camera distances
 
-From `game/data/tunables.json`. The owner played with these and changed none.
+From `game/data/tunables.json`. The owner played and saved no slider change.
 
 | | Distance | Height | Field of view |
 |---|---|---|---|
@@ -297,8 +298,9 @@ road, 22 % slope (headless probe, not in the repository):
 
 ## For Stage 2
 
-What the final review handed on. Numbers such as "(record 221)" are lines in the appendix of
-`docs/stage1-decisions.md`.
+What the final review handed on. Numbers in brackets, such as "(221)", are records in the build
+ledger, `docs/stage1-build-ledger.md`: record N is on line N + 5 there. Most are also in the
+appendixes of `docs/stage1-decisions.md`, where each line starts with its number.
 
 **Two rules this stage paid for, to open the Stage 2 plan with**
 1. **The walkable map must never join two places a person cannot climb between** (a ledge over
@@ -322,7 +324,7 @@ project's own notes already said.
   there are real curbs. (183)
 
 **Cars, once there is traffic**
-- A car with one driven wheel in the air is stranded. (241, 257, 259; line 241 is a note: "a car hung
+- A car with one driven wheel in the air is stranded. (241, 257, 259; record 241 is a note: "a car hung
   on a ramp or kerb can be stuck")
 - The side of a car brushing a man at 0.5 m/s, while the car does 10 m/s, throws him as hard as a
   head-on hit. (325 M5)
