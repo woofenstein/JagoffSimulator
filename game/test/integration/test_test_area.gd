@@ -197,3 +197,18 @@ func test_build_is_idempotent() -> void:
 	var n := area.get_child_count()
 	area.build()
 	assert_eq(area.get_child_count(), n)
+
+## The cuts in the mesh beside the hill and the ramps must not send a walker the long way round
+## between two points of his route.
+func test_no_leg_of_a_route_is_a_detour() -> void:
+	var map := area.get_world_3d().navigation_map
+	for route in area.pedestrian_routes():
+		for i in route.size():
+			var a := route[i]
+			var b := route[(i + 1) % route.size()]
+			var path := NavigationServer3D.map_get_path(map, a, b, true)
+			var length := 0.0
+			for j in range(1, path.size()):
+				length += path[j - 1].distance_to(path[j])
+			# On the mesh as it was before those cuts the longest was 0.62 m over the straight line.
+			assert_lt(length, a.distance_to(b) + 2.0, "the way from %s to %s" % [a, b])

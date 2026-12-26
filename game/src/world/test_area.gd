@@ -245,7 +245,16 @@ func _build_hill() -> void:
 	_block(_rect(-STREET_HALF, z0, STREET_HALF, z1), 0.0, top_y - CURB_H, GRAY_BLOCK)
 	_hill_section(Transform3D(Basis.IDENTITY, Vector3(0, top_y, 0)), z0, z1, [])
 	# Cut the ground under the hill from where there is head room, about 1 m up.
-	_solids.append([_rect(-STREET_HALF, z0, STREET_HALF, HILL_START_Z - 0.85 / HILL_GRADE), -0.5, 1.0])
+	var toe_end := HILL_START_Z - 0.85 / HILL_GRADE
+	_solids.append([_rect(-STREET_HALF, z0, STREET_HALF, toe_end), -0.5, 1.0])
+	# Nearer the toe the mesh would lead over the hill's low sides: they are higher than anyone can
+	# step up (0.11 m). A strip along each side, to half a cell before the toe, leaves the toe as the
+	# only way on and off down there.
+	for side: float in [-1.0, 1.0]:
+		var inner := side * (STREET_HALF - NAV_CELL)
+		var outer := side * (STREET_HALF + 2.0 * NAV_CELL)
+		_solids.append([_rect(minf(inner, outer), toe_end, maxf(inner, outer),
+			HILL_START_Z + NAV_CELL * 0.5), -0.5, 2.0])
 
 ## Road, sidewalks and paint for the hill or its top landing, in `frame` (road surface at y = 0).
 func _hill_section(frame: Transform3D, z0: float, z1: float, holes: Array[Vector4]) -> void:
@@ -300,6 +309,11 @@ func _build_steps() -> void:
 	_block(_rect(x1 - 0.1, end_z, x1, top_z), STEPS_RISE, STEPS_RISE + 1.0, GRAY_DARK, steps)
 	var head_room_z := STEPS_FOOT_Z - STEPS_RUN / STEPS_RISE
 	_solids.append([_rect(x0, end_z, x1, head_room_z), -0.5, 1.0])
+	# Beside the steps runs the hill's sidewalk, and the mesh would join the two wherever it takes
+	# the difference in height for a step, which is more than anyone can step up (0.11 m). A strip
+	# between them, up to three treads below the landing, leaves them joined only where they are level.
+	var level_z := top_z + 3.0 * STEPS_TREAD
+	_solids.append([_rect(x0, level_z, x0 + NAV_CELL, STEPS_FOOT_Z), 0.0, STEPS_RISE + 1.0])
 
 func _build_straight() -> void:
 	var x1 := STRAIGHT_X0 + STRAIGHT_LEN

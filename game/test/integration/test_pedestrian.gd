@@ -567,3 +567,40 @@ func test_a_pedestrian_can_floor_another_but_not_the_player() -> void:
 	assert_true(player.can_be_knocked_down_by(null))
 	assert_true(ped.can_be_knocked_down_by(ped))
 	assert_true(ped.can_be_knocked_down_by(player))
+
+
+# --- Beside the hill
+
+## The mesh used to lead over the hill's low sides at its toe, and from the steps onto the hill's
+## sidewalk before the two are level: further up than anyone can step. A pedestrian knocked off the
+## hill walked into one of those places and stood there for good. Each of these is put down beside
+## the hill, alone, and sent to one point of the hill route: he has to get there, not near it.
+func test_put_down_beside_the_hill_he_reaches_the_route_point_he_is_sent_to() -> void:
+	var route := area.pedestrian_routes()[1]
+	var walks: Array[Array] = [
+		["from the alley before the steps to route point 12", Vector3(8.1, 0.05, -15.0), 12],
+		["from the alley before the steps to route point 10, by the steps", Vector3(8.1, 0.05, -18.0), 10],
+		["from west of the hill's toe to route point 4", Vector3(-9.0, 0.05, -9.0), 4],
+		["from west of the hill's toe to route point 5", Vector3(-9.0, 0.05, -8.5), 5],
+		["from open ground east of the toe to route point 6", Vector3(9.5, 0.05, -8.5), 6],
+		["from open ground east of the toe to route point 13", Vector3(9.5, 0.05, -8.5), 13],
+	]
+	for walk in walks:
+		var index: int = walk[2]
+		var walker := _pedestrian(walk[1], route, index)
+		await wait_physics_frames(3)
+		var arrived := -1.0
+		for tick in 60 * 120:
+			await get_tree().physics_frame
+			if walker.global_position.distance_to(route[index]) < 0.8:
+				arrived = tick * TICK
+				break
+			walker.route_index = index    # he may not give the point up for the next
+		if arrived >= 0.0:
+			gut.p("    %s: there in %.1f s" % [walk[0], arrived])
+		assert_gt(arrived, -1.0, "%s %s: after 60 s he is at %s, %.1f m from it, moving at %.2f m/s" % [
+			walk[0], route[index], walker.global_position, walker.global_position.distance_to(route[index]),
+			walker.velocity.length()])
+		area.remove_child(walker)
+		walker.queue_free()
+		await wait_physics_frames(3)

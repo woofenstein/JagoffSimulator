@@ -696,14 +696,17 @@ func test_a_pedestrian_put_down_at_the_steep_ramps_finds_his_way_back() -> void:
 		"on the 40 % ramp": on.call(40, 8.0, 0.0), "before the 35 % ramp": on.call(35, -1.5, 0.0),
 		"before the 40 % ramp": on.call(40, -1.5, 0.0), "between the 35 and 40 % ramps": on.call(40, 1.0, -6.0)}
 	var peds: Array[Pedestrian] = main.pedestrians
+	# Back means at the point of his route he set off for, not near some point of it: a man stuck
+	# against the side of the hill stands 1.4 m from one.
+	var sent_to: Array[Vector3] = []
 	for i in peds.size():
 		peds[i].put_back(Transform3D(Basis.IDENTITY, from.values()[i]))
+		sent_to.append(peds[i].route[peds[i].route_index])
 	var lost: Array[String] = from.keys()
 	var all_back := func() -> bool:
 		for i in peds.size():
-			for point in peds[i].route:
-				if peds[i].global_position.distance_to(point) < 1.5:
-					lost.erase(from.keys()[i])
+			if peds[i].global_position.distance_to(sent_to[i]) < 0.8:
+				lost.erase(from.keys()[i])
 		return lost.is_empty()
 	await _within(120.0, all_back)
 	assert_eq(lost, [] as Array[String], "still not back on their routes")
