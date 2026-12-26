@@ -159,7 +159,7 @@ nothing was piled up in the drive it rests on.
   | Processor's work per frame | Here | Slower |
   |---|---|---|
   | Average: 2 x 1.28 physics + 0.13 scripts + 0.57 renderer | 3.3 ms | 6.5 to 10 ms |
-  | Heavy frame, from the 95 % figures: 2 x 2.2 + 0.2 + 0.8 | 5.3 ms | 11 to 16 ms |
+  | Heavy frame, from the 95 % figures: 2 x 2.17 + 0.2 + 0.8 | 5.3 ms | 11 to 16 ms |
   | Slowest frame recorded, as it was | 7.0 ms | 14 to 21 ms |
 
   The heavy-frame line is on the high side: some measured frames already held two ticks, and the
@@ -209,7 +209,8 @@ road, 22 % slope (headless probe, not in the repository):
 
 - A cone lying across the slope rolls at the same pace. A chair on its side stays.
 - With `props.drag` at 0 the can covers 14.7 m in 5 s instead of 8.7 m. The drag is what holds it to
-  a slow jog (2.8 m/s at most; he walks at 1.5). `props.friction` at 1.0 instead of 0.35 made no difference to a rolling can.
+  a slow jog (2.8 m/s at most; he walks at 1.5). `props.friction` at 1.0 instead of 0.35 made no
+  difference to a rolling can.
 - The pace is the owner's to judge; nothing was tuned.
 
 **Vehicles**
