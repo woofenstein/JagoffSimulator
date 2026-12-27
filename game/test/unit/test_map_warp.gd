@@ -311,6 +311,23 @@ func test_a_very_narrow_river_is_widened_without_folding() -> void:
 	assert_lt(behind_push.y, 0.6 * bank_push.y, "about 85 m behind the bank in the game")
 	assert_eq(warp.folds(25.0), [] as Array[Vector2])
 
+func test_thin_land_between_two_rivers_is_not_crushed() -> void:
+	# Two rivers 300 m wide with a strip of land 100 m wide between them: about 34 m after the bands.
+	# Half of what each river lacks would take each side of the strip 24 m into it.
+	var warp := _make([_rect(3000.0, -350.0, 8000.0, -50.0), _rect(3000.0, 50.0, 8000.0, 350.0)])
+	var strip := _widths(warp, _along(Vector2(4000.0, -50.0), Vector2(7000.0, -50.0), 100.0),
+		_along(Vector2(3500.0, 50.0), Vector2(7500.0, 50.0), 5.0))
+	assert_lt(strip[0].y, 40.0)
+	assert_gte(strip[1].x, 0.75 * strip[0].x, "each side gives up a tenth of the strip at most")
+	# The banks across from the strip make up for it.
+	for side: float in [-1.0, 1.0]:
+		var widths := _widths(warp, _along(Vector2(4000.0, side * 50.0), Vector2(7000.0, side * 50.0), 100.0),
+			_along(Vector2(3500.0, side * 350.0), Vector2(7500.0, side * 350.0), 5.0))
+		assert_lt(widths[0].y, 150.0)
+		assert_gte(widths[1].x, 150.0)
+		assert_lte(widths[1].y, 152.0)
+	assert_eq(warp.folds(25.0), [] as Array[Vector2])
+
 func test_the_end_of_a_river_is_not_a_bank() -> void:
 	# The line that closes the river's east end is pushed neither up the river nor down it.
 	for north: float in [-NARROW_HALF, -75.0, 0.0, 75.0, NARROW_HALF]:
