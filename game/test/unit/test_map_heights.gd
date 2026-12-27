@@ -426,6 +426,38 @@ func test_the_real_ground_stands_at_half_its_height_away_from_water() -> void:
 	assert_lt(off[off.size() / 2], 0.5, "metres off at half of the places")
 	assert_lt(off[off.size() * 19 / 20], 3.0, "metres off at all but a twentieth")
 
+func test_the_ground_of_the_full_map_is_the_real_ground_out_to_the_corners() -> void:
+	# The whole map, 7 km each way from the Point: the other real tests stop at 1,450 m.
+	var data := _data(_real_ref, [], [], REAL_LAT, REAL_LON, 0.2)
+	var started := Time.get_ticks_msec()
+	var field := MapHeights.make(data, _real_ref, _real_warp, Rect2(-7000.0, -7000.0, 14000.0, 14000.0))
+	assert_lt((Time.get_ticks_msec() - started) / 1000.0, 30.0, "seconds")
+	var shore := PackedVector2Array()
+	for loop: PackedVector2Array in _real_warp.banks_game() + _real_warp.islands_game():
+		shore.append_array(loop)
+	# Places on rings about the Point, by metres in the game. Past 7 km only the corners of the map
+	# are left. The last kilometre and a half to each corner is not tried: out there the map runs past
+	# the table of heights, and the ground goes on as it was at the table's edge.
+	for ring: float in [1500.0, 2500.0, 3500.0, 4500.0, 5500.0, 6500.0, 7500.0, 8400.0]:
+		var off := PackedFloat32Array()
+		var ground := PackedFloat32Array()
+		for k in 96:
+			var way := Vector2.from_angle((k + 0.5) * TAU / 96.0)
+			# The bands put 2,000 m at 1,000, and past that a real metre is 0.2 in the game.
+			var real := way * (2000.0 + (ring - 1000.0) / 0.2)
+			var game := _real_warp.to_game(real)
+			if maxf(absf(game.x), absf(game.y)) > 6990.0 or _near_any(game, shore, 70.0):
+				continue
+			off.append(absf(field.height_at(game) - _half(real)))
+			ground.append(_half(real))
+		var where := "%d m out, %d places" % [ring, off.size()]
+		off.sort()
+		ground.sort()
+		assert_gt(off.size(), 10, where)
+		assert_gt(ground[ground.size() - 1] - ground[0], 20.0, "the ground is not level: " + where)
+		assert_lt(off[off.size() / 2], 1.0, "metres off at half of them, " + where)
+		assert_lt(off[off.size() - 1], 10.0, "metres off at the worst, " + where)
+
 func _near_any(p: Vector2, others: PackedVector2Array, reach: float) -> bool:
 	for other in others:
 		if p.distance_squared_to(other) < reach * reach:

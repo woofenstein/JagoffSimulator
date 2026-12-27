@@ -55,6 +55,7 @@ func height_at(game: Vector2) -> float:
 
 ## Every node's height, row by row from the north-west corner: node (row, col) is at
 ## row * cols + col, and stands at the corner of the extent plus (col, row) * cell.
+## It is the field's own array, which height_at reads: do not change it.
 func grid() -> PackedFloat32Array:
 	return _heights
 
