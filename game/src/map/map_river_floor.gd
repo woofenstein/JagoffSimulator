@@ -13,18 +13,22 @@ extends RefCounted
 ## that is not a bank (the sides and the end of an inlet, the line where the table ends) is not
 ## moved for its own sake: it goes with the banks near it.
 ## A bank is held back where the land behind it is thin, where it touches the origin, and where
-## the banks beside it along the shore cannot keep up with it. So the pushes are measured through
-## the warp and corrected, and a bank takes more where the one across cannot move.
+## the banks beside it along the shore, or close by round a corner of it, cannot keep up with it.
+## So the pushes are measured through the warp and corrected, and a bank takes more where the one
+## across cannot move.
 ## Every other place is moved by the banks near it on its own side of the water, by less the
 ## farther it is from them.
 ##
 ## What is promised: inside the city radius on each bearing every channel comes out RIVER_FLOOR_M
-## wide or more. Beyond it the floor is best effort: where it and the guards against folding pull
-## against each other, the guards win and a channel may stay narrower. The one place in the city
-## known to fall short is the water off the origin, as MapWarp.channel_widths() says.
+## wide or more at the samples of its shore, and never less than 148 m wide anywhere, the water off
+## the origin (the tip of the Point) included. Beyond the city the floor is best effort: where it
+## and the guards against folding pull against each other, the guards win and a channel may stay
+## narrower.
 ## That was found by measuring, not proved: it holds on the real shore at the settings swept in
 ## test_map_warp.gd, and how it goes at others does not follow evenly from those. When the map's
 ## settings change, the widths and the folds are to be checked again.
+## The map uses a centre factor of 0.5 or more: under that the bands leave too little water off the
+## origin, which is pinned, for the far bank alone to make up.
 
 # --- The tuned numbers. Each says what it guards and what goes wrong either side of it. ---
 
@@ -44,24 +48,34 @@ const SHORE_BETWEEN_M := 1000.0
 const FRONT := 0.7
 ## Cosine of how nearly two banks must face each other, and of the cone behind a bank in which land is measured (60 degrees). Higher loses far banks on bends; lower pairs shores that do not face each other.
 const FACING := 0.5
-## A bank goes into the land behind it no farther than that land's thickness squared over this: a fiftieth of 90 m, a tenth of 450 m, since across thick land the push has faded by the middle. Lower, and a strip of land between two rivers folds (it does at 2,500); higher, and channels beside thin land stay narrow (they do at 5,500 with a city factor of 0.2).
-const LAND_SQUARE_M := 4500.0
+## A bank goes into the land behind it no farther than that land's thickness squared over this: a fortieth of 90 m, an eighth of 450 m, since across thick land the push has faded by the middle. Lower squeezes a strip of land between two rivers harder (where it gives most, to 0.35 of what it was at 3,500 and 0.20 at 2,800); higher, and channels beside thin land stay narrow (142 m at 4,500 with a city factor of 0.18).
+const LAND_SQUARE_M := 3500.0
 ## Land thicker than this does not limit a bank. Lower, and a hard push into land just over it folds it (it does at 300); higher holds back banks that need not be, so more channels beyond the city stay narrow (it does at 700), and costs time.
 const LAND_REACH_M := 500.0
-## Which way a bank faces is taken from the shore within this far either way. Lower, and each wall of a jog or tooth goes its own way and the channel beside it stays narrow; higher rounds real corners off more and pinches the inside of a bend.
-const SMOOTH_M := 80.0
+## Which way the shore faces, and so whether it is a bank, is taken from the shore within this far either way. Lower, and the walls of a jog are not banks and leave the channel beside them narrow (at 80 with a city factor of 0.18); higher takes the corners of a creek mouth for banks and pulls the mouth open (at 130).
+const SMOOTH_M := 110.0
+## Which way a bank is pushed is taken from the banks within this far either way. Lower, and the two sides of a jog go different ways and hold each other back, so the channel stays narrow (at 130 with a city factor of 0.18); higher rounds real corners off more and pinches the inside of a bend (at 180).
+const PUSH_SMOOTH_M := 155.0
 ## The pushes of two banks next to each other along the shore differ sideways by no more than this times the distance between them. Higher shears the ground beside the bank more; lower, and a bank cannot catch up where a river narrows quickly, so the channel stays under the floor there.
 const SLOPE := 0.5
-## Two banks next to each other along the shore come no nearer each other than this share of the distance between them. A quarter or more folds the ground between (half way between two samples the push changes four times as fast as on average); lower holds back the banks round a corner.
+## Two banks next to each other along the shore come no nearer each other than this share of the distance between them. Near a third or more folds the ground between (half way between two samples the push changes three times as fast as on average, which goes with FALL_OFF); lower holds back the banks round a corner.
 const CLOSE := 0.2
+## Two banks of one shore this near each other keep to SLOPE and CLOSE even when others lie between them along it. Lower, and the ground in a jog is squeezed to nothing (three times harder at 25); higher takes longer and holds back banks that are clear of each other.
+const BEND_REACH_M := 40.0
+## They are only compared where the straight line between them is shorter than this share of the way by the shore. Higher compares banks along a straight shore, whose neighbours' limits already add up; lower misses a blunt corner.
+const BENT := 0.95
 ## The pushes are measured through the warp and corrected this many times at most. Lower leaves channels short where one bank must make up for the other; higher only costs time when it does not settle.
 const ROUNDS := 24
 ## The correcting stops when no push changes by more than this. Higher leaves channels short of FLOOR_AIM_M by about that much; lower costs time for nothing (on the real shore the changes stop falling at 0.02).
 const SETTLED_M := 0.05
 ## A sample is a cross-section of its channel if the nearest place on the far bank has its own nearest place within this far of the sample. Higher lists slanted lines, which grow where a river flares; lower lists too few.
 const SQUARE_M := 20.0
+## The far bank is measured this many samples either side of where it was found. Fewer, and a channel whose banks have moved past each other is measured on the slant and left narrow (at 8 with a city factor of 0.18); more is slower.
+const FAR_BANK := 12
 ## The push at a place is the average of the bank samples out to this many times the distance to the nearest. Lower makes the push jump from one bank's to another's between them (thin land folds sooner); higher is slower.
 const SUPPORT := 1.5
+## How sharply a bank sample's say in that average falls off: about as the distance to the power of twice this. Higher makes the push step from one sample to the next, which squeezes the ground beside a jog (four times harder at 2); lower lets far banks in and folds the land beside a thin strip (at 1).
+const FALL_OFF := 1.5
 ## Beyond the bank across from it a bank moves nothing but still counts for this much weight. Higher weakens a bank's hold on its own land where the channel is thin; at nothing, a place with only far banks near it would have no answer.
 const BEYOND := 0.05
 ## Bank samples are read singly near the bank and in runs of this many farther off. Longer runs blur a bank's own pushes; shorter are slower.
@@ -104,6 +118,7 @@ var _s_push := PackedFloat32Array()
 var _s_base := PackedFloat32Array()     # the push it began with: half of what its own channel lacked, or what it was allowed of that
 var _s_free := PackedByteArray()        # 1 where the push could be greater: neither the land behind nor a neighbour limits it
 var _s_after := PackedInt32Array()      # the next sample along the shore that does not ride
+var _bent := PackedInt32Array()         # pairs of samples close to each other round a corner of the shore, one pair after another
 var _loop_shore := PackedFloat32Array()
 var _loop_turn := PackedFloat32Array()  # 1 where the water is on the right of the way the loop runs, else -1
 
@@ -176,7 +191,7 @@ func _build(banks_real: Array[PackedVector2Array], to_bands: Callable) -> void:
 	for i in count:
 		_find_partner(i, cells)
 	for i in count:
-		_s_out[i] = -_lie(i, true)    # the sides of an inlet ride, so they do not pull its mouth open
+		_s_out[i] = -_lie(i, PUSH_SMOOTH_M, true)    # the sides of an inlet ride, so they do not pull its mouth open
 		_s_after[i] = _s_next[i]
 		while _s_kind[_s_after[i]] == RIDES and _s_after[i] != i:
 			_s_after[i] = _s_next[_s_after[i]]
@@ -190,6 +205,7 @@ func _build(banks_real: Array[PackedVector2Array], to_bands: Callable) -> void:
 			pushed = true
 	if not pushed:
 		return
+	_find_bent()
 	_build_levels()
 	_build_grid()
 	_give(want)
@@ -232,22 +248,22 @@ func _sample_shore(banks_real: Array[PackedVector2Array], to_bands: Callable) ->
 		_s_span.append((_s_at[i].distance_to(_s_at[_s_prev[i]]) + _s_at[i].distance_to(_s_at[_s_next[i]])) / 2.0)
 		_s_across.append(Vector2(-run.y, run.x).normalized() * (_loop_turn[_s_loop[i]] * _s_span[i]))
 	for i in count:
-		_s_normal.append(_lie(i, false))
+		_s_normal.append(_lie(i, SMOOTH_M, false))
 
-## The way the shore within SMOOTH_M of sample `i` faces, the nearer shore counting for more so
-## that the way turns evenly along it. With `banks_only`, shore that rides is left out.
-func _lie(i: int, banks_only: bool) -> Vector2:
+## The way the shore within `reach` of sample `i` faces, the nearer shore counting for more so that
+## the way turns evenly along it. With `banks_only`, shore that rides is left out.
+func _lie(i: int, reach: float, banks_only: bool) -> Vector2:
 	var sum := _s_across[i]
 	for links: PackedInt32Array in [_s_prev, _s_next]:
 		var j := i
 		var gone := 0.0
 		while links[j] != i:
 			gone += _s_at[j].distance_to(_s_at[links[j]])
-			if gone >= SMOOTH_M:
+			if gone >= reach:
 				break
 			j = links[j]
 			if not banks_only or _s_kind[j] != RIDES:
-				sum += _s_across[j] * (1.0 - gone / SMOOTH_M)
+				sum += _s_across[j] * (1.0 - gone / reach)
 	return sum.normalized()
 
 static func _bucket(points: PackedVector2Array, cell: float) -> Dictionary:
@@ -322,12 +338,24 @@ func _is_square(i: int) -> bool:
 	var back := _gap_across(other, _s_at)
 	return _s_at[i].distance_to(_s_at[int(back.y)].lerp(_s_at[_s_next[int(back.y)]], back.z)) <= SQUARE_M
 
-## The same to the bank across the water from sample `i`: its partner stretch and eight either side.
+## The same to the bank across the water from sample `i`: its partner stretch and FAR_BANK either
+## side, but no nearer to the sample round by the shore than a far bank may be. Past that is the end
+## of the river and then the sample's own bank.
 func _gap_across(i: int, points: PackedVector2Array) -> Vector3:
-	var from := _s_partner[i]
-	for k in 8:
-		from = _s_prev[from]
-	return _gap(i, points, from, 17)
+	var first := _s_partner[i]
+	var last := _s_next[first]
+	var count := 1
+	for k in FAR_BANK:
+		if _shore_between(i, _s_prev[first]) < SHORE_BETWEEN_M:
+			break
+		first = _s_prev[first]
+		count += 1
+	for k in FAR_BANK:
+		if _shore_between(i, _s_next[last]) < SHORE_BETWEEN_M:
+			break
+		last = _s_next[last]
+		count += 1
+	return _gap(i, points, first, count)
 
 ## Game metres of land behind sample `i`: how far it is to the nearest bank that faces the other
 ## way, within 60 degrees of the way the sample is pushed. Shore that rides does not count,
@@ -368,15 +396,18 @@ func _build_levels() -> void:
 		var width := PackedFloat32Array()
 		var member := PackedInt32Array()
 		var last_run := -2
+		var last_loop := -1
 		for sample in _lv_source:
 			@warning_ignore("integer_division")
 			var run := -1 if sample < 0 else sample / group
-			if run != last_run:
+			var loop := -1 if sample < 0 else _s_loop[sample]
+			if run != last_run or loop != last_loop:    # a run is of one shore only
 				at.append(Vector2.ZERO)
 				weight.append(0.0)
 				facing.append(Vector2.ZERO)
 				width.append(0.0)
 				last_run = run
+				last_loop = loop
 			var entry := at.size() - 1
 			var span := SAMPLE_M if sample < 0 else _s_span[sample]
 			weight[entry] += span
@@ -479,6 +510,8 @@ func _give(want: PackedFloat32Array) -> float:
 		for i in range(count - 1, -1, -1):
 			_lift(_s_after[i], i, push)
 	for _twice in 2:
+		for k in range(0, _bent.size(), 2):
+			_ease(_bent[k], _bent[k + 1], push)
 		for i in count:
 			if _s_kind[i] != RIDES:
 				_ease(i, _s_after[i], push)
@@ -491,6 +524,25 @@ func _give(want: PackedFloat32Array) -> float:
 		_s_free[i] = 1 if push[i] > want[i] - 0.01 else 0
 	_s_push = push
 	return changed
+
+## Finds the banks that face each other closely across land with others between them along the
+## shore, as round a jog. The limits between neighbours add up along a straight shore but not round
+## a corner, and shore that rides leaves a gap in it that only the two at its ends are held across.
+func _find_bent() -> void:
+	for i in _s_at.size():
+		if _s_kind[i] == RIDES:
+			continue
+		var j := _s_after[i]
+		var gone := _s_at[i].distance_to(_s_at[j])
+		while _s_after[j] != i and gone <= 2.0 * BEND_REACH_M:
+			gone += _s_at[j].distance_to(_s_at[_s_after[j]])
+			j = _s_after[j]
+			var between := _s_at[j] - _s_at[i]
+			# The two sides of a narrow river's end part when they are pushed, and are left to.
+			if between.length() <= BEND_REACH_M and between.length() < BENT * gone \
+					and (_s_out[i] - _s_out[j]).dot(between) > 0.0:
+				_bent.append(i)
+				_bent.append(j)
 
 ## Raises the push of bank `b` so that bank `a` beside it can go as far as it must without
 ## closing on it, if b's land allows.
@@ -508,7 +560,7 @@ func _lift(a: int, b: int, push: PackedFloat32Array) -> void:
 			need = maxf(need, minf((a_comes * push[a] - CLOSE * gap) / b_goes, push[a]))
 	push[b] = maxf(push[b], minf(need, _s_cap[b]))
 
-## Lowers the pushes of two banks next to each other until they differ by no more than SLOPE and
+## Lowers the pushes of two banks close to each other until they differ by no more than SLOPE and
 ## CLOSE allow. Moving apart is not counted: that only stretches what lies between.
 func _ease(a: int, b: int, push: PackedFloat32Array) -> void:
 	var between := _s_at[b] - _s_at[a]
@@ -587,7 +639,7 @@ func _level_push(level: int, at: Vector2, near: float) -> Vector2:
 		if _near_d2[k] < support * support:
 			var j := _near_j[k]
 			var w := 1.0 / _near_d2[k] - edge
-			w *= w * weights[j]
+			w = pow(w, FALL_OFF) * weights[j]
 			var over := (at - places[j]).dot(facing[j]) / widths[j]    # how far across its channel, as a share
 			var share := 1.0 if over < 0.5 else 1.0 - smoothstep(0.5, 1.0, over)
 			sum += pushes[j] * (w * share)

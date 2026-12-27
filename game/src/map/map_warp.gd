@@ -39,6 +39,10 @@ var _channel_widths: Array[Dictionary] = []
 var _widths_done := false
 
 ## `data` must have loaded without errors, which also projects `ref` about its origin.
+## An anchor's move is made last, after the river floor. So a move can narrow a river within
+## MOVE_REACH_M of its anchor to less than the floor, and can shift the Point (the origin) unless an
+## anchor without a move stands there: the map file must hold one. channel_widths() measures after
+## the moves, so a check on it sees a river that a move has narrowed.
 static func make(data: MapData, ref: MapReference) -> MapWarp:
 	var warp := MapWarp.new()
 	warp._take_bands(data.condense)
@@ -114,10 +118,11 @@ func islands_game() -> Array[PackedVector2Array]:
 ## is half way across and `at_game` where that is in the game; `width_real` is measured on the
 ## real shore, `width_step1` after the bands alone, `width_game` after all three steps. Water
 ## wider than MapRiverFloor.WIDEST_M after the bands, and shore that is not the bank of a channel
-## (an inlet, the end of the table), have no entry. Nor has the water straight off the origin,
-## which is pinned: with a centre factor under about 0.48 it is up to 6 m short of the floor there.
+## (an inlet, the end of the table), have no entry. Nor has the water straight off the origin.
 ## Inside the city radius every `width_game` is RIVER_FLOOR_M or more at the settings swept in
-## test_map_warp.gd; beyond it some are not (see MapRiverFloor).
+## test_map_warp.gd, unless a hand move narrows it; beyond it some are not. Between the samples, and
+## off the origin, a channel in the city may be a little narrower, but never under 148 m (see
+## MapRiverFloor, which also says why the map uses a centre factor of 0.5 or more).
 func channel_widths() -> Array[Dictionary]:
 	if not _widths_done:
 		_widths_done = true
@@ -125,7 +130,9 @@ func channel_widths() -> Array[Dictionary]:
 	return _channel_widths
 
 ## Real places where the warp turns the map over, found on a grid of `sample_step_real` over the
-## shores, the islands and the anchors and a margin round them. Empty when the map is sound.
+## shores, the islands and the anchors and a margin round them. Empty when the map is sound. It
+## looks at the corners of each square of the grid only: it can report a square that is bent out of
+## shape but not turned over, and it misses folds smaller than its step.
 func folds(sample_step_real: float) -> Array[Vector2]:
 	var found: Array[Vector2] = []
 	if not _has_extent:

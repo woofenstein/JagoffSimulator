@@ -341,6 +341,44 @@ func test_land_between_two_rivers_does_not_fold_however_thick() -> void:
 			assert_lt(widths[0].y, 60.0)
 			assert_gte(widths[1].x, 150.0, "beside a strip of %d real metres" % (2.0 * half))
 
+func test_two_separate_rivers_do_not_move_the_dry_land_between_them() -> void:
+	# Each shore starts half way along a bank, so the last bank sample of the one and the first of
+	# the other come next to each other in the list. They must not be taken for one stretch of bank.
+	var shores := []
+	for side: float in [-1.0, 1.0]:
+		shores.append(PackedVector2Array([Vector2(5530.0, side * 5000.0), Vector2(8000.0, side * 5000.0),
+			Vector2(8000.0, side * 5300.0), Vector2(3000.0, side * 5300.0), Vector2(3000.0, side * 5000.0)]))
+	var warp := _make(shores)
+	assert_gt(warp.channel_widths().size(), 100)
+	var most := 0.0
+	var most_at := Vector2.ZERO
+	for x in range(2000, 9001, 100):
+		for y in range(-2500, 2501, 100):    # 2500 real metres or more from either river, 600 in the game
+			var p := Vector2(x, y)
+			var moved := warp.to_game(p).distance_to(_bands(warp, p))
+			if moved > most:
+				most = moved
+				most_at = p
+	assert_almost_eq(most, 0.0, 0.01, "dry land far from any water moved, at %s" % most_at)
+
+func test_a_strip_of_30_m_between_two_very_narrow_rivers_does_not_fold_the_land_beside_them() -> void:
+	# The strip is too thin to give way, so each outer bank goes back over 100 m. The land behind it
+	# must not feel the strip's own banks, which hardly move.
+	var warp := _make([_rect(3000.0, -145.0, 8000.0, -45.0), _rect(3000.0, 45.0, 8000.0, 145.0)])
+	assert_eq(warp.folds(25.0), [] as Array[Vector2])
+	assert_gt(_bands(warp, Vector2(5500.0, -145.0)).y - warp.to_game(Vector2(5500.0, -145.0)).y, 100.0)
+
+func test_a_bank_is_not_measured_against_itself_round_the_end_of_a_river() -> void:
+	# Two very narrow rivers with land between them thick enough to give way only in part, so that
+	# the outer banks go far back. Near a river's end the outer bank itself is then nearer than the
+	# far one, and taking it for the far one would push it without end.
+	var ref := _reference([_rect(3000.0, -1070.0, 8000.0, -970.0), _rect(3000.0, 970.0, 8000.0, 1070.0)])
+	var warp := MapWarp.make(_data(ref, [], ONE_SECTOR, LAT, LON, 0.2), ref)
+	assert_eq(warp.folds(50.0), [] as Array[Vector2])
+	for x: float in [4000.0, 5500.0, 7000.0]:
+		var bank := Vector2(x, 1070.0)
+		assert_between((warp.to_game(bank) - _bands(warp, bank)).length(), 40.0, 90.0, str(bank))
+
 func test_the_end_of_a_river_is_not_a_bank() -> void:
 	# The line that closes the river's east end is pushed neither up the river nor down it.
 	for north: float in [-NARROW_HALF, -75.0, 0.0, 75.0, NARROW_HALF]:
@@ -493,33 +531,30 @@ func test_the_real_rivers_come_out_wide_enough_and_unfolded() -> void:
 	assert_gt(in_city, 500)
 	assert_eq(too_narrow, [] as Array[Dictionary], "narrower than the floor inside the city")
 	assert_eq(widened, [] as Array[Dictionary], "wide enough already, and widened by more than a metre")
+	var shore := _dense_shore(warp, ref, 2.0)
+	var least := _narrowest(shore, ONE_SECTOR, 3)
+	assert_gte(least.x, 148.0, "bank to bank between the samples too, at %s" % _between(shore, least))
+	assert_gte(_width_at_the_tip(shore), 148.0, "off the tip of the Point")
 
 ## The settings the map may use are the ones listed here, not all that lies between them: what holds
 ## a bank back turns on small shapes in the real shore, and does not ease evenly with the settings.
 ## The map's own values are to be checked again when they are chosen.
-## Left out: centre 0.4 to 1500 m with city 0.20. There one cross-section comes to 147.5 m, at
-## (-2822, -3565) by the jog in the bank at Brunot Island. The bands leave it 75 m, and the guards
-## that keep a bank from folding onto its neighbours along the shore hold both its banks at once.
-## Not seen by this test: with centre 0.4 the water off the tip of the Point comes to 144.9 m. The
-## tip is the origin and is pinned, so channel_widths() lists no line to it. At 0.5 and 0.6 it is
-## over the floor there too.
+## The checks on the shore every 2 real metres are made with a city factor of 0.18 and 0.20 and with
+## three sectors only, to keep the time down. The rest are made at every setting.
 func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 	var cases: Array[Array] = []    # centre factor, centre radius, city factor, sectors
-	for centre: float in [0.4, 0.5, 0.6]:
-		for city: float in [0.2, 0.25, 0.3, 0.4]:
-			for radius: float in [1500.0, 2500.0]:
-				if centre == 0.4 and radius == 1500.0 and city == 0.2:
-					continue    # does not hold: see above
-				if centre == city and radius == 2500.0:
-					continue    # the same map as with 1500 m, since the two bands are one
+	for city: float in [0.18, 0.20, 0.22, 0.25, 0.28]:
+		for centre: float in [0.5, 0.6]:
+			for radius: float in [1500.0, 2000.0, 2500.0]:
 				cases.append([centre, radius, city, ONE_SECTOR])
-	cases.append([0.5, 2000.0, 0.3, [{"bearing_deg": 0.0, "city_radius_real_m": 8000.0, "outer_factor": 0.25},
-		{"bearing_deg": 120.0, "city_radius_real_m": 10000.0, "outer_factor": 0.15},
-		{"bearing_deg": 240.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3}]])
-	cases.append([0.6, 2500.0, 0.2, [{"bearing_deg": 45.0, "city_radius_real_m": 10000.0, "outer_factor": 0.3},
+	cases.append([0.6, 2500.0, 0.20, [{"bearing_deg": 45.0, "city_radius_real_m": 10000.0, "outer_factor": 0.3},
 		{"bearing_deg": 180.0, "city_radius_real_m": 7000.0, "outer_factor": 0.15},
 		{"bearing_deg": 300.0, "city_radius_real_m": 8500.0, "outer_factor": 0.2}]])
+	cases.append([0.5, 2000.0, 0.25, [{"bearing_deg": 0.0, "city_radius_real_m": 8000.0, "outer_factor": 0.25},
+		{"bearing_deg": 120.0, "city_radius_real_m": 10000.0, "outer_factor": 0.15},
+		{"bearing_deg": 240.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3}]])
 	var ref := MapReference.load_from(REAL)
+	var started := Time.get_ticks_msec()
 	for case in cases:
 		var sectors: Array = case[3]
 		var settings := "centre %.1f to %d m, city %.2f, %d sectors" % [case[0], case[1], case[2], sectors.size()]
@@ -529,6 +564,7 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 		var too_narrow := 0
 		var least := INF
 		var least_at := Vector2.ZERO
+		var widened := 0.0
 		for entry in warp.channel_widths():
 			var at: Vector2 = entry["at_real"]
 			if at.length() >= _city_radius(sectors, MapGeo.bearing_deg(at)):
@@ -539,9 +575,162 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 			if entry["width_game"] < least:
 				least = entry["width_game"]
 				least_at = at
+			if entry["width_step1"] >= 150.0:
+				widened = maxf(widened, entry["width_game"] - entry["width_step1"])
 		assert_gt(in_city, 500, settings)
 		assert_eq(too_narrow, 0, "%s: %d of %d widths under the floor, the least %.2f at %s" % [settings, too_narrow, in_city, least, least_at])
+		# The rule is there so that wide rivers are not blown up. 3 m is looser than the 1 m of the
+		# test above, and cannot be seen on a river of 150 m or more.
+		assert_lte(widened, 3.0, "%s: a channel wide enough after the bands is widened by this much" % settings)
 		assert_eq(warp.folds(100.0), [] as Array[Vector2], settings)
+		# Round the jogs in the bank at Brunot Island, where the map is nearest to folding. The bands
+		# alone leave about 0.05 of each square metre there at the least.
+		var ground := _least_area(warp, Rect2(-3350.0, -3850.0, 700.0, 600.0), 6.0)
+		assert_gt(ground.x, 0.01, "%s: the ground at (%.0f, %.0f) is folded, or nearly" % [settings, ground.y, ground.z])
+		if case[2] > 0.20 and sectors.size() == 1:
+			continue    # what follows takes a second a case, and is closest where the city shrinks most
+		var shore := _dense_shore(warp, ref, 2.0)
+		var gap := _narrowest(shore, sectors, 3)
+		assert_gte(gap.x, 148.0, "%s: bank to bank between the samples too, at %s" % [settings, _between(shore, gap)])
+		assert_gte(_width_at_the_tip(shore), 148.0, "%s: off the tip of the Point" % settings)
+		assert_eq(_crossings(shore, sectors), [] as Array[Vector2], "%s: the shore crosses itself" % settings)
+	assert_lt((Time.get_ticks_msec() - started) / 1000.0, 120.0, "the sweep, in seconds")
+
+# --- Measuring the real shore closely ---
+
+## The shore of the real rivers in the game with a place every `step` real metres, and every 25 m
+## where it is well outside the city. "real" and "game" are the places, "along" the real metres of
+## shore to each from the first, "whole" those all the way round, "turn" the sign of the loop's area.
+func _dense_shore(warp: MapWarp, ref: MapReference, step: float) -> Dictionary:
+	assert_eq(ref.banks_real().size(), 1, "the rivers are one body of water")
+	var loop := ref.banks_real()[0]
+	var real := PackedVector2Array()
+	var game := PackedVector2Array()
+	var along := PackedFloat32Array()
+	var whole := 0.0
+	var twice_area := 0.0
+	for k in loop.size() - 1:
+		var a := loop[k]
+		var b := loop[k + 1]
+		var pieces := maxi(1, ceili(a.distance_to(b) / (step if minf(a.length(), b.length()) < 11000.0 else 25.0)))
+		for j in pieces:
+			var p := a.lerp(b, float(j) / pieces)
+			real.append(p)
+			game.append(warp.to_game(p))
+			along.append(whole + a.distance_to(b) * j / pieces)
+		whole += a.distance_to(b)
+		twice_area += a.cross(b)
+	return {"real": real, "game": game, "along": along, "whole": whole, "turn": signf(twice_area)}
+
+func _in_city(p: Vector2, sectors: Array) -> bool:
+	return p.length() < _city_radius(sectors, MapGeo.bearing_deg(p))
+
+## Whether the line from place `i` of the shore to place `j` is one from bank to bank: it starts
+## and ends in the water, its middle is water, and it is 1,000 m or more round by the shore.
+func _is_across(shore: Dictionary, i: int, j: int) -> bool:
+	var along: PackedFloat32Array = shore["along"]
+	var arc := absf(along[i] - along[j])
+	if minf(arc, shore["whole"] - arc) < 1000.0:
+		return false
+	var game: PackedVector2Array = shore["game"]
+	for pair: Array in [[i, j], [j, i]]:
+		var from: int = pair[0]
+		var here := game[from]
+		var before := (here - game[posmod(from - 1, game.size())]) * float(shore["turn"])
+		var after := (game[(from + 1) % game.size()] - here) * float(shore["turn"])
+		var way := game[pair[1]] - here
+		var inside := [before.cross(way) > 0.0, after.cross(way) > 0.0]
+		var bulges := before.cross(after) * float(shore["turn"]) > 0.0
+		if not (inside[0] and inside[1] if bulges else inside[0] or inside[1]):
+			return false
+	return Geometry2D.is_point_in_polygon((game[i] + game[j]) / 2.0, game)
+
+## The least distance from bank to bank with either end in the city, in x, measured from every
+## `every`-th place, and the two places in y and z. At most 160.
+func _narrowest(shore: Dictionary, sectors: Array, every: int) -> Vector3:
+	var real: PackedVector2Array = shore["real"]
+	var game: PackedVector2Array = shore["game"]
+	var best := Vector3(160.0, -1.0, -1.0)
+	var boxes: Array[Rect2] = []
+	var runs: Array[PackedInt32Array] = []
+	var run := PackedInt32Array()
+	for i in range(0, real.size(), every):
+		if real[i].length() < 10500.0:
+			run.append(i)
+		if run.size() == 32 or (i + every >= real.size() and not run.is_empty()):
+			var box := Rect2(game[run[0]], Vector2.ZERO)
+			for k in run:
+				box = box.expand(game[k])
+			boxes.append(box.grow(best.x / 2.0))
+			runs.append(run)
+			run = PackedInt32Array()
+	for m in runs.size():
+		for n in range(m, runs.size()):
+			if not boxes[m].intersects(boxes[n]):
+				continue
+			for i in runs[m]:
+				for j in runs[n]:
+					if game[i].distance_squared_to(game[j]) < best.x * best.x and _is_across(shore, i, j) \
+							and (_in_city(real[i], sectors) or _in_city(real[j], sectors)):
+						best = Vector3(game[i].distance_to(game[j]), i, j)
+	return best
+
+func _between(shore: Dictionary, gap: Vector3) -> String:
+	return "nowhere" if gap.y < 0.0 else "%s to %s" % [shore["real"][int(gap.y)], shore["real"][int(gap.z)]]
+
+## The least distance across the water from the shore within 60 real metres of the origin. At most 200.
+func _width_at_the_tip(shore: Dictionary) -> float:
+	var real: PackedVector2Array = shore["real"]
+	var game: PackedVector2Array = shore["game"]
+	var near := PackedInt32Array()
+	for j in real.size():
+		if game[j].length() < 300.0:    # the tip is the origin in the game too
+			near.append(j)
+	var least := 200.0
+	for i in near:
+		if real[i].length() > 60.0:
+			continue
+		for j in near:
+			if game[i].distance_to(game[j]) < least and _is_across(shore, i, j):
+				least = game[i].distance_to(game[j])
+	return least
+
+## Real places in the city where the shore in the game crosses itself.
+func _crossings(shore: Dictionary, sectors: Array) -> Array[Vector2]:
+	var real: PackedVector2Array = shore["real"]
+	var game: PackedVector2Array = shore["game"]
+	var found: Array[Vector2] = []
+	var cells := {}
+	for i in game.size():
+		if not _in_city(real[i], sectors):
+			continue
+		var a := game[i]
+		var b := game[(i + 1) % game.size()]
+		var low := Vector2i((a.min(b) / 5.0).floor())
+		var high := Vector2i((a.max(b) / 5.0).floor())
+		for x in range(low.x, high.x + 1):
+			for y in range(low.y, high.y + 1):
+				var cell: Array = cells.get_or_add(Vector2i(x, y), [])
+				for j: int in cell:
+					if i - j > 1 and i - j < game.size() - 1 \
+							and Geometry2D.segment_intersects_segment(a, b, game[j], game[(j + 1) % game.size()]) != null:
+						found.append(real[i])
+				cell.append(i)
+	return found
+
+## The least the ground of the game is stretched in a box: game square metres to a real one, in x,
+## found from a metre east and a metre south of a place every `step`, and where in y and z. It is
+## below nothing where the map is turned over.
+func _least_area(warp: MapWarp, box: Rect2, step: float) -> Vector3:
+	var least := Vector3(INF, 0.0, 0.0)
+	for col in int(box.size.x / step) + 1:
+		for row in int(box.size.y / step) + 1:
+			var p := box.position + Vector2(col, row) * step
+			var here := warp.to_game(p)
+			var area := (warp.to_game(p + Vector2(1.0, 0.0)) - here).cross(warp.to_game(p + Vector2(0.0, 1.0)) - here)
+			if area < least.x:
+				least = Vector3(area, p.x, p.y)
+	return least
 
 ## Real metres from the origin to the city's edge on a bearing. The sectors are in order of bearing.
 func _city_radius(sectors: Array, bearing: float) -> float:
