@@ -6,8 +6,9 @@ extends RefCounted
 ## junction when the pair is declared joined in the map file; is nothing when they are declared to
 ## pass, or when it is on a bridge or in a tunnel; and is otherwise listed by unjoined_crossings().
 ## An end that stops short of the other road by no more than JOIN_REACH_M counts as a meeting too.
-## A road is a single line with no way across from one part of it to another, so one that meets itself
-## is listed as well: it has to be split in two in the map file, and the two joined.
+## A road is a single line with no way across from one part of it to another, so one that crosses or
+## touches itself is listed as well: it has to be split in two in the map file, and the two joined. An
+## end that only comes near its own line is not, as the legs of any hairpin do that.
 ##
 ## A place on a road is given as metres in the game along its line from the line's first point.
 
@@ -30,6 +31,9 @@ const TOUCH_M := 0.1
 const TOGETHER_M := 3.0
 ## Two places less than this apart are one: of two junctions, on both of the roads.
 const SAME_PLACE_M := 1.0
+## Two places nearer than this along one road are no meeting of the road with itself when they touch: the
+## legs of a very sharp bend touch just beside it. So a loop shorter than this is not found either.
+const SHARP_BEND_M := 15.0
 ## Bends are measured on points this far apart. A circle wider than STRAIGHT_M is no bend.
 const BEND_STEP_M := 25.0
 const STRAIGHT_M := 10000.0
@@ -166,9 +170,10 @@ func length_by_kind() -> Dictionary:
 ## What the map file leaves open, as {a, b, at}, with `a` before `b` in the file. Where two roads meet
 ## with neither a join nor a pass declared, `at` is the place, or the first along `a` of a stretch they
 ## share, or the end that stops short of the other road. Where a join is declared and makes no junction,
-## because the two never meet or do so only on a bridge or in a tunnel, `at` is null. Where a road meets
-## itself, `a` and `b` are both that road: at a place where it crosses or touches itself, or at an end
-## that comes back to within JOIN_REACH_M of its own line. No pair is listed twice at one place.
+## because the two never meet or do so only on a bridge or in a tunnel, `at` is null. Where a road crosses
+## or touches itself, `a` and `b` are both that road, and `at` is the place, or an end of a stretch it goes
+## over twice. An end that comes near its own road is not listed unless it is within TOUCH_M. No pair is
+## listed twice at one place.
 func unjoined_crossings() -> Array[Dictionary]:
 	return _unjoined
 
@@ -277,7 +282,12 @@ func _meet(entries: Array[Dictionary]) -> void:
 			for end in _near_ends(a, b, open):
 				_list(a, b, end["at"])
 	for road in roads:
-		_list_own(road, touches.get(Vector2i(road.index, road.index), PackedVector2Array()))
+		var open := PackedVector2Array()
+		for touch: Vector2 in touches.get(Vector2i(road.index, road.index), PackedVector2Array()):
+			if touch.y - touch.x > SHARP_BEND_M and not road.in_span(touch.x, TOUCH_M) and not road.in_span(touch.y, TOUCH_M):
+				open.append(touch)
+		for meeting in _meetings(road, road, open):
+			_list(road, road, road.at(meeting[0].x))
 
 ## Lists a place that is left open, unless the pair is listed there already.
 func _list(a: Road, b: Road, at: Vector2) -> void:
@@ -436,80 +446,6 @@ func _add_junction(a: Road, b: Road, a_m: float, b_m: float, interchange: bool) 
 	junction.b_m = b_m
 	junction.interchange = interchange
 	junctions.append(junction)
-
-# --- A road and itself ---
-
-## Lists the places where a road meets itself off bridges and tunnels. `touches` are those of its line.
-func _list_own(road: Road, touches: PackedVector2Array) -> void:
-	var open := PackedVector2Array()
-	var known := PackedFloat64Array()
-	for touch in touches:
-		if not road.in_span(touch.x, TOUCH_M) and not road.in_span(touch.y, TOUCH_M) and _comes_back(road, touch.x, touch.y):
-			open.append(touch)
-			known.append(touch.x)
-			known.append(touch.y)
-	for meeting in _meetings(road, road, open):
-		_list(road, road, road.at(meeting[0].x))
-	for end: float in [0.0, road.length()]:
-		var covered := false
-		for m in known:
-			covered = covered or absf(m - end) <= JOIN_REACH_M
-		var there := -1.0 if covered else _own_line_near(road, end)
-		if there >= 0.0:
-			_list(road, road, road.at(end))
-			known.append(end)
-			known.append(there)
-
-## Whether a road has gone away and come back between two places on it that are close together, or has
-## only turned. Every road is near itself close to an end or a bend, and the legs of a hairpin stay near
-## each other however long they are, so neither the distance across nor that along the road will tell.
-## So walk from both places towards each other, the same distance along the road, and look across at each
-## step. On a bend or a hairpin the two get no farther apart than they were. On a loop they do: twice as
-## far, and SAME_PLACE_M at the least, counts as one. A road that touches itself after more than twice
-## JOIN_REACH_M has come back even so: it runs out and back on one line.
-static func _comes_back(road: Road, from_m: float, to_m: float) -> bool:
-	var across := road.at(from_m).distance_to(road.at(to_m))
-	if across <= TOUCH_M and to_m - from_m > 2.0 * JOIN_REACH_M:
-		return true
-	var walked := SAME_PLACE_M
-	while 2.0 * walked < to_m - from_m:
-		if road.at(from_m + walked).distance_to(road.at(to_m - walked)) > maxf(2.0 * across, SAME_PLACE_M):
-			return true
-		walked += SAME_PLACE_M
-	return false
-
-## Metres along a road to the place nearest one of its ends that it has come back to there, within
-## JOIN_REACH_M, or -1. A place with another part of the road in between does not count: on a hillside
-## with leg above leg, that is the leg after the next.
-func _own_line_near(road: Road, end: float) -> float:
-	var p := road.at(end)
-	var reach := Vector2(JOIN_REACH_M, JOIN_REACH_M)
-	var best := JOIN_REACH_M
-	var best_m := -1.0
-	for cell in _cells_over(p - reach, p + reach):
-		for stretch: Vector2i in _cells.get(cell, []):
-			if stretch.x != road.index:
-				continue
-			var m := _nearest_in(road, stretch.y, p)
-			if m < 0.0:
-				continue
-			var gap := p.distance_to(road.at(m))
-			if gap <= best and _comes_back(road, minf(m, end), maxf(m, end)) and not _own_line_between(road, p, road.at(m)):
-				best = gap
-				best_m = m
-	return best_m
-
-## Whether a road's own line lies between two places on it, the line at the places themselves left out.
-func _own_line_between(road: Road, p: Vector2, q: Vector2) -> bool:
-	if p.distance_to(q) <= 4.0 * TOUCH_M:
-		return false
-	var from := p.move_toward(q, 2.0 * TOUCH_M)
-	var to := q.move_toward(p, 2.0 * TOUCH_M)
-	for cell in _cells_over(from, to):
-		for stretch: Vector2i in _cells.get(cell, []):
-			if stretch.x == road.index and MapGeo.segment_crossing(from, to, road.line[stretch.y - 1], road.line[stretch.y]) != null:
-				return true
-	return false
 
 # --- The nearest road ---
 

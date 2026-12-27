@@ -498,6 +498,7 @@ func test_a_road_that_meets_itself_is_listed_once_at_the_place() -> void:
 		"a ring that overshoots": [[0, 0, 200, 0, 200, 200, 0, 200, 0, -6], Vector2(0, 0)],
 		"a figure of eight": [[-100, -100, 100, 100, 100, -100, -100, 100], Vector2(0, 0)],
 		"a small loop": [[-100, 0, 10, 0, 10, 10, 0, 10, 0, -100], Vector2(0, 0)],
+		"a loop 20 m round": [[-100, 0, 5, 0, 5, 5, 0, 5, 0, -100], Vector2(0, 0)],
 		"a loop back to its own middle": [[-200, 0, 100, 0, 100, 100, 0, 100, 0, 0], Vector2(0, 0)],
 		"two bends that touch": [[-100, 100, 0, 0, 100, 100, 200, 0, 100, -100, 0, 0, -100, -100], Vector2(0, 0)],
 		"a street driven twice": [[-100, 0, 0, 0, 200, 0, 200, 100, 0, 100, 0, 0, 200, 0, 300, -100], Vector2(0, 0)],
@@ -510,33 +511,50 @@ func test_a_road_that_meets_itself_is_listed_once_at_the_place() -> void:
 			if places.size() == 1 and cases[name][1] != null and name != "a street driven twice":
 				assert_lt(cases[name][1].distance_to(places[0]), NEAR, name)
 
-func test_a_road_that_ends_near_its_own_line_is_listed_at_that_end() -> void:
-	var cases := {
-		"a ring not quite closed": [[0, 0, 200, 0, 200, 200, 0, 200, 0, 10], [Vector2(0, 0), Vector2(0, 10)]],
-		"a loop that stops short of its own middle": [[-200, 0, 100, 0, 100, 100, 0, 100, 0, 12], [Vector2(0, 12)]],
-		"a narrow ring": [[0, 0, 300, 0, 300, 20, 0, 20, 0, 8], [Vector2(0, 0), Vector2(0, 8)]],
-	}
-	for name: String in cases:
-		for points: Array in [cases[name][0], _back(cases[name][0])]:
-			var places := _own_places(points)
-			assert_eq(places.size(), 1, "%s: %s" % [name, places])
-			if places.size() == 1:
-				var ends: Array = cases[name][1]
-				assert_true(ends.any(func(end: Vector2) -> bool: return end.distance_to(places[0]) < NEAR), "%s: %s" % [name, places])
-	assert_eq(_own_places([0, 0, 200, 0, 200, 200, 0, 200, 0, 16]), [], "more than 15 m off")
-	var past := _own_places([-20, 8, 100, 8, 100, 150, -100, 150, -100, 0, 20, 0])
-	assert_eq(past.size(), 2, "both ends, when they run 40 m past each other")
+func test_an_end_that_comes_near_its_own_line_and_does_not_touch_it_is_not_listed() -> void:
+	for gap: float in [0.5, 4.0, 10.0, 14.0]:
+		var cases := {
+			"a ring not quite closed": [0, 0, 200, 0, 200, 200, 0, 200, 0, gap],
+			"a loop that stops short of its own middle": [-200, 0, 100, 0, 100, 100, 0, 100, 0, gap],
+			"a narrow block": [0, 0, 300, 0, 300, 20, 0, 20, 0, gap],
+			"two ends that run past each other": [-20, gap, 100, gap, 100, 150, -100, 150, -100, 0, 20, 0],
+		}
+		for name: String in cases:
+			for points: Array in [cases[name], _back(cases[name])]:
+				assert_eq(_own_places(points), [], "%s, %s m" % [name, gap])
+
+func test_a_hairpin_with_legs_of_different_lengths_does_not_meet_itself() -> void:
+	for gap: float in [0.5, 6.0, 10.0, 14.0]:
+		var cases := {
+			"one leg winds": [0, 0, 200, 0, 200, gap, 180, gap, 160, gap + 12, 140, gap, 120, gap + 12, 100, gap, 80, gap + 12, 60, gap, 0, gap],
+			"one leg bows": [0, 0, 200, 0, 200, gap, 130, gap, 100, gap + 12, 70, gap, 0, gap],
+			"one leg bows far out": [0, 0, 200, 0, 200, gap, 130, gap, 100, gap + 60, 70, gap, 0, gap],
+			"one leg jogs": [0, 0, 200, 0, 200, gap, 120, gap, 120, gap + 15, 80, gap + 15, 80, gap, 0, gap],
+			"the legs widen": [0, 0, 200, 0, 200, gap + 14, 0, gap],
+		}
+		for degrees: float in [120.0, 180.0, 270.0]:
+			cases["legs that follow a curve of %s degrees" % degrees] = _arc(100.0, degrees, 5.0) + _back(_arc(100.0 + gap, degrees, 5.0))
+		for name: String in cases:
+			for points: Array in [cases[name], _back(cases[name])]:
+				assert_eq(_own_places(points), [], "%s, %s m apart" % [name, gap])
 
 func test_bends_hairpins_and_short_roads_do_not_meet_themselves() -> void:
+	var spiral := []
+	for i in 73:
+		var p := Vector2.from_angle(deg_to_rad(i * 15.0)) * (10.0 + i / 3.0)    # three turns, 8 m apart
+		spiral.append_array([p.x, p.y])
 	var cases := {
 		"a corner just before the end": [0, 0, 100, 0, 100, 10],
 		"a sharp corner just before the end": [0, 0, 100, 0, 92, 6],
 		"a hairpin that ends beside its other leg": [0, 0, 100, 0, 103, 4, 100, 8, 20, 8],
 		"a hairpin with a bulb": [0, 0, 100, 0, 112, -3, 120, 4, 112, 11, 100, 8, 30, 8],
+		"short legs and a wide bulb": [0, 0, 8, 0, 16, -7, 26, -3, 26, 9, 16, 13, 8, 6, 0, 6],
 		"a very sharp hairpin": [0, 0, 100, 0, 0, 2],
+		"a very sharp hairpin whose legs touch 5 m from its tip": [0, 0, 95, 0, 100, 0, 95, 0.05, 0, 2],
 		"a hairpin 14 m wide": [0, 0, 100, 0, 100, 14, 0, 14],
 		"three legs of a hillside road": [0, 0, 100, 0, 100, 7, 0, 7, 0, 14, 50, 14],
 		"four legs": [0, 0, 100, 0, 100, 5, 0, 5, 0, 10, 100, 10, 100, 15, 40, 15],
+		"a spiral": spiral,
 		"steps": [0, 0, 8, 0, 8, 8, 16, 8, 16, 16, 24, 16, 24, 24],
 		"wiggles": [0, 0, 5, 4, 10, 0, 15, 4, 20, 0, 25, 4],
 		"5 m": [0, 0, 5, 0],
