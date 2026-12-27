@@ -4,6 +4,8 @@ extends RefCounted
 ## Positions are metres from the origin: x east, y south.
 
 const EARTH_RADIUS_M := 6371008.8
+## Segments this close to touching at an end do touch.
+const TOUCH_M := 0.001
 
 ## Latitude and longitude stay 64-bit floats up to here: a Vector2 holds 32 bits, which at
 ## 80 degrees west is a third of a metre. In metres from the origin 32 bits are ample.
@@ -54,20 +56,26 @@ static func point_in_polygon(pt: Vector2, poly: PackedVector2Array) -> bool:
 	return inside
 
 ## Where two segments cross, as a Vector2, or null. An end shared by both does not count;
-## an end of one on the middle of the other does. Parallel segments never cross.
+## an end of one on the middle of the other does, to within a millimetre. Parallel segments
+## never cross. Where a line has a vertex on another line, both of its segments that meet
+## there may report the crossing.
 static func segment_crossing(a1: Vector2, a2: Vector2, b1: Vector2, b2: Vector2) -> Variant:
 	if a1 == b1 or a1 == b2 or a2 == b1 or a2 == b2:
 		return null
 	var a := a2 - a1
 	var b := b2 - b1
-	var turn := a.cross(b)
+	var gap := b1 - a1
+	# Written out, because Vector2.cross() rounds to 32 bits.
+	var turn := a.x * b.y - a.y * b.x
 	if is_zero_approx(turn):
 		return null
-	var along_a := (b1 - a1).cross(b) / turn
-	var along_b := (b1 - a1).cross(a) / turn
-	if along_a < 0.0 or along_a > 1.0 or along_b < 0.0 or along_b > 1.0:
+	var along_a := (gap.x * b.y - gap.y * b.x) / turn
+	var along_b := (gap.x * a.y - gap.y * a.x) / turn
+	var spare_a := TOUCH_M / a.length()
+	var spare_b := TOUCH_M / b.length()
+	if along_a < -spare_a or along_a > 1.0 + spare_a or along_b < -spare_b or along_b > 1.0 + spare_b:
 		return null
-	return a1 + a * along_a
+	return a1 + a * clampf(along_a, 0.0, 1.0)
 
 ## INF for an empty line.
 static func distance_to_polyline(pt: Vector2, p: PackedVector2Array) -> float:

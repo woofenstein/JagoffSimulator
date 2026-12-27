@@ -232,8 +232,8 @@ func _check_area(e: Dictionary, where: String) -> void:
 
 func _check_road(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", ROAD_KINDS, where)
-	if str(e.get("source", "")).begins_with("hand"):
-		_check_hand_reason(e, where)
+	if e.has("source") and not _is_road_source(e["source"]):
+		errors.append("%s: source must begin with an id of the reference, or be hand: and the reason, and is \"%s\"" % [where, e["source"]])
 	var count := -1    # points in the line, when that is known
 	if e.has("points_real"):
 		e["points_real"] = _places(e["points_real"])
@@ -248,6 +248,16 @@ func _check_road(e: Dictionary, where: String) -> void:
 		e["spans"] = _entries(e["spans"], where + ": span", SPAN_FIELDS, _check_span.bind(count))
 	if e.has("y_overrides"):
 		e["y_overrides"] = _y_overrides(e["y_overrides"], count, where)
+
+## A reference id may be followed by a remark, but not by more letters: that is another id.
+func _is_road_source(source: String) -> bool:
+	if source.begins_with("hand:"):
+		return not source.trim_prefix("hand:").strip_edges().is_empty()
+	for n in range(1, source.length() + 1):
+		var ends_here := n == source.length() or not (source[n] in "-_" or source[n].is_valid_identifier() or source[n].is_valid_int())
+		if ends_here and _ref.has(source.left(n)):
+			return true
+	return false
 
 func _check_other_road(e: Dictionary, where: String, road: Dictionary) -> void:
 	_check_known(e, "with", "road", where)

@@ -16,6 +16,7 @@ var _ids: Dictionary = {}           # id -> true
 var _points: Dictionary = {}        # id -> PackedFloat64Array of one point
 var _lines: Dictionary = {}         # id -> PackedFloat64Array
 var _rings: Dictionary = {}         # river id -> Array[PackedFloat64Array]
+var _island_rings: Array[PackedFloat64Array] = []    # as filed; the shores are in _islands
 var _islands: Array[PackedFloat64Array] = []
 var _banks: Array[PackedFloat64Array] = []
 var _touches: Dictionary = {}       # id -> Array[StringName]
@@ -105,13 +106,14 @@ func line_real(id: StringName) -> PackedVector2Array:
 func touches(id: StringName) -> Array[StringName]:
 	return _touches.get(id, [] as Array[StringName])
 
-## The edge of all the water taken together: closed loops, the first point repeated last.
+## The outer shore of all the water taken together: closed loops, the first point repeated last.
 ## Where two stretches of water meet at a single point, one loop passes through it twice.
-## Land wholly ringed by water shapes is a loop too; what the table lists as an island is not.
 func banks_real() -> Array[PackedVector2Array]:
 	return _banks_real
 
-## Land in the water, lying on top of it. Closed rings, the first point repeated last.
+## The shores of the land standing in the water: closed loops, the first point repeated last.
+## Water that the table files inside an island's ring is taken out of the island, and land that
+## water shapes ring round is an island whether or not the table lists it.
 func islands_real() -> Array[PackedVector2Array]:
 	return _islands_real
 
@@ -124,15 +126,13 @@ func water_rings_real(id: StringName) -> Array[PackedVector2Array]:
 	return _rings_real[id]
 
 func is_water(pt: Vector2) -> bool:
-	var inside := false
-	for loop in _banks_real:
+	return _in_any(pt, _banks_real) and not _in_any(pt, _islands_real)
+
+func _in_any(pt: Vector2, loops: Array[PackedVector2Array]) -> bool:
+	for loop in loops:
 		if MapGeo.point_in_polygon(pt, loop):
-			inside = not inside    # a loop inside a loop is land
-	if inside:
-		for island in _islands_real:
-			if MapGeo.point_in_polygon(pt, island):
-				return false
-	return inside
+			return true
+	return false
 
 ## Ground height in metres above sea level, between the four nearest nodes of the grid.
 ## Past the edge of the grid it is the height at the edge.
@@ -181,13 +181,17 @@ func _build(tables: Dictionary, heights_bin: PackedByteArray) -> void:
 			errors.append("reference/%s.json: has no list of items" % file)
 			continue
 		var items: Array = table["items"]
+		var ids := {}    # of the whole file, since an entry may touch a later one
+		for item: Variant in items:
+			if item is Dictionary:
+				ids[item.get("id")] = true
 		for i in items.size():
-			_add(file, i, items[i])
-	_chain_banks()
+			_add(file, i, items[i], ids)
+	_chain_shores()
 	if tables.has("heights"):
 		_take_heights(tables["heights"], heights_bin)
 
-func _add(file: String, index: int, raw: Variant) -> void:
+func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 	var item: Dictionary = raw if raw is Dictionary else {}
 	if not item.get("id") is String:
 		errors.append("reference/%s.json: entry %d has no id" % [file, index + 1])
@@ -204,15 +208,24 @@ func _add(file: String, index: int, raw: Variant) -> void:
 		_lines[id] = _flat(item.get("line"), 2, where + ": line")
 	elif file == "water":
 		_rings[id] = _take_rings(item, "polygons", where)
-		_islands.append_array(_take_rings(item, "islands", where))
+		_island_rings.append_array(_take_rings(item, "islands", where))
 	else:
 		_take_point(item, "centroid", id, where)
 		_lines[id] = _ring(item.get("outline"), where + ": outline")
-		var touching: Array[StringName] = []
-		if item.get("touches") is Array:
-			for other: Variant in item["touches"]:
-				touching.append(StringName(str(other)))
-		_touches[id] = touching
+		if file != "landmarks":
+			_take_touches(item, id, ids, where)
+
+func _take_touches(item: Dictionary, id: StringName, ids: Dictionary, where: String) -> void:
+	if not item.get("touches") is Array:
+		errors.append("%s: touches is not a list of ids" % where)
+		return
+	var touching: Array[StringName] = []
+	for other: Variant in item["touches"]:
+		if other is String and ids.has(other):
+			touching.append(StringName(other))
+		else:
+			errors.append("%s: touches: %s is not an id of this file" % [where, other])
+	_touches[id] = touching
 
 func _take_point(item: Dictionary, field: String, id: StringName, where: String) -> void:
 	if is_latlon(item.get(field)):
@@ -278,48 +291,104 @@ func _take_heights(raw: Variant, bytes: PackedByteArray) -> void:
 		return
 	_heights = bytes
 
-# --- The banks ---
+# --- The shores ---
 
-## Every edge that two rings share is water on both sides, so it is dropped; the rest are
-## chained into loops. Vertices are matched as whole millionths of a degree, the table's own
-## precision, and rings are first turned the same way round, so a shared edge is met once in
-## each direction.
-func _chain_banks() -> void:
-	var edges := {}    # Vector4i(from, to) -> true
+## Water rings run with the water on their right, and island rings the other way round, so they
+## have it on their right too. An edge that is met in both directions then has the same on both
+## sides (two water shapes side by side, or water filed inside an island) and is dropped. The
+## rest are chained into loops: clockwise ones are banks, the others the shores of islands.
+## Vertices are matched as whole millionths of a degree, the table's own precision.
+func _chain_shores() -> void:
+	var met := {}    # Vector4i(from, to) -> how many rings run along it that way
 	for id: StringName in _rings:
 		for ring: PackedFloat64Array in _rings[id]:
-			var corners := _corners(ring)
-			for i in corners.size():
-				var a := corners[i]
-				var b := corners[(i + 1) % corners.size()]
-				if edges.erase(Vector4i(b.x, b.y, a.x, a.y)):
-					continue
-				var edge := Vector4i(a.x, a.y, b.x, b.y)
-				if edges.has(edge):
-					errors.append("reference/water.json: %s: the banks cannot be told apart at %s: two shapes lie on top of each other" % [id, _place(a)])
-				edges[edge] = true
-	var ways_on := {}    # vertex -> Array of the vertices the bank goes on to
-	for edge: Vector4i in edges:
-		ways_on.get_or_add(Vector2i(edge.x, edge.y), []).append(Vector2i(edge.z, edge.w))
+			_count_edges(_corners(ring), met)
+	for ring in _island_rings:
+		var corners := _corners(ring)
+		corners.reverse()
+		_count_edges(corners, met)
+
+	var ways_on := {}    # vertex -> Array of the vertices the shore goes on to
+	var doubled: Array[Vector2i] = []
+	for edge: Vector4i in met:
+		var left: int = met[edge] - met.get(Vector4i(edge.z, edge.w, edge.x, edge.y), 0)
+		if left > 0:
+			ways_on.get_or_add(Vector2i(edge.x, edge.y), []).append(Vector2i(edge.z, edge.w))
+		if left > 1:
+			doubled.append(Vector2i(edge.x, edge.y))
+	if not doubled.is_empty():
+		errors.append("reference/water.json: the banks cannot be told apart along %d edges, the first at %s: two shapes lie on top of each other" % [
+			doubled.size(), _place(doubled[0])])
+
 	# Loops start where there is one way on, so that a point with two is always passed through.
+	var loops: Array[Array] = []    # of Array[Vector2i]
 	for only_simple: bool in [true, false]:
 		for start: Vector2i in ways_on:
 			while not ways_on[start].is_empty() and (ways_on[start].size() == 1 or not only_simple):
-				_walk_bank(start, ways_on)
+				var loop := _walk_shore(start, ways_on)
+				if not loop.is_empty():
+					loops.append(loop)
+	_sort_loops(loops)
 
-func _walk_bank(start: Vector2i, ways_on: Dictionary) -> void:
-	var loop := PackedFloat64Array([start.x / MICRO, start.y / MICRO])
+func _count_edges(corners: Array[Vector2i], met: Dictionary) -> void:
+	for i in corners.size():
+		var a := corners[i]
+		var b := corners[(i + 1) % corners.size()]
+		var edge := Vector4i(a.x, a.y, b.x, b.y)
+		met[edge] = met.get(edge, 0) + 1
+
+## Splits the loops into banks and islands, and reports one that is where is_water() would
+## misread it: an island out of the water, or water inside an island or inside other water.
+func _sort_loops(loops: Array[Array]) -> void:
+	var banks: Array[Array] = []
+	var islands: Array[Array] = []
+	for loop: Array[Vector2i] in loops:
+		var turned := _twice_area(loop)
+		if turned == 0:
+			errors.append("reference/water.json: the shore at %s encloses nothing" % _place(loop[0]))
+		elif turned > 0:
+			banks.append(loop)
+			_banks.append(_flat_loop(loop))
+		else:
+			islands.append(loop)
+			_islands.append(_flat_loop(loop))
+	for island: Array[Vector2i] in islands:
+		if not banks.any(_is_within.bind(island)):
+			errors.append("reference/water.json: the island at %s has no water round it" % _place(island[0]))
+	for bank: Array[Vector2i] in banks:
+		if banks.any(func(other: Array[Vector2i]) -> bool: return other != bank and _is_within(other, bank)):
+			errors.append("reference/water.json: the bank at %s lies inside another, and shares no edge with what is round it" % _place(bank[0]))
+
+## Whether `inner` lies in `outer`, given that they do not cross. No edge is in two loops, so the
+## middle of one of its edges is not on the other's line.
+func _is_within(outer: Array[Vector2i], inner: Array[Vector2i]) -> bool:
+	var base := inner[0]    # near it, whole millionths are exact in a Vector2
+	var poly := PackedVector2Array()
+	for corner in outer:
+		poly.append(Vector2(corner - base))
+	return MapGeo.point_in_polygon(Vector2(inner[1] - base) / 2.0, poly)
+
+func _flat_loop(loop: Array[Vector2i]) -> PackedFloat64Array:
+	var flat := PackedFloat64Array()
+	for corner: Vector2i in loop + ([loop[0]] as Array[Vector2i]):
+		flat.append(corner.x / MICRO)
+		flat.append(corner.y / MICRO)
+	return flat
+
+## The loop from `start`, its edges taken out of `ways_on`; empty, and reported, if it does not close.
+func _walk_shore(start: Vector2i, ways_on: Dictionary) -> Array[Vector2i]:
+	var loop: Array[Vector2i] = [start]
 	var from := start
 	var at: Vector2i = ways_on[start].pop_back()
 	while at != start:
-		loop.append(at.x / MICRO)
-		loop.append(at.y / MICRO)
+		loop.append(at)
 		var ways: Array = ways_on.get(at, [])
 		if ways.is_empty():
-			errors.append("reference/water.json: the bank from %s stops at %s" % [_place(start), _place(at)])
-			return
-		# Where water meets water at one point, take the first way on across the land between
-		# them. The loop then runs through the point twice and never crosses itself.
+			errors.append("reference/water.json: the shore from %s stops at %s" % [_place(start), _place(at)])
+			return []
+		# Where shores meet at one point, take the first way on across the land. Two waters that
+		# meet there then make one loop, which runs through the point twice and never crosses
+		# itself; an island that touches a bank or another island there keeps a loop of its own.
 		var back := _direction(at, from)
 		var best := 0
 		for i in range(1, ways.size()):
@@ -327,9 +396,7 @@ func _walk_bank(start: Vector2i, ways_on: Dictionary) -> void:
 				best = i
 		from = at
 		at = ways.pop_at(best)
-	loop.append(loop[0])
-	loop.append(loop[1])
-	_banks.append(loop)
+	return loop
 
 ## A ring's vertices as (latitude, longitude) in millionths of a degree, without the repeated
 ## last one, turned so the water is on the right of the way they run.
@@ -341,14 +408,18 @@ func _corners(ring: PackedFloat64Array) -> Array[Vector2i]:
 			out.append(corner)
 	if out.size() > 1 and out[0] == out[out.size() - 1]:
 		out.pop_back()
-	var twice_area := 0    # (north, east) pairs, so positive is clockwise on a map
-	for i in range(1, out.size() - 1):
-		var a := out[i] - out[0]
-		var b := out[i + 1] - out[0]
-		twice_area += a.x * b.y - a.y * b.x
-	if twice_area < 0:
+	if _twice_area(out) < 0:
 		out.reverse()
 	return out
+
+## Above 0 when the loop runs clockwise on a map: its corners are (north, east) pairs.
+func _twice_area(corners: Array[Vector2i]) -> int:
+	var total := 0
+	for i in range(1, corners.size() - 1):
+		var a := corners[i] - corners[0]
+		var b := corners[i + 1] - corners[0]
+		total += a.x * b.y - a.y * b.x
+	return total
 
 ## Angle from one vertex to another, clockwise on a map.
 func _direction(from: Vector2i, to: Vector2i) -> float:

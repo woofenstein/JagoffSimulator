@@ -76,15 +76,21 @@ func test_the_small_water_is_one_loop_with_no_seam_in_it() -> void:
 	assert_eq(banks.size(), 1)
 	assert_eq(banks[0].size(), 20, "19 bank vertices and the first again")
 	assert_eq(banks[0][0], banks[0][19])
-	assert_eq(ref.water_rings_real(&"river:north").size(), 2)
+	assert_eq(ref.water_rings_real(&"river:north").size(), 3)
 	assert_true(ref.is_water(_at(38.5, 33.0)), "on the seam between the two rings of the north river")
 	assert_true(ref.is_water(_at(-20, 1)), "on the line between the two labels")
 	assert_true(ref.is_water(_at(-2, 0)), "just off the Point")
 	assert_false(ref.is_water(_at(2, 0)), "just inside the Point")
 
-func test_an_island_is_land_and_its_back_channel_is_water() -> void:
+func test_an_island_is_land_and_the_channel_filed_inside_its_ring_is_water() -> void:
 	var ref := _small()
 	assert_eq(ref.islands_real().size(), 1)
+	var shore := ref.islands_real()[0]
+	assert_eq(shore.size(), 7)
+	assert_eq(shore[0], shore[6])
+	for corner: Vector2 in [Vector2(-40, 2.1), Vector2(-38, 2.6), Vector2(-32, 2.6), Vector2(-30, 2.1),
+			Vector2(-32, 1.6), Vector2(-38, 1.6)]:
+		assert_lt(MapGeo.distance_to_polyline(_at(corner.x, corner.y), shore), 0.01, "trimmed to its shore at %s" % corner)
 	assert_false(ref.is_water(_at(-35, 2.1)))
 	assert_true(ref.is_water(_at(-35, 2.8)), "the back channel")
 	assert_true(ref.is_water(_at(-35, 0)), "the main channel")
@@ -113,14 +119,59 @@ func test_rings_drawn_opposite_ways_round_still_lose_their_seam() -> void:
 	assert_eq(banks.size(), 1)
 	assert_eq(banks[0].size(), 7)
 
-func test_land_ringed_by_water_is_a_loop_of_its_own_and_not_water() -> void:
+func test_islands_come_out_the_same_whichever_way_round_they_are_filed() -> void:
+	# A 10 by 10 island in a 30 by 30 lake, its east half filed again as water.
+	for i in 8:
+		var lake := _square(0, 0, 30)
+		var channel := _ring([Vector2i(20, 10), Vector2i(20, 20), Vector2i(15, 20), Vector2i(15, 10)])
+		# The island's own corners at the channel's ends, so that the edges they share are the same.
+		var island := _ring([Vector2i(10, 10), Vector2i(15, 10), Vector2i(20, 10), Vector2i(20, 20), Vector2i(15, 20), Vector2i(10, 20)])
+		if i & 1:
+			lake.reverse()
+		if i & 2:
+			island.reverse()
+		if i & 4:
+			channel.reverse()
+		var ref := _water([lake, channel], [island])
+		assert_eq(ref.errors, PackedStringArray())
+		assert_eq(ref.banks_real().size(), 1)
+		assert_eq(ref.islands_real().size(), 1)
+		assert_true(ref.is_water(_at(17, 15)), "the channel")
+		assert_false(ref.is_water(_at(12, 15)), "the island")
+		assert_true(ref.is_water(_at(5, 15)), "the lake")
+
+func test_an_island_that_touches_the_bank_at_one_point_stays_an_island() -> void:
+	var lake := _ring([Vector2i(0, 0), Vector2i(10, 0), Vector2i(30, 0), Vector2i(30, 30), Vector2i(0, 30)])
+	var island := _ring([Vector2i(10, 0), Vector2i(15, 10), Vector2i(5, 10)])
+	var ref := _water([lake], [island])
+	assert_eq(ref.errors, PackedStringArray())
+	assert_eq(ref.banks_real().size(), 1)
+	assert_eq(ref.banks_real()[0].size(), 6)
+	assert_eq(ref.islands_real().size(), 1)
+	assert_false(ref.is_water(_at(10, 7)))
+	assert_true(ref.is_water(_at(2, 5)))
+
+func test_an_island_out_of_the_water_is_reported() -> void:
+	var errors := _water([_square(0, 0)], [_square(20, 0)]).errors
+	assert_eq(errors.size(), 1, str(errors))
+	assert_true(_has_error(errors, ["water.json", "island", "no water"]), str(errors))
+
+func test_water_inside_an_island_that_shares_no_edge_with_it_is_reported() -> void:
+	# "In a bank and in no island" would read this pond as land, so it must not pass in silence.
+	var errors := _water([_square(0, 0, 40), _square(15, 15)], [_square(10, 10, 20)]).errors
+	assert_eq(errors.size(), 1, str(errors))
+	assert_true(_has_error(errors, ["water.json", "bank", "inside"]), str(errors))
+
+func test_land_ringed_by_water_is_an_island() -> void:
 	# Two C shapes closed on each other round a 10 by 10 block of land.
 	var west := _ring([Vector2i(0, 0), Vector2i(15, 0), Vector2i(15, 10), Vector2i(10, 10),
 		Vector2i(10, 20), Vector2i(15, 20), Vector2i(15, 30), Vector2i(0, 30)])
 	var east := _ring([Vector2i(15, 0), Vector2i(30, 0), Vector2i(30, 30), Vector2i(15, 30),
 		Vector2i(15, 20), Vector2i(20, 20), Vector2i(20, 10), Vector2i(15, 10)])
 	var ref := _water([west, east])
-	assert_eq(ref.banks_real().size(), 2)
+	assert_eq(ref.errors, PackedStringArray())
+	assert_eq(ref.banks_real().size(), 1)
+	assert_eq(ref.islands_real().size(), 1)
 	assert_false(ref.is_water(_at(15.5, 15)))
 	assert_true(ref.is_water(_at(5, 15)))
 	assert_true(ref.is_water(_at(25, 15)))
@@ -151,6 +202,18 @@ func test_a_bad_entry_is_reported_and_the_rest_still_loads() -> void:
 	assert_true(_has_error(ref.errors, ["points.json", "wd:B", "twice"]))
 	assert_true(ref.has(&"wd:B"))
 
+func _neighborhood(id: String, more: Dictionary) -> Dictionary:
+	return {"id": id, "centroid": [40.005, -79.995], "outline": _square(0, 0)}.merged(more)
+
+func test_touches_must_list_ids_of_the_table() -> void:
+	var good := _neighborhood("nb:A", {"touches": ["nb:B"]})
+	for bad: Dictionary in [{}, {"touches": "nb:A"}, {"touches": ["nb:A", "nb:Nowhere"]}, {"touches": [7.0]}]:
+		var ref := MapReference.from_tables({"neighborhoods": {"items": [good, _neighborhood("nb:B", bad)]}})
+		assert_eq(ref.errors.size(), 1, str(ref.errors))
+		assert_true(_has_error(ref.errors, ["neighborhoods.json", "nb:B", "touches"]), str(ref.errors))
+	assert_eq(MapReference.from_tables({"neighborhoods": {"items": [good, _neighborhood("nb:B", {"touches": []})]}}).errors,
+		PackedStringArray(), "a later entry may be named, and an empty list is allowed")
+
 func test_a_height_grid_of_the_wrong_size_is_reported() -> void:
 	var head := {"north": 40.01, "south": 40.0, "west": -80.01, "east": -80.0, "step_arcsec": 18, "cols": 3, "rows": 3}
 	var bytes := PackedByteArray()
@@ -171,7 +234,7 @@ func test_the_real_reference_table_loads_and_reads_sensibly() -> void:
 	assert_eq(ref.islands_real().size(), 12)
 
 	var banks := ref.banks_real()
-	assert_eq(banks.size(), 2)
+	assert_eq(banks.size(), 1)
 	var longest := 0
 	var nearest := INF
 	for loop in banks:
@@ -183,6 +246,8 @@ func test_the_real_reference_table_loads_and_reads_sensibly() -> void:
 
 	assert_true(ref.is_water(Vector2(-150, 0)), "in mid-channel off the Point")
 	assert_false(ref.is_water(Vector2(150, 0)), "in the park")
+	assert_true(ref.is_water(MapGeo.to_real(40.494, -80.0705, 40.441559, -80.013367)),
+		"the Ohio's back channel, which the table files inside its long island's ring")
 	assert_false(ref.is_water(ref.real(&"nb:Bloomfield")))
 	assert_between(ref.height_real(40.4443, -80.0093), 214.0, 220.0)    # the same bridge, by its coordinates
 	assert_between(ref.height_at(ref.real(&"wd:Q5471105")), 214.0, 220.0)    # Fort Duquesne Bridge, 217.0

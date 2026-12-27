@@ -122,8 +122,20 @@ func test_an_anchor_with_ref_hand_needs_a_reason_in_source() -> void:
 		_assert_one_error(["map.json", "the_overlook", "source"])
 
 func test_a_road_drawn_by_hand_needs_a_reason_in_source() -> void:
-	_road("main_st")["source"] = "hand"
-	_assert_one_error(["roads.json", "main_st", "source"])
+	for source: String in ["hand", "hand:", "hand: ", "hand drawn"]:
+		_road("main_st")["source"] = source
+		_assert_one_error(["roads.json", "main_st", "source"])
+	_road("main_st")["source"] = "hand: the owner drew it"
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+
+func test_a_road_whose_source_names_no_reference_row_is_reported() -> void:
+	# The third begins with the letters of a real id, road:main-st, and is another word.
+	for source: String in ["road:typo", "from memory", "road:main-street", "see road:main-st"]:
+		_road("main_st")["source"] = source
+		_assert_one_error(["roads.json", "main_st", "source", source])
+	for source: String in ["road:main-st, straightened at the Point", "nb:Lower Hill outline"]:
+		_road("main_st")["source"] = source
+		assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
 
 func test_a_span_index_past_the_end_of_its_road_is_reported() -> void:
 	_road("bridge_st")["spans"][0]["to"] = 4
@@ -300,6 +312,9 @@ func test_a_file_that_is_not_json_is_reported_with_its_line() -> void:
 	assert_eq(errors.size(), 1, str(errors))
 	assert_string_contains(errors[0], "roads.json")
 	assert_string_contains(errors[0], "line 2")
+	for file: String in _files:
+		DirAccess.remove_absolute("%s/%s.json" % [dir, file])
+	assert_eq(DirAccess.remove_absolute(dir), OK)
 
 func test_a_broken_reference_is_an_error_of_the_map() -> void:
 	var broken := MapReference.load_from("res://test/fixtures/no_such_place")
