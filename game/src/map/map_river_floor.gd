@@ -52,8 +52,8 @@ const FACING := 0.5
 const LAND_SQUARE_M := 3500.0
 ## Land thicker than this does not limit a bank. Lower, and a hard push into land just over it folds it (it does at 300); higher holds back banks that need not be, so more channels beyond the city stay narrow (it does at 700), and costs time.
 const LAND_REACH_M := 500.0
-## Which way the shore faces, and so whether it is a bank, is taken from the shore within this far either way. Lower, and the walls of a jog are not banks and leave the channel beside them narrow (at 80 with a city factor of 0.18); higher takes the corners of a creek mouth for banks and pulls the mouth open (at 130).
-const SMOOTH_M := 110.0
+## Which way the shore faces, and so whether it is a bank, is taken from the shore within this far either way. Lower, and the walls of a jog are not banks and leave the channel beside them narrow (at 100 with a city factor of 0.18); higher takes the corners of a creek mouth for banks and pulls the mouth open (at 130).
+const SMOOTH_M := 115.0
 ## Which way a bank is pushed is taken from the banks within this far either way. Lower, and the two sides of a jog go different ways and hold each other back, so the channel stays narrow (at 130 with a city factor of 0.18); higher rounds real corners off more and pinches the inside of a bend (at 180).
 const PUSH_SMOOTH_M := 155.0
 ## The pushes of two banks next to each other along the shore differ sideways by no more than this times the distance between them. Higher shears the ground beside the bank more; lower, and a bank cannot catch up where a river narrows quickly, so the channel stays under the floor there.
