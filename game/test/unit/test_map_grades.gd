@@ -22,9 +22,13 @@ const REAL_BOULEVARDS: Array[String] = ["bigelow-blvd", "mcknight-rd", "blvd-of-
 ## Ground worked out in the test.
 class Ground extends MapHeights:
 	var rule: Callable
+	var wet: Callable    # whether a place is by the water. Without it none is.
 
 	func height_at(game: Vector2) -> float:
 		return rule.call(game)
+
+	func is_by_water(game: Vector2) -> bool:
+		return wet.is_valid() and wet.call(game)
 
 var _data: MapData    # of the map made last
 var _real: MapRoads
@@ -88,22 +92,24 @@ func _tables(roads: Array, ref: MapReference, lat: float, lon: float, condense: 
 	assert_eq(data.errors, PackedStringArray())
 	return data
 
-## `rule` gives the height of the ground at a place in the game. Without one there are no heights.
-func _roads(roads: Array, rule: Callable = Callable()) -> MapRoads:
+## `rule` gives the height of the ground at a place in the game, and `wet` whether that is by the water. Without
+## a rule there are no heights.
+func _roads(roads: Array, rule: Callable = Callable(), wet: Callable = Callable()) -> MapRoads:
 	var ref := MapReference.from_tables({})
 	_data = _tables(roads, ref, LAT, LON, HALF.duplicate(true), 200.0)
-	return MapRoads.make(_data, MapWarp.make(_data, ref), _ground(rule))
+	return MapRoads.make(_data, MapWarp.make(_data, ref), _ground(rule, wet))
 
-func _ground(rule: Callable) -> MapHeights:
+func _ground(rule: Callable, wet: Callable) -> MapHeights:
 	if not rule.is_valid():
 		return null
 	var ground := Ground.new()
 	ground.rule = rule
+	ground.wet = wet
 	return ground
 
 ## The heights of the roads made last, at any place on them.
-func _grades(roads: MapRoads, rule: Callable = Callable()) -> MapGrades:
-	return MapGrades.make(roads.roads, roads.junctions, _data, _ground(rule))
+func _grades(roads: MapRoads, rule: Callable = Callable(), wet: Callable = Callable()) -> MapGrades:
+	return MapGrades.make(roads.roads, roads.junctions, _data, _ground(rule, wet))
 
 func _level(_p: Vector2) -> float:
 	return 0.0
@@ -277,10 +283,6 @@ func test_the_slope_of_a_span_counts_and_keeps_to_the_cap() -> void:
 	assert_almost_eq(roads.deepest_cut(&"a")["depth_m"], 2.5, NEAR)
 	assert_almost_eq(roads.profile(&"a")[6], 2.5, NEAR)
 
-func test_a_bridge_from_a_shore_starts_from_the_river() -> void:
-	var roads := _roads([_street("main", [-200, -50, 50, 200], _span(1, 2))], _level)
-	assert_eq(roads.profile(&"a")[8], 0.0)
-
 func test_a_tunnel_under_a_hill_does_not_pull_its_road_up() -> void:
 	var hill := func(p: Vector2) -> float: return 0.0 if absf(p.x) > 99.0 else 80.0
 	var through := _roads([_street("main", [-300, -100, 100, 300], _span(1, 2, "tunnel"))], hill)
@@ -328,6 +330,68 @@ func test_a_junction_a_little_way_onto_a_bridge_is_at_the_end_of_it() -> void:
 	for i in 17:
 		assert_eq(grades.height_at(roads.roads[0], i * 25.0), 0.0, str(i))
 	assert_eq(grades.height_at(roads.roads[1], 0.0), 0.0)
+
+# --- By the water ---
+
+## A river 120 m across, with the strip that is flattened for it: 0 there, and these heights west and east of it.
+func _river_between(west: float, east: float) -> Callable:
+	return func(p: Vector2) -> float: return 0.0 if absf(p.x) < 60.0 else west if p.x < 0.0 else east
+
+func _near_river(p: Vector2) -> bool:
+	return absf(p.x) < 60.0
+
+func test_a_bridge_takes_its_height_from_its_approaches() -> void:
+	# From a bluff at 30 m to a bank at 20, from low bank to low bank, and from 30 m to 2: that is 28 m in the
+	# 120 m from ground to ground, where 15 % allows 18, so the other 10 m are cut and filled half and half.
+	for set: Array in [[30.0, 20.0, 30.0, 20.0, 0.0], [2.0, 2.0, 2.0, 2.0, 0.0], [30.0, 2.0, 23.5, 8.5, 5.0]]:
+		var roads := _roads([_street("main", [-300, -60.1, -50, 50, 60.1, 300], _span(2, 3))], _river_between(set[0], set[1]), _near_river)
+		var profile := roads.profile(&"a")
+		assert_almost_eq(profile[10], set[2], NEAR, str(set))
+		assert_almost_eq(profile[14], set[3], NEAR, str(set))
+		assert_almost_eq(profile[12], (set[2] + set[3]) / 2.0, NEAR, "straight between")
+		assert_almost_eq(roads.deepest_cut(&"a")["depth_m"], set[4], NEAR, "the strip by the water is no fill")
+		assert_lt(roads.steepest_pct(&"a"), 15.01)
+
+func test_a_riverside_road_runs_smoothly_between_the_ground_at_either_end() -> void:
+	for set: Array in [[10.0, 10.0], [10.0, 16.0], [16.0, 10.0]]:
+		var roads := _roads([_street("main", [-300, 300])], _river_between(set[0], set[1]), _near_river)
+		var profile := roads.profile(&"a")
+		var way := signf(set[1] - set[0])
+		for i in range(1, profile.size()):
+			assert_gte((profile[i] - profile[i - 1]) * way, -0.001, "never back")
+			assert_between(profile[i], minf(set[0], set[1]) - NEAR, maxf(set[0], set[1]) + NEAR)
+		assert_almost_eq(profile[9], set[0], NEAR)
+		assert_almost_eq(profile[15], set[1], NEAR)
+		assert_almost_eq(roads.deepest_cut(&"a")["depth_m"], 0.0, NEAR)
+		assert_lt(roads.steepest_pct(&"a"), 15.01)
+
+func test_a_road_all_by_the_water_is_at_0_or_at_the_height_it_is_given() -> void:
+	var wet := func(_p: Vector2) -> bool: return true
+	var hill := func(_p: Vector2) -> float: return 40.0    # which does not count
+	var roads := _roads([_street("main", [-200, 0, 200])], hill, wet)
+	for height in roads.profile(&"a"):
+		assert_eq(height, 0.0)
+	assert_eq(roads.deepest_cut(&"a"), {"depth_m": 0.0, "at": roads.line(&"a")[0], "is_fill": false})
+	roads = _roads([_street("main", [-200, 0, 200], {"y_overrides": {"1": 9.0}})], hill, wet)
+	for height in roads.profile(&"a"):
+		assert_almost_eq(height, 9.0, 0.001, "nothing brings it down again")
+	roads = _roads([_street("main", [-200, 0, 200], {"y_overrides": {"0": 0.0, "2": 6.0}})], hill, wet)
+	assert_almost_eq(roads.profile(&"a")[0], 0.0, 0.001)
+	assert_almost_eq(roads.profile(&"a")[8], 3.0, NEAR)
+	assert_almost_eq(roads.profile(&"a")[16], 6.0, NEAR)
+
+func test_a_road_by_the_water_takes_its_height_from_the_road_it_joins() -> void:
+	# a is all in the strip. b comes down to it from ground at 20 m.
+	var roads := _roads([_road("a", "main", [0, -200, 0, 0, 0, 200]), _road("b", "main", [0, 0, 300, 0], _join("a"))], _river_between(20.0, 20.0), _near_river)
+	for height in roads.profile(&"a"):
+		assert_almost_eq(height, 20.0, NEAR)
+
+func test_a_y_override_by_the_water_wins_and_is_no_fill() -> void:
+	var roads := _roads([_street("main", [-300, -50, 50, 300], _span(1, 2).merged({"y_overrides": {"1": 12.0}}))], _river_between(12.0, 12.0), _near_river)
+	assert_almost_eq(roads.deepest_cut(&"a")["depth_m"], 0.0, NEAR)
+	roads = _roads([_street("main", [-300, -50, 50, 300], _span(1, 2).merged({"y_overrides": {"1": 18.0}}))], _river_between(12.0, 12.0), _near_river)
+	assert_almost_eq(roads.profile(&"a")[10], 18.0, NEAR)
+	assert_almost_eq(roads.deepest_cut(&"a")["depth_m"], 18.0 - 10.0 * 0.15 - 12.0, 5.0 * 0.15 + NEAR, "where the ground begins again, or a place farther on")
 
 # --- Heights that are given ---
 
@@ -416,6 +480,13 @@ func test_two_different_y_overrides_at_one_junction_are_each_honoured_on_their_o
 		_road("b", "main", [0, 0, 0, 200], _join("a").merged({"y_overrides": {"0": 7.0}}))], _level)
 	assert_eq(roads.profile(&"a")[0], 5.0)
 	assert_eq(roads.profile(&"b")[0], 7.0)
+	var uneven := roads.uneven_junctions()
+	assert_eq(uneven.size(), 1)
+	if uneven.size() == 1:
+		assert_eq(uneven[0]["a"], &"a")
+		assert_eq(uneven[0]["b"], &"b")
+		assert_lt(uneven[0]["at"].distance_to(Vector2.ZERO), 0.1)
+		assert_almost_eq(uneven[0]["step_m"], 2.0, 0.0001)
 	# In the middle of both, neither takes on any of the other's, though a junction is a hair off the road's own point.
 	roads = _roads([_road("a", "main", [-200, 0, 0, 0, 200, 0], {"y_overrides": {"1": 5.0}}),
 		_road("b", "main", [0, -200, 0, 0, 0, 200], _join("a").merged({"y_overrides": {"1": 7.0}}))], _level)
@@ -426,6 +497,12 @@ func test_two_different_y_overrides_at_one_junction_are_each_honoured_on_their_o
 		assert_almost_eq(grades.height_at(roads.roads[0], step[0]), 5.0 - step[1], NEAR)
 		assert_almost_eq(grades.height_at(roads.roads[1], step[0]), 7.0 - step[1], NEAR)
 
+func test_only_a_junction_with_a_step_over_5_cm_is_uneven() -> void:
+	for set: Array in [[5.04, false, 0], [5.06, false, 1], [4.94, false, 1], [9.0, true, 0]]:
+		var roads := _roads([_road("a", "main", [-200, 0, 0, 0, 200, 0], {"y_overrides": {"1": 5.0}}),
+			_road("b", "main", [0, 0, 0, 200], _join("a", set[1]).merged({"y_overrides": {"0": set[0]}}))], _level)
+		assert_eq(roads.uneven_junctions().size(), set[2], str(set))
+
 # --- Without heights ---
 
 func test_without_heights_every_profile_is_flat_and_every_depth_is_0() -> void:
@@ -435,7 +512,10 @@ func test_without_heights_every_profile_is_flat_and_every_depth_is_0() -> void:
 			assert_eq(height, 0.0)
 		assert_eq(roads.steepest_pct(id), 0.0)
 		assert_eq(roads.deepest_cut(id), {"depth_m": 0.0, "at": roads.line(id)[0], "is_fill": false})
-	assert_almost_eq(_roads([_street("main", [-200, 0, 200], {"y_overrides": {"1": 9.0}})]).profile(&"a")[8], 9.0, NEAR)
+	var given := _roads([_street("main", [-200, 0, 200], {"y_overrides": {"1": 9.0}})])
+	assert_almost_eq(given.profile(&"a")[8], 9.0, NEAR)
+	assert_almost_eq(given.profile(&"a")[0], 0.0, NEAR)
+	assert_eq(given.deepest_cut(&"a"), {"depth_m": 0.0, "at": given.line(&"a")[0], "is_fill": false}, "there is no ground to differ from")
 
 # --- Against a slow calculation ---
 
@@ -491,7 +571,9 @@ func test_heights_agree_with_a_slow_calculation_of_the_rule() -> void:
 	for turn in 6:
 		var hills := func(p: Vector2) -> float:
 			return 40.0 + 9.0 * sin(p.x / (7.0 + turn) + turn) + 8.0 * sin(p.y / (11.0 - turn) + 2.0 * turn) + 6.0 * sin((p.x + p.y) / 23.0)
-		var grades := _grades(shape, hills)
+		# On every other turn there is a strip by the water as well, across a, b and e.
+		var wet := func(p: Vector2) -> bool: return turn % 2 == 1 and p.y < 10.0 and p.x > 60.0 and p.x < 120.0
+		var grades := _grades(shape, hills, wet)
 		var worst := 0.0
 		var moved := 0.0
 		for road in shape.roads:
@@ -503,6 +585,8 @@ func test_heights_agree_with_a_slow_calculation_of_the_rule() -> void:
 				for other in shape.roads:
 					for n in other.vertex_m.size():
 						if spans.any(func(s: Vector3i) -> bool: return s.x == other.index and n > s.y and n < s.z):
+							continue
+						if wet.call(other.at(other.vertex_m[n])):
 							continue
 						var ground: float = hills.call(other.at(other.vertex_m[n]))
 						low = maxf(low, ground - away[i][first[other.index] + n])
@@ -547,6 +631,7 @@ func test_heights_given_at_random_are_all_honoured_and_the_rest_keeps_to_the_cap
 				assert_almost_eq(grades.height_at(road, road.vertex_m[k]), given, 0.0001)
 				assert_almost_eq(grades.height_at(roads.roads[4 + k], roads.roads[4 + k].vertex_m[i]), given, 0.001)
 		assert_eq(roads.junctions.size(), 16)
+		assert_eq(roads.uneven_junctions(), [] as Array[Dictionary])
 		for junction in roads.junctions:
 			assert_almost_eq(grades.height_at(junction.a, junction.a_m), grades.height_at(junction.b, junction.b_m), 0.001)
 		for road in roads.roads:
@@ -567,6 +652,7 @@ func test_the_small_map_has_finite_profiles_within_the_caps() -> void:
 		assert_lt(map.roads.steepest_pct(road.id), MapRoads.CAP_PCT[road.kind] + 0.01, str(road.id))
 	assert_almost_eq(map.roads.profile(&"southview_rd")[0], 5.0, 0.001, "its y_override")
 	assert_gt(Array(map.roads.profile(&"tunnel_rd")).max(), 1.0, "the heights reach the roads")
+	assert_eq(map.roads.uneven_junctions(), [] as Array[Dictionary])
 
 func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_out_before() -> void:
 	gut.p("%-28s %-10s %8s %8s  %s" % ["road", "kind", "steepest", "deepest", "where"])
@@ -579,6 +665,10 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 			"  PAST ITS LIMIT" if deepest["depth_m"] > MapRoads.CUT_LIMIT_M[road.kind] else ""])
 		assert_lt(_real.steepest_pct(road.id), MapRoads.CAP_PCT[road.kind] + 0.1, str(road.id))
 	assert_eq(depths.size(), 32)
+	assert_eq(_real.uneven_junctions(), [] as Array[Dictionary])
 	# Worked out roughly by other means, which left out the water, the shore and the tunnels.
-	for figure: Array in [["i-376", 22.0], ["route-28", 12.0], ["mcknight-rd", 10.0], ["route-837", 7.0]]:
+	for figure: Array in [["i-376", 22.0], ["route-28", 12.0], ["mcknight-rd", 10.0]]:
 		assert_almost_eq(depths[figure[0]], figure[1], 4.0, figure[0])
+	# These run by the river, where the ground does not count. It was their deepest place that way.
+	assert_lt(depths["route-837"], 6.0)
+	assert_lt(depths["browns-hill-rd"], 6.0)

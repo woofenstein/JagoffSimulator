@@ -7,6 +7,8 @@ extends RefCounted
 ## as it can be. Roads that are joined have one height at their junction and are graded together; at an
 ## interchange, a pass or a crossing left open they are not. On a bridge or in a tunnel the ground does
 ## not count, and the road runs straight from end to end. A height given in the map file is kept exactly.
+## Nor does the ground count where it was flattened for the water. There a road goes by the ground it comes
+## from and goes to, and a bridge is as high as its approaches; with nothing to go by it is at 0.
 ##
 ## All this is worked out at places along each road, and between two of them the road is straight. How far
 ## apart two places are is given as the height the caps allow between them, by the way that allows the least.
@@ -14,7 +16,7 @@ extends RefCounted
 ## A profile has a height every this many metres.
 const PROFILE_STEP_M := 25.0
 ## No two places next to each other are farther apart, but for the ends of a bridge or tunnel. The ground
-## between two is not looked at. On the real roads it is at most 0.6 m farther from the road than at a place.
+## between two is not looked at. On the real roads it is at most 1.4 m farther from the road than at a place.
 const PLACE_STEP_M := 5.0
 ## A junction this near one of the road's own points along the road is at that point.
 const SAME_PLACE_M := 0.01
@@ -24,6 +26,8 @@ const END_M := 0.001
 const SAME_DEPTH_M := 0.001
 ## Heights given in the map file that are over the cap by less than this are within it.
 const SLACK_M := 0.000001
+## Two roads farther apart in height than this at a junction are not level there.
+const UNEVEN_M := 0.05
 const NONE := -1
 
 ## A place is known by a number. Those of one road follow one another.
@@ -32,6 +36,8 @@ var _along: Array[PackedFloat64Array] = []    # for each road, metres along it t
 var _road_of := PackedInt32Array()     # of each place, the index of its road
 var _allowed := PackedFloat64Array()   # of each place, the height the cap allows from the one before it on its road
 var _ground := PackedFloat64Array()
+var _counts := PackedByteArray()       # 1 where the ground does, 0 by the water
+var _has_heights: bool
 var _height := PackedFloat64Array()    # the road's own
 var _is_set := PackedByteArray()       # 1 where that is given in the map file, or follows from what is
 var _joined: Dictionary = {}           # place -> Array[int], the places on other roads that are one with it
@@ -41,6 +47,7 @@ var _came_from := PackedInt32Array()   # in the last search, the place each was 
 ## `roads` are those of `data`, in its order. Without heights the ground is level, at 0.
 static func make(roads: Array[MapRoads.Road], junctions: Array[MapRoads.Junction], data: MapData, heights: MapHeights) -> MapGrades:
 	var out := MapGrades.new()
+	out._has_heights = heights != null
 	var stops: Array[PackedFloat64Array] = []    # for each road, metres to its junctions
 	stops.resize(roads.size())
 	for junction in junctions:
@@ -87,18 +94,27 @@ func steepest_pct(road: MapRoads.Road) -> float:
 			steepest = maxf(steepest, absf(height_at(road, places[i]) - height_at(road, from)) / (places[i] - from) * 100.0)
 	return steepest
 
-## Where the road is farthest from the ground, of its places off bridges and tunnels.
+## Where the road is farthest from the ground, of its places where that counts.
 func deepest_cut(road: MapRoads.Road) -> Dictionary:
 	var along := _along[road.index]
 	var deepest := 0.0
 	var at_m := 0.0
-	for i in along.size():
+	for i in along.size() if _has_heights else 0:
 		var place := _first[road.index] + i
 		var over := _height[place] - _ground[place]
-		if absf(over) > absf(deepest) + SAME_DEPTH_M and not road.in_span(along[i]):
+		if absf(over) > absf(deepest) + SAME_DEPTH_M and _counts[place] == 1 and not road.in_span(along[i]):
 			deepest = over
 			at_m = along[i]
 	return {"depth_m": absf(deepest), "at": road.at(at_m), "is_fill": deepest > 0.0}
+
+## Those of `junctions` where the two roads have different heights, interchanges left out.
+func uneven_junctions(junctions: Array[MapRoads.Junction]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for junction in junctions:
+		var step := absf(_height[_place_at(junction.a, junction.a_m)] - _height[_place_at(junction.b, junction.b_m)])
+		if not junction.interchange and step > UNEVEN_M:
+			out.append({"a": junction.a.id, "b": junction.b.id, "at": junction.a.at(junction.a_m), "step_m": step})
+	return out
 
 func _profile_places(road: MapRoads.Road) -> PackedFloat64Array:
 	var out := PackedFloat64Array()
@@ -134,6 +150,7 @@ func _add_places(road: MapRoads.Road, junctions_m: PackedFloat64Array, given: Di
 		_road_of.append(road.index)
 		_allowed.append((along[i] - along[maxi(i - 1, 0)]) * MapRoads.CAP_PCT[road.kind] / 100.0)
 		_ground.append(0.0 if heights == null else heights.height_at(road.at(along[i])))
+		_counts.append(int(heights == null or not heights.is_by_water(road.at(along[i]))))
 	_along.append(along)
 	_first.append(_ground.size())
 	_joined_on.append(PackedInt32Array())
@@ -258,19 +275,26 @@ func _beside(found: PackedFloat64Array, place: int) -> Array:
 
 ## The highest line within the caps that is nowhere above the ground, and the lowest that is nowhere below
 ## it: half way between them lies the one with the shallowest cut and fill. The heights that are set bound it.
+## Away from its deepest, a cut or a fill comes back to the ground at half the cap, and so runs about twice as
+## long as it must. That is accepted, for the sake of a plain rule.
 func _grade() -> void:
 	var up := PackedFloat64Array()
 	var down := PackedFloat64Array()
 	for place in _ground.size():
-		up.append(INF if _is_set[place] == 1 else _ground[place])
-		down.append(INF if _is_set[place] == 1 else -_ground[place])
+		var is_source := _counts[place] == 1 and _is_set[place] == 0
+		up.append(_ground[place] if is_source else INF)
+		down.append(-_ground[place] if is_source else INF)
 	var under := _search(up, _every_road())
 	var over := _search(down, _every_road())    # upside down
 	var most := _search(_set_heights(1.0), _every_road())
 	var least := _search(_set_heights(-1.0), _every_road())    # upside down
 	for place in _ground.size():
-		if _is_set[place] == 0:
+		if _is_set[place] == 1:
+			continue
+		if under[place] < INF:
 			_height[place] = clampf((under[place] - over[place]) / 2.0, -least[place], most[place])
+		elif most[place] < INF:    # no ground to go by, so half way between what the set heights allow
+			_height[place] = (most[place] - least[place]) / 2.0
 
 ## What a search for the bounds of the set heights starts from.
 func _set_heights(times: float) -> PackedFloat64Array:

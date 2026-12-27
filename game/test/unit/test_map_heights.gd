@@ -249,6 +249,67 @@ func test_an_island_stands_out_of_the_water() -> void:
 	_check_water(field, warp, box)
 	assert_almost_eq(field.height_at(Vector2.ZERO), 50.0, 0.5)
 
+func test_a_place_is_by_water_when_a_corner_of_its_cell_was_flattened() -> void:
+	# On level ground at 50 m a corner at 0 is one that was flattened. A river aslant to the grid.
+	var along := Vector2.from_angle(0.4) * 1900.0
+	var across := along.orthogonal().normalized() * 200.0
+	var field := _on_level([], [PackedVector2Array([-along - across, along - across, along + across, -along + across])])
+	var grid := field.grid()
+	var counts := [0, 0]
+	var wrong := 0
+	for row in field.rows - 1:
+		for col in field.cols - 1:
+			var i := row * field.cols + col
+			var expected := [grid[i], grid[i + 1], grid[i + field.cols], grid[i + field.cols + 1]].has(0.0)
+			counts[int(expected)] += 1
+			for within: Vector2 in [Vector2(0.5, 0.5), Vector2(0.03, 0.03), Vector2(0.97, 0.97), Vector2(0.03, 0.97)]:
+				wrong += int(field.is_by_water(Vector2(-400.0, -400.0) + (Vector2(col, row) + within) * field.cell) != expected)
+	assert_gt(counts[0], 100)
+	assert_gt(counts[1], 100)
+	assert_eq(wrong, 0)
+
+func test_past_the_edge_a_place_is_by_water_when_the_nearest_cell_is() -> void:
+	# Water in the south of the field only.
+	var field := _on_level([], [PackedVector2Array([Vector2(-1500.0, 500.0), Vector2(1500.0, 500.0), Vector2(1500.0, 1500.0), Vector2(-1500.0, 1500.0)])])
+	for x: float in [-9000.0, 0.0, 9000.0]:
+		assert_true(field.is_by_water(Vector2(x, 9000.0)), str(x))
+		assert_false(field.is_by_water(Vector2(x, -9000.0)), str(x))
+
+func test_low_ground_away_from_water_is_not_by_it() -> void:
+	var ref := _reference(func(_p: Vector2) -> float: return 190.0)    # under the river's level
+	var data := _data(ref)
+	var field := MapHeights.make(data, ref, MapWarp.make(data, ref), Rect2(-400.0, -400.0, 800.0, 800.0))
+	assert_eq(field.height_at(Vector2.ZERO), 0.0)
+	assert_false(field.is_by_water(Vector2.ZERO))
+
+func test_on_the_real_table_a_place_is_by_water_when_the_water_is_near() -> void:
+	# Always when it is in the water or within a cell of the shore, and never when that is farther than the far
+	# corner of the next cell but one.
+	var wet := 0
+	var near := 0
+	var dry := 0
+	var wrong := 0
+	for row in 98:
+		var y := -1490.0 + row * 30.7
+		var shores := _shores_on_row(_real_warp, y)
+		for col in 98:
+			var p := Vector2(-1490.0 + col * 30.7, y)
+			var found := _real_field.is_by_water(p)
+			var gap := _to_shore(_real_warp, p)
+			if _is_wet(p, shores):
+				wet += 1
+				wrong += int(not found)
+			elif gap < 19.9:
+				near += 1
+				wrong += int(not found)
+			elif gap > 2.0 * sqrt(2.0) * 20.0 + 0.1:
+				dry += 1
+				wrong += int(found)
+	assert_gt(wet, 100)
+	assert_gt(near, 50)
+	assert_gt(dry, 100)
+	assert_eq(wrong, 0)
+
 func test_a_field_that_lies_all_in_the_water_is_zero() -> void:
 	var shore := PackedVector2Array([Vector2(-1500.0, -700.0), Vector2(1500.0, -700.0), Vector2(1500.0, 700.0), Vector2(-1500.0, 700.0)])
 	var grid := _on_level([], [shore], Rect2(-100.0, -100.0, 200.0, 200.0)).grid()

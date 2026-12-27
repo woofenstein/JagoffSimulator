@@ -156,11 +156,16 @@ func steepest_pct(road_id: StringName) -> float:
 	var road := _road(road_id, "steepest_pct")
 	return INF if road == null else _grades.steepest_pct(road)
 
-## Where the road is farthest above or below the ground, bridges and tunnels left out:
-## {depth_m: float, at: Vector2, is_fill: bool}. `depth_m` is never negative.
+## Where the road is farthest above or below the ground, bridges, tunnels and places by the water left out:
+## {depth_m: float, at: Vector2, is_fill: bool}. `depth_m` is never negative, and 0 without heights.
 func deepest_cut(road_id: StringName) -> Dictionary:
 	var road := _road(road_id, "deepest_cut")
 	return {"depth_m": INF, "at": Vector2.ZERO, "is_fill": false} if road == null else _grades.deepest_cut(road)
+
+## The junctions, interchanges left out, where the two roads are not level with each other, as
+## {a, b, at, step_m}: the map file gives them different heights there.
+func uneven_junctions() -> Array[Dictionary]:
+	return _grades.uneven_junctions(junctions)
 
 func _road(road_id: StringName, asked: String) -> Road:
 	if not _index.has(road_id):

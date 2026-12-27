@@ -23,6 +23,7 @@ var rows: int = 0
 
 var _corner := Vector2.ZERO
 var _heights := PackedFloat32Array()
+var _water := PackedByteArray()    # 1 for each node that is at 0 for the water, as _water_nodes() gives them
 
 # The last node whose real place was found, and how the real place changes with the game's there.
 var _last_game := Vector2.ZERO
@@ -38,7 +39,8 @@ static func make(data: MapData, ref: MapReference, warp: MapWarp, extent: Rect2)
 	field.cols = maxi(ceili(extent.size.x / field.cell), 1) + 1
 	field.rows = maxi(ceili(extent.size.y / field.cell), 1) + 1
 	field._heights.resize(field.cols * field.rows)
-	field._raise_land(data, ref, warp, field._water_nodes(warp))
+	field._water = field._water_nodes(warp)
+	field._raise_land(data, ref, warp, field._water)
 	return field
 
 ## Metres above the river. Past the edge of the grid it is the height at the edge.
@@ -52,6 +54,14 @@ func height_at(game: Vector2) -> float:
 		lerpf(_heights[i], _heights[i + 1], across - col),
 		lerpf(_heights[i + cols], _heights[i + cols + 1], across - col),
 		down - row)
+
+## Whether the height at a place is not the true one because the water is near: a corner of its cell is at 0
+## for the water. Past the edge of the grid it is so when it is for the nearest cell.
+func is_by_water(game: Vector2) -> bool:
+	var col := clampi(floori((game.x - _corner.x) / cell), 0, cols - 2)
+	var row := clampi(floori((game.y - _corner.y) / cell), 0, rows - 2)
+	var i := row * cols + col
+	return _water[i] == 1 or _water[i + 1] == 1 or _water[i + cols] == 1 or _water[i + cols + 1] == 1
 
 ## Every node's height, row by row from the north-west corner: node (row, col) is at
 ## row * cols + col, and stands at the corner of the extent plus (col, row) * cell.
