@@ -522,9 +522,9 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 	var ref := MapReference.load_from(REAL)
 	for case in cases:
 		var sectors: Array = case[3]
-		var name := "centre %.1f to %d m, city %.2f, %d sectors" % [case[0], case[1], case[2], sectors.size()]
+		var settings := "centre %.1f to %d m, city %.2f, %d sectors" % [case[0], case[1], case[2], sectors.size()]
 		var warp := MapWarp.make(_data(ref, [], sectors, 40.441559, -80.013367, case[2], case[1], case[0]), ref)
-		assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01), name)
+		assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01), settings)
 		var in_city := 0
 		var too_narrow := 0
 		var least := INF
@@ -539,9 +539,9 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 			if entry["width_game"] < least:
 				least = entry["width_game"]
 				least_at = at
-		assert_gt(in_city, 500, name)
-		assert_eq(too_narrow, 0, "%s: %d of %d widths under the floor, the least %.2f at %s" % [name, too_narrow, in_city, least, least_at])
-		assert_eq(warp.folds(100.0), [] as Array[Vector2], name)
+		assert_gt(in_city, 500, settings)
+		assert_eq(too_narrow, 0, "%s: %d of %d widths under the floor, the least %.2f at %s" % [settings, too_narrow, in_city, least, least_at])
+		assert_eq(warp.folds(100.0), [] as Array[Vector2], settings)
 
 ## Real metres from the origin to the city's edge on a bearing. The sectors are in order of bearing.
 func _city_radius(sectors: Array, bearing: float) -> float:

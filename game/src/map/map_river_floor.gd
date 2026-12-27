@@ -46,7 +46,7 @@ const FRONT := 0.7
 const FACING := 0.5
 ## A bank goes into the land behind it no farther than that land's thickness squared over this: a fiftieth of 90 m, a tenth of 450 m, since across thick land the push has faded by the middle. Lower, and a strip of land between two rivers folds (it does at 2,500); higher, and channels beside thin land stay narrow (they do at 5,500 with a city factor of 0.2).
 const LAND_SQUARE_M := 4500.0
-## Land thicker than this does not limit a bank. Lower, and a hard push into land just over it folds it (it does at 300); higher only costs time.
+## Land thicker than this does not limit a bank. Lower, and a hard push into land just over it folds it (it does at 300); higher holds back banks that need not be, so more channels beyond the city stay narrow (it does at 700), and costs time.
 const LAND_REACH_M := 500.0
 ## Which way a bank faces is taken from the shore within this far either way. Lower, and each wall of a jog or tooth goes its own way and the channel beside it stays narrow; higher rounds real corners off more and pinches the inside of a bend.
 const SMOOTH_M := 80.0
