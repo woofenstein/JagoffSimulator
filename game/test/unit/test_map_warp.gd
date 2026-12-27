@@ -13,6 +13,7 @@ const TWO_SECTORS: Array = [{"bearing_deg": 0.0, "city_radius_real_m": 6000.0, "
 const NARROW_WEST := 2500.0
 const NARROW_EAST := 8500.0
 const NARROW_HALF := 150.0
+const STRIP_M := 5.0    # see _strips()
 
 var _narrow: MapWarp    # the river above and nothing else
 
@@ -535,6 +536,18 @@ func test_the_real_rivers_come_out_wide_enough_and_unfolded() -> void:
 	var least := _narrowest(shore, ONE_SECTOR, 3)
 	assert_gte(least.x, 148.0, "bank to bank between the samples too, at %s" % _between(shore, least))
 	assert_gte(_width_at_the_tip(shore), 148.0, "off the tip of the Point")
+	# What decides that a middle is water must agree with MapGeo, which is too slow to use throughout.
+	var game: PackedVector2Array = shore["game"]
+	var wrong := 0
+	var wet := 0
+	for k in 300:
+		var i := k * 7919 % game.size()
+		var p := (game[i] + game[(i + 3000 + 61 * k) % game.size()]) / 2.0
+		var in_water := MapGeo.point_in_polygon(p, game)
+		wet += int(in_water)
+		wrong += int(_in_shore(shore, p) != in_water)
+	assert_between(wet, 30, 270, "places tried in the water, of 300")
+	assert_eq(wrong, 0)
 
 ## The settings the map may use are the ones listed here, not all that lies between them: what holds
 ## a bank back turns on small shapes in the real shore, and does not ease evenly with the settings.
@@ -600,7 +613,8 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 
 ## The shore of the real rivers in the game with a place every `step` real metres, and every 25 m
 ## where it is well outside the city. "real" and "game" are the places, "along" the real metres of
-## shore to each from the first, "whole" those all the way round, "turn" the sign of the loop's area.
+## shore to each from the first, "whole" those all the way round, "turn" the sign of the loop's area,
+## and "top" and "strips" are what _in_shore() needs.
 func _dense_shore(warp: MapWarp, ref: MapReference, step: float) -> Dictionary:
 	assert_eq(ref.banks_real().size(), 1, "the rivers are one body of water")
 	var loop := ref.banks_real()[0]
@@ -620,7 +634,9 @@ func _dense_shore(warp: MapWarp, ref: MapReference, step: float) -> Dictionary:
 			along.append(whole + a.distance_to(b) * j / pieces)
 		whole += a.distance_to(b)
 		twice_area += a.cross(b)
-	return {"real": real, "game": game, "along": along, "whole": whole, "turn": signf(twice_area)}
+	var shore := {"real": real, "game": game, "along": along, "whole": whole, "turn": signf(twice_area)}
+	shore.merge(_strips(game))
+	return shore
 
 func _in_city(p: Vector2, sectors: Array) -> bool:
 	return p.length() < _city_radius(sectors, MapGeo.bearing_deg(p))
@@ -643,7 +659,41 @@ func _is_across(shore: Dictionary, i: int, j: int) -> bool:
 		var bulges := before.cross(after) * float(shore["turn"]) > 0.0
 		if not (inside[0] and inside[1] if bulges else inside[0] or inside[1]):
 			return false
-	return Geometry2D.is_point_in_polygon((game[i] + game[j]) / 2.0, game)
+	return _in_shore(shore, (game[i] + game[j]) / 2.0)
+
+## The numbers of the stretches of the shore, by which of a stack of strips STRIP_M high they pass
+## through: "strips", from the northernmost, which starts at "top". A stretch has the number of its first place.
+func _strips(game: PackedVector2Array) -> Dictionary:
+	var top := INF
+	var bottom := -INF
+	for p in game:
+		top = minf(top, p.y)
+		bottom = maxf(bottom, p.y)
+	var strips: Array[PackedInt32Array] = []
+	strips.resize(int((bottom - top) / STRIP_M) + 1)
+	for i in game.size():
+		var a := game[i].y - top
+		var b := game[(i + 1) % game.size()].y - top
+		for strip in range(int(minf(a, b) / STRIP_M), int(maxf(a, b) / STRIP_M) + 1):
+			strips[strip].append(i)
+	return {"top": top, "strips": strips}
+
+## Whether a place in the game is inside the shore. The same test as MapGeo.point_in_polygon, made on
+## the stretches in the place's own strip only. Geometry2D.is_point_in_polygon is not used because on
+## this shore, with its tens of thousands of points, it now and then takes water for land.
+func _in_shore(shore: Dictionary, p: Vector2) -> bool:
+	var strips: Array[PackedInt32Array] = shore["strips"]
+	var strip := floori((p.y - float(shore["top"])) / STRIP_M)
+	if strip < 0 or strip >= strips.size():
+		return false
+	var game: PackedVector2Array = shore["game"]
+	var inside := false
+	for i in strips[strip]:
+		var a := game[i]
+		var b := game[(i + 1) % game.size()]
+		if (a.y > p.y) != (b.y > p.y) and p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y):
+			inside = not inside
+	return inside
 
 ## The least distance from bank to bank with either end in the city, in x, measured from every
 ## `every`-th place, and the two places in y and z. At most 160.
