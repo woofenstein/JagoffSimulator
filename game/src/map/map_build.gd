@@ -26,10 +26,10 @@ static func _build(map: BuiltMap, with_heights: bool) -> void:
 		map.anchors_game[id] = map.warp.to_game(map.data.real_of(id))
 	for area in map.data.areas:
 		map.areas_game[area["id"]] = _area_rings(area, map)
-	map.roads = MapRoads.make(map.data, map.warp)
 	map.extent = _extent(map)
 	if with_heights:
 		map.heights = MapHeights.make(map.data, map.ref, map.warp, map.extent)
+	map.roads = MapRoads.make(map.data, map.warp, map.heights)
 
 static func _area_rings(area: Dictionary, map: BuiltMap) -> Array[PackedVector2Array]:
 	var rings: Array[PackedVector2Array] = []
@@ -44,8 +44,8 @@ static func _extent(map: BuiltMap) -> Rect2:
 	for rings: Array[PackedVector2Array] in map.areas_game.values():
 		for ring in rings:
 			points.append_array(ring)
-	for road in map.roads.roads:
-		points.append_array(road.line)
+	for road in map.data.roads:    # the roads themselves need the heights, and those the extent
+		points.append_array(map.warp.line_to_game(road["points_real"]))
 	if points.is_empty():
 		return Rect2()
 	var box := Rect2(points[0], Vector2.ZERO)

@@ -23,7 +23,7 @@ func before_all() -> void:
 	_small_data = MapData.load_from(SMALL, ref)
 	assert_eq(_small_data.errors, PackedStringArray())
 	_small_warp = MapWarp.make(_small_data, ref)
-	_small = MapRoads.make(_small_data, _small_warp)
+	_small = MapRoads.make(_small_data, _small_warp, null)
 
 # --- Building a map in the test ---
 
@@ -62,7 +62,7 @@ func _roads(roads: Array, places: Dictionary = {}) -> MapRoads:
 		"links": [{"id": "link", "name": "Link", "kind": "bridge", "road": roads[0]["id"]}], "exceptions": []},
 		"roads": roads}, ref)
 	assert_eq(data.errors, PackedStringArray())
-	return MapRoads.make(data, MapWarp.make(data, ref))
+	return MapRoads.make(data, MapWarp.make(data, ref), null)
 
 ## The places listed for one pair.
 func _pair_places(roads: MapRoads, a: StringName, b: StringName) -> Array:
@@ -776,7 +776,7 @@ func _real_roads(centre: float, radius: float, city: float, more: Dictionary = {
 	assert_eq(data.errors, PackedStringArray())
 	var warp := MapWarp.make(data, ref)
 	var started := Time.get_ticks_msec()
-	var roads := MapRoads.make(data, warp)
+	var roads := MapRoads.make(data, warp, null)
 	assert_lt((Time.get_ticks_msec() - started) / 1000.0, 10.0, "seconds")
 	return [roads, data, warp]
 

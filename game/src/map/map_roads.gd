@@ -1,6 +1,7 @@
 class_name MapRoads
 extends RefCounted
-## The roads of the game: their lines, where they join, and the quickest way between two places.
+## The roads of the game: their lines, where they join, how high they run (MapGrades), and the quickest way
+## between two places.
 ##
 ## Two roads meet where their lines cross, touch, or run together for a stretch. A meeting is a
 ## junction when the pair is declared joined in the map file; is nothing when they are declared to
@@ -16,6 +17,9 @@ extends RefCounted
 const SPEED: Dictionary = {&"parkway": 26.8, &"ramp": 26.8, &"boulevard": 17.9, &"main": 13.0, &"local": 11.2, &"steep": 11.2}
 ## The steepest slope allowed.
 const CAP_PCT: Dictionary = {&"parkway": 8.0, &"ramp": 8.0, &"boulevard": 10.0, &"main": 15.0, &"local": 25.0, &"steep": 35.0}
+## The deepest that a road is meant to be cut into the ground, or filled over it, in metres. No road is held
+## to it: deepest_cut() tells how deep one is.
+const CUT_LIMIT_M: Dictionary = {&"parkway": 10.0, &"ramp": 10.0, &"boulevard": 6.0, &"main": 6.0, &"local": 6.0, &"steep": 6.0}
 ## The car's own top speed: no route takes less time than its length at this.
 const TOP_SPEED := 58.34
 
@@ -115,9 +119,10 @@ var _unjoined: Array[Dictionary] = []
 var _anchor_at: Dictionary = {}    # id of each routable anchor -> Vector2
 var _places: Dictionary = {}    # kinds, as bits -> {anchor id: MapGraph.Place, or null when no road is near}
 var _graph: MapGraph
+var _grades: MapGrades
 
-## `data` must have loaded without errors, and `warp` be made from it.
-static func make(data: MapData, warp: MapWarp) -> MapRoads:
+## `data` must have loaded without errors, and `warp` be made from it. Without heights the ground is level, at 0.
+static func make(data: MapData, warp: MapWarp, heights: MapHeights) -> MapRoads:
 	var out := MapRoads.new()
 	for entry in data.roads:
 		out._add_road(entry, warp)
@@ -127,6 +132,7 @@ static func make(data: MapData, warp: MapWarp) -> MapRoads:
 				out._cells.get_or_add(cell, []).append(Vector2i(road.index, i))
 	out._meet(data.roads)
 	out._graph = MapGraph.make(out.roads, out.junctions)
+	out._grades = MapGrades.make(out.roads, out.junctions, data, heights)
 	for id: StringName in data.anchors:
 		if data.anchors[id]["routable"]:
 			out._anchor_at[id] = warp.to_game(data.real_of(id))
@@ -138,6 +144,29 @@ func line(road_id: StringName) -> PackedVector2Array:
 		push_error("MapRoads.line: no road %s" % road_id)
 		return PackedVector2Array()
 	return roads[_index[road_id]].line
+
+## The road's height at 0, 25, 50 ... metres along its line, and at its end.
+func profile(road_id: StringName) -> PackedFloat32Array:
+	var road := _road(road_id, "profile")
+	return PackedFloat32Array() if road == null else _grades.profile(road)
+
+## The steepest slope between neighbouring heights of the profile, in percent. A last piece shorter than
+## 25 m is measured over the road's last 25 m, and a road shorter than that from end to end.
+func steepest_pct(road_id: StringName) -> float:
+	var road := _road(road_id, "steepest_pct")
+	return INF if road == null else _grades.steepest_pct(road)
+
+## Where the road is farthest above or below the ground, bridges and tunnels left out:
+## {depth_m: float, at: Vector2, is_fill: bool}. `depth_m` is never negative.
+func deepest_cut(road_id: StringName) -> Dictionary:
+	var road := _road(road_id, "deepest_cut")
+	return {"depth_m": INF, "at": Vector2.ZERO, "is_fill": false} if road == null else _grades.deepest_cut(road)
+
+func _road(road_id: StringName, asked: String) -> Road:
+	if not _index.has(road_id):
+		push_error("MapRoads.%s: no road %s" % [asked, road_id])
+		return null
+	return roads[_index[road_id]]
 
 ## The radius of the road's sharpest bend: the least circle through three points in a row, of points
 ## BEND_STEP_M apart along it. INF for a straight road, and for one with fewer than three points.
