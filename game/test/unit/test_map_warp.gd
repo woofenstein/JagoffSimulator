@@ -1,0 +1,465 @@
+extends GutTest
+## The warp: bands by distance, the river floor, hand moves and the fold test.
+## Rivers and anchors are built in the test, in real metres from an origin at 40 N, 80 W.
+
+const SMALL := "res://test/fixtures/map_small"
+const REAL := "res://data/map/reference"
+const LAT := 40.0
+const LON := -80.0
+const ONE_SECTOR: Array = [{"bearing_deg": 0.0, "city_radius_real_m": 9000.0, "outer_factor": 0.2}]
+const TWO_SECTORS: Array = [{"bearing_deg": 0.0, "city_radius_real_m": 6000.0, "outer_factor": 0.8},
+	{"bearing_deg": 180.0, "city_radius_real_m": 9000.0, "outer_factor": 0.2}]
+## A river 300 m wide along the bearing 90, from 2500 m to 8500 m out: all in the city band.
+const NARROW_WEST := 2500.0
+const NARROW_EAST := 8500.0
+const NARROW_HALF := 150.0
+
+var _narrow: MapWarp    # the river above and nothing else
+
+func before_all() -> void:
+	_narrow = _make([_rect(NARROW_WEST, -NARROW_HALF, NARROW_EAST, NARROW_HALF)])
+
+# --- Building a map in the test ---
+
+## A place given in real metres as the table writes it, to its millionth of a degree.
+func _ll(p: Vector2) -> Array:
+	return [snappedf(LAT - rad_to_deg(p.y / MapGeo.EARTH_RADIUS_M), 0.000001),
+		snappedf(LON + rad_to_deg(p.x / (MapGeo.EARTH_RADIUS_M * cos(deg_to_rad(LAT)))), 0.000001)]
+
+func _rect(west: float, north: float, east: float, south: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(west, north), Vector2(east, north), Vector2(east, south), Vector2(west, south)])
+
+func _reference(shores: Array) -> MapReference:
+	if shores.is_empty():
+		return MapReference.from_tables({})
+	var polygons := []
+	for shore: PackedVector2Array in shores:
+		var ring := []
+		for p in shore:
+			ring.append(_ll(p))
+		ring.append(_ll(shore[0]))
+		polygons.append(ring)
+	return MapReference.from_tables({"water": {"source": "test", "items": [
+		{"id": "river:a", "name": "A", "polygons": polygons, "islands": []}]}})
+
+func _anchor(id: String, at: Vector2, move: Vector2 = Vector2.ZERO) -> Dictionary:
+	var anchor := {"id": id, "name": id, "kind": "landmark", "ref": "hand", "real": _ll(at),
+		"height_real_m": 200.0, "source": "hand: made up for the test"}
+	if move != Vector2.ZERO:
+		anchor["move"] = {"dx": move.x, "dz": move.y, "reason": "made up for the test"}
+	return anchor
+
+func _data(ref: MapReference, anchors: Array, sectors: Array, lat: float = LAT, lon: float = LON, city: float = 0.25) -> MapData:
+	var data := MapData.from_tables({"map": {
+		"origin": {"lat": lat, "lon": lon, "source": "made up for the test"},
+		"river_level_real_m": 200.0,
+		"condense": {"centre_radius_real_m": 2000.0, "centre_factor": 0.5, "city_factor": city, "sectors": sectors},
+		"anchors": anchors, "required_places": [], "targets": [], "links": [], "exceptions": []}}, ref)
+	assert_eq(data.errors, PackedStringArray())
+	return data
+
+## Shores are corners in real metres, without the first repeated.
+func _make(shores: Array = [], anchors: Array = [], sectors: Array = ONE_SECTOR) -> MapWarp:
+	var ref := _reference(shores)
+	return MapWarp.make(_data(ref, anchors, sectors), ref)
+
+# --- Measuring ---
+
+## Where the bands alone put a real place: its bearing kept, its distance from radial().
+func _bands(warp: MapWarp, p: Vector2) -> Vector2:
+	if p == Vector2.ZERO:
+		return p
+	return p.normalized() * warp.radial(p.length(), MapGeo.bearing_deg(p))
+
+func _along(from: Vector2, to: Vector2, step: float) -> PackedVector2Array:
+	var line := PackedVector2Array()
+	var pieces := ceili(from.distance_to(to) / step)
+	for i in pieces + 1:
+		line.append(from.lerp(to, float(i) / pieces))
+	return line
+
+## The least and the greatest distance from each of `points` to `line`, both put through `place`.
+func _gaps(points: PackedVector2Array, line: PackedVector2Array, place: Callable) -> Vector2:
+	var placed := PackedVector2Array()
+	for p in line:
+		placed.append(place.call(p))
+	var gaps := Vector2(INF, 0.0)
+	for p in points:
+		var gap := MapGeo.distance_to_polyline(place.call(p), placed)
+		gaps = Vector2(minf(gaps.x, gap), maxf(gaps.y, gap))
+	return gaps
+
+## How far apart two banks are before and after the river floor: [after the bands alone, in the game].
+func _widths(warp: MapWarp, bank: PackedVector2Array, other: PackedVector2Array) -> Array[Vector2]:
+	return [_gaps(bank, other, func(p: Vector2) -> Vector2: return _bands(warp, p)), _gaps(bank, other, warp.to_game)]
+
+# --- Step 1: bands ---
+
+func test_radial_bands_have_the_stated_values() -> void:
+	var warp := _make()
+	assert_almost_eq(warp.radial(1000.0, 77.0), 500.0, 0.01)
+	assert_almost_eq(warp.radial(2000.0, 77.0), 1000.0, 0.01)
+	assert_almost_eq(warp.radial(9000.0, 77.0), 2750.0, 0.01)
+	assert_almost_eq(warp.radial(19000.0, 77.0), 4750.0, 0.01)
+
+func test_sectors_are_interpolated_by_angle() -> void:
+	var warp := _make([], [], TWO_SECTORS)
+	assert_almost_eq(warp.radial(9500.0, 0.0), 4800.0, 0.01)
+	assert_almost_eq(warp.radial(7500.0, 90.0), 2375.0, 0.01)
+	assert_almost_eq(warp.radial(9500.0, 90.0), 3375.0, 0.01)
+	assert_almost_eq(warp.radial(9500.0, 270.0), 3375.0, 0.01)
+
+func test_sectors_may_be_listed_in_any_order_and_wrap_past_north() -> void:
+	var warp := _make([], [], [{"bearing_deg": 350.0, "city_radius_real_m": 8000.0, "outer_factor": 0.4},
+		{"bearing_deg": 30.0, "city_radius_real_m": 4000.0, "outer_factor": 0.2},
+		{"bearing_deg": 190.0, "city_radius_real_m": 6000.0, "outer_factor": 0.3}])
+	# Bearing 10 is half way from 350 to 30: the city ends at 6000 and the outer factor is 0.3.
+	assert_almost_eq(warp.radial(7000.0, 10.0), 1000.0 + 0.25 * 4000.0 + 0.3 * 1000.0, 0.01)
+	assert_almost_eq(warp.radial(7000.0, 370.0), warp.radial(7000.0, 10.0), 0.01)
+	assert_almost_eq(warp.radial(9000.0, 350.0), 1000.0 + 0.25 * 6000.0 + 0.4 * 1000.0, 0.01)
+	assert_almost_eq(warp.radial(9000.0, 190.0), 1000.0 + 0.25 * 4000.0 + 0.3 * 3000.0, 0.01)
+
+func test_radial_is_strictly_increasing_to_40_km_on_every_tenth_degree() -> void:
+	var warp := _make([], [], TWO_SECTORS)
+	var falls := 0
+	for tenth in 3600:
+		var last := 0.0
+		for d in range(250, 40001, 250):
+			var at := warp.radial(d, tenth / 10.0)
+			if at <= last:
+				falls += 1
+			last = at
+	assert_eq(falls, 0)
+
+func test_radial_is_continuous_where_the_bands_meet() -> void:
+	var warp := _make([], [], TWO_SECTORS)
+	for bearing: float in [0.0, 45.0, 90.0, 180.0, 300.0]:
+		for d: float in [2000.0, 6000.0, 6750.0, 7500.0, 9000.0]:
+			assert_almost_eq(warp.radial(d + 0.01, bearing) - warp.radial(d - 0.01, bearing), 0.0, 0.02)
+
+func test_bands_keep_the_bearing() -> void:
+	var warp := _make([], [], TWO_SECTORS)
+	for i in 12:
+		var real := Vector2.from_angle(i * TAU / 12.0 + 0.1) * (700.0 + 1700.0 * i)
+		var game := warp.to_game(real)
+		assert_almost_eq(MapGeo.bearing_deg(game), MapGeo.bearing_deg(real), 0.001)
+		assert_almost_eq(game.length(), warp.radial(real.length(), MapGeo.bearing_deg(real)), 0.01)
+
+func test_step_1_alone_is_not_the_same_across_and_along_a_bearing() -> void:
+	# Expected of the bands, and here so that nobody "fixes" it: past the centre a stretch that
+	# points at the origin is shrunk by the band's factor, and one that lies across by more or less.
+	var warp := _make()
+	var along := warp.to_game(Vector2(5150.0, 0.0)).distance_to(warp.to_game(Vector2(4850.0, 0.0)))
+	var across := warp.to_game(Vector2(5000.0, 150.0)).distance_to(warp.to_game(Vector2(5000.0, -150.0)))
+	assert_almost_eq(along, 75.0, 0.01, "300 m along the bearing")
+	assert_almost_eq(across, 105.0, 0.1, "300 m across the bearing")
+
+# --- Step 2: the river floor ---
+
+func test_a_narrow_river_is_widened_to_the_floor() -> void:
+	var north := _along(Vector2(3500.0, -NARROW_HALF), Vector2(7500.0, -NARROW_HALF), 100.0)
+	var south := _along(Vector2(3000.0, NARROW_HALF), Vector2(8000.0, NARROW_HALF), 5.0)
+	var widths := _widths(_narrow, north, south)
+	assert_lt(widths[0].y, 150.0, "after the bands alone the river is under the floor")
+	assert_gt(widths[0].x, 90.0)
+	assert_gte(widths[1].x, 150.0)
+	assert_lte(widths[1].y, 151.0)
+	# And from the other bank.
+	widths = _widths(_narrow, _along(Vector2(3500.0, NARROW_HALF), Vector2(7500.0, NARROW_HALF), 100.0),
+		_along(Vector2(3000.0, -NARROW_HALF), Vector2(8000.0, -NARROW_HALF), 5.0))
+	assert_gte(widths[1].x, 150.0)
+	assert_lte(widths[1].y, 151.0)
+
+func test_the_two_banks_are_pushed_the_same_distance_about_the_middle() -> void:
+	for x: float in [4000.0, 5500.0, 7000.0]:
+		var north := Vector2(x, -NARROW_HALF)
+		var south := Vector2(x, NARROW_HALF)
+		var north_push := _narrow.to_game(north) - _bands(_narrow, north)
+		var south_push := _narrow.to_game(south) - _bands(_narrow, south)
+		assert_gt(north_push.length(), 10.0)
+		assert_lt(north_push.y, 0.0, "the north bank goes north")
+		assert_almost_eq(north_push.length(), south_push.length(), 0.2)
+		# Each bank is pushed square to itself, and after the bands the two are a degree off parallel:
+		# the middle stays where it is across the river and slips well under a metre along it.
+		var middle := _narrow.to_game(Vector2(x, 0.0)) - _bands(_narrow, Vector2(x, 0.0))
+		assert_almost_eq(middle.y, 0.0, 0.01)
+		assert_almost_eq(middle.x, 0.0, 0.5)
+
+func test_a_wide_river_is_left_alone() -> void:
+	# 320 m wide in the centre band: 160 m after the bands alone.
+	var warp := _make([_rect(-1500.0, 400.0, 1500.0, 720.0)])
+	var widths := _widths(warp, _along(Vector2(-1000.0, 400.0), Vector2(1000.0, 400.0), 100.0),
+		_along(Vector2(-1500.0, 720.0), Vector2(1500.0, 720.0), 5.0))
+	assert_almost_eq(widths[0].x, 160.0, 0.1)
+	for p: Vector2 in [Vector2(0.0, 400.0), Vector2(700.0, 720.0), Vector2(-1500.0, 560.0), Vector2(300.0, 560.0),
+			Vector2(0.0, 300.0), Vector2(-900.0, 800.0), Vector2(1600.0, 500.0), Vector2.ZERO]:
+		assert_almost_eq(warp.to_game(p), _bands(warp, p), Vector2(0.01, 0.01), str(p))
+
+func test_the_push_fades_out_by_400_m() -> void:
+	var bank := _along(Vector2(3000.0, -NARROW_HALF), Vector2(8000.0, -NARROW_HALF), 5.0)
+	var placed := PackedVector2Array()
+	for p in bank:
+		placed.append(_bands(_narrow, p))
+	var pushes := {}    # metres from the bank after the bands alone, to the nearest 50 -> how far the point was pushed
+	for north in range(0, 2001, 10):
+		var p := Vector2(5500.0, -NARROW_HALF - north)
+		var from_bank := MapGeo.distance_to_polyline(_bands(_narrow, p), placed)
+		var pushed := _narrow.to_game(p).distance_to(_bands(_narrow, p))
+		if from_bank >= 450.0:
+			assert_almost_eq(pushed, 0.0, 0.01, "%d m from the bank" % from_bank)
+		pushes[snappedi(roundi(from_bank), 50)] = pushed
+	assert_gt(pushes[0], 15.0, "the bank itself is pushed")
+	assert_gt(pushes[100], 5.0, "and so is the land beside it")
+	assert_lt(pushes[100], pushes[0])
+	assert_lt(pushes[300], pushes[100])
+	assert_true(pushes.has(500), "the walk went far enough")
+
+func test_two_rivers_meeting_at_the_origin_do_not_move_it_or_fold() -> void:
+	var warp := _make([_two_rivers()])
+	assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01))
+	assert_eq(warp.folds(50.0), [] as Array[Vector2])
+	# Both are under the floor after the bands alone, and at it in the game.
+	for side: float in [-1.0, 1.0]:
+		var up := Vector2.from_angle(side * PI / 6.0)
+		var across := up.orthogonal() * -side * 260.0
+		var widths := _widths(warp, _along(up * 600.0, up * 3500.0, 100.0), _along(across + up * 300.0, across + up * 4000.0, 5.0))
+		assert_lt(widths[0].y, 150.0)
+		assert_gte(widths[1].x, 150.0)
+		assert_lte(widths[1].y, 152.0)
+
+## Two rivers 260 m wide that come in from the north-east and the south-east, meet at the origin,
+## which is the tip of the land between them, and run on west together.
+func _two_rivers() -> PackedVector2Array:
+	var north_east := Vector2.from_angle(-PI / 6.0)
+	var south_east := Vector2.from_angle(PI / 6.0)
+	var far_north := north_east.orthogonal() * 260.0
+	var far_south := south_east.orthogonal() * -260.0
+	return PackedVector2Array([Vector2.ZERO, north_east * 5000.0, far_north + north_east * 5000.0, far_north,
+		Vector2(-3000.0, far_north.y), Vector2(-3000.0, far_south.y), far_south, far_south + south_east * 5000.0,
+		south_east * 5000.0])
+
+func test_a_river_bend_is_widened_and_does_not_fold() -> void:
+	# A half ring 300 m wide about (5000, 1000), bending through the north.
+	var centre := Vector2(5000.0, 1000.0)
+	var shore := PackedVector2Array()
+	var inner := PackedVector2Array()
+	var outer := PackedVector2Array()
+	for step in 181:
+		var out := Vector2.from_angle(PI + deg_to_rad(step))
+		inner.append(centre + out * 1500.0)
+		outer.append(centre + out * 1800.0)
+	shore.append_array(inner)
+	outer.reverse()
+	shore.append_array(outer)
+	var warp := _make([shore])
+	# Measured between the corners of the shore, well away from the ends of the river.
+	var widths := _widths(warp, inner.slice(30, 151), outer)
+	assert_lt(widths[0].y, 150.0)
+	assert_gte(widths[1].x, 150.0)
+	assert_lte(widths[1].y, 151.0)
+	assert_eq(warp.folds(50.0), [] as Array[Vector2])
+
+func test_an_inlet_is_not_widened() -> void:
+	# The narrow river with a creek mouth 40 m wide running 300 m into its north bank.
+	var warp := _make([PackedVector2Array([Vector2(NARROW_WEST, -NARROW_HALF), Vector2(5000.0, -NARROW_HALF),
+		Vector2(5000.0, -450.0), Vector2(5040.0, -450.0), Vector2(5040.0, -NARROW_HALF),
+		Vector2(NARROW_EAST, -NARROW_HALF), Vector2(NARROW_EAST, NARROW_HALF), Vector2(NARROW_WEST, NARROW_HALF)])])
+	for north: float in [-160.0, -200.0, -300.0, -440.0]:
+		var west := Vector2(5000.0, north)
+		var east := Vector2(5040.0, north)
+		var before := _bands(warp, west).distance_to(_bands(warp, east))
+		var after := warp.to_game(west).distance_to(warp.to_game(east))
+		assert_almost_eq(after, before, 2.0, "the creek at %d" % north)
+	# The river beside it is still widened, and the creek goes with its bank.
+	for x: float in [4500.0, 4900.0, 5140.0, 5500.0]:
+		var widths := _widths(warp, PackedVector2Array([Vector2(x, -NARROW_HALF)]),
+			_along(Vector2(3000.0, NARROW_HALF), Vector2(8000.0, NARROW_HALF), 5.0))
+		assert_gte(widths[1].x, 150.0, "the river at %d" % x)
+		assert_lte(widths[1].y, 151.0, "the river at %d" % x)
+	assert_gt((warp.to_game(Vector2(5000.0, -200.0)) - _bands(warp, Vector2(5000.0, -200.0))).length(), 10.0)
+	assert_eq(warp.folds(50.0), [] as Array[Vector2])
+
+func test_a_jog_and_a_tooth_in_a_bank_do_not_stop_the_widening() -> void:
+	# The narrow river, with its north bank stepping 40 m back at 5000 and a point of land 20 m
+	# long sticking out of it at 6510: the small shapes a real shore is full of.
+	var warp := _make([PackedVector2Array([Vector2(NARROW_WEST, -NARROW_HALF), Vector2(5000.0, -NARROW_HALF),
+		Vector2(5000.0, -190.0), Vector2(6500.0, -190.0), Vector2(6510.0, -170.0), Vector2(6520.0, -190.0),
+		Vector2(NARROW_EAST, -190.0), Vector2(NARROW_EAST, NARROW_HALF), Vector2(NARROW_WEST, NARROW_HALF)])])
+	var south := _along(Vector2(3000.0, NARROW_HALF), Vector2(8000.0, NARROW_HALF), 5.0)
+	for p: Vector2 in [Vector2(4500.0, -150.0), Vector2(4950.0, -150.0), Vector2(4995.0, -150.0), Vector2(5050.0, -190.0),
+			Vector2(5500.0, -190.0), Vector2(6450.0, -190.0), Vector2(6510.0, -170.0), Vector2(6570.0, -190.0)]:
+		var widths := _widths(warp, PackedVector2Array([p]), south)
+		assert_lt(widths[0].x, 150.0, str(p))
+		assert_gte(widths[1].x, 150.0, str(p))
+		assert_lt(widths[1].x, 160.0, str(p))
+	assert_eq(warp.folds(25.0), [] as Array[Vector2])
+
+func test_a_very_narrow_river_is_widened_without_folding() -> void:
+	# 100 m wide: under 35 m after the bands, so each bank goes back about 60 m.
+	var warp := _make([_rect(3000.0, -50.0, 8000.0, 50.0)])
+	var widths := _widths(warp, _along(Vector2(4000.0, -50.0), Vector2(7000.0, -50.0), 100.0),
+		_along(Vector2(3500.0, 50.0), Vector2(7500.0, 50.0), 5.0))
+	assert_lt(widths[0].y, 40.0)
+	assert_gte(widths[1].x, 150.0)
+	assert_lte(widths[1].y, 151.0)
+	# The land behind a bank goes with its own bank, not with the one across the water.
+	var bank := Vector2(5500.0, -50.0)
+	var behind := Vector2(5500.0, -350.0)
+	var bank_push := warp.to_game(bank) - _bands(warp, bank)
+	var behind_push := warp.to_game(behind) - _bands(warp, behind)
+	assert_lt(bank_push.y, -50.0)
+	assert_lt(behind_push.y, 0.6 * bank_push.y, "about 85 m behind the bank in the game")
+	assert_eq(warp.folds(25.0), [] as Array[Vector2])
+
+func test_the_end_of_a_river_is_not_a_bank() -> void:
+	# The line that closes the river's east end is pushed neither up the river nor down it.
+	for north: float in [-NARROW_HALF, -75.0, 0.0, 75.0, NARROW_HALF]:
+		var p := Vector2(NARROW_EAST, north)
+		assert_almost_eq(_narrow.to_game(p).x, _bands(_narrow, p).x, 2.0, str(p))
+	var middle := Vector2(NARROW_EAST, 0.0)
+	assert_almost_eq(_narrow.to_game(middle), _bands(_narrow, middle), Vector2(1.0, 1.0))
+	assert_eq(_narrow.folds(50.0), [] as Array[Vector2])
+
+func test_the_small_map_keeps_its_origin_and_does_not_fold() -> void:
+	var ref := MapReference.load_from(SMALL + "/reference")
+	var data := MapData.load_from(SMALL, ref)
+	assert_eq(data.errors, PackedStringArray())
+	var warp := MapWarp.make(data, ref)
+	assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01))
+	assert_eq(warp.folds(100.0), [] as Array[Vector2])
+	assert_eq(warp.banks_game().size(), 1)
+	assert_eq(warp.islands_game().size(), 1)
+	for entry in warp.channel_widths():
+		assert_gte(entry["width_game"], 150.0, str(entry))
+
+# --- Step 3: hand moves ---
+
+func test_a_moved_anchor_lands_exactly_where_it_was_sent() -> void:
+	# Beside the narrow river, so the river floor has moved it first.
+	var at := Vector2(5000.0, -200.0)
+	var river := [_rect(NARROW_WEST, -NARROW_HALF, NARROW_EAST, NARROW_HALF)]
+	var unmoved := _make(river, [_anchor("a", at)])
+	var moved := _make(river, [_anchor("a", at, Vector2(120.0, -50.0))])
+	assert_gt(unmoved.to_game(at).distance_to(_bands(unmoved, at)), 5.0, "the river floor moves it")
+	assert_almost_eq(moved.to_game(at), unmoved.to_game(at) + Vector2(120.0, -50.0), Vector2(0.01, 0.01))
+
+func test_an_unmoved_anchor_stays_put_beside_a_moved_one() -> void:
+	var moved := Vector2(3000.0, 0.0)
+	var beside := Vector2(3000.0, 600.0)
+	var warp := _make([], [_anchor("a", moved, Vector2(100.0, 50.0)), _anchor("b", beside)])
+	assert_lt(_bands(warp, moved).distance_to(_bands(warp, beside)), 300.0)
+	assert_almost_eq(warp.to_game(moved), _bands(warp, moved) + Vector2(100.0, 50.0), Vector2(0.01, 0.01))
+	assert_almost_eq(warp.to_game(beside), _bands(warp, beside), Vector2(0.01, 0.01))
+	# Between them the ground follows: less than the move, more than nothing.
+	var between := Vector2(3000.0, 300.0)
+	var dragged := warp.to_game(between).distance_to(_bands(warp, between))
+	assert_gt(dragged, 5.0)
+	assert_lt(dragged, 100.0)
+
+func test_a_point_far_from_any_move_does_not_move() -> void:
+	var warp := _make([], [_anchor("a", Vector2(3000.0, 0.0), Vector2(100.0, 50.0)), _anchor("b", Vector2(3000.0, 600.0))])
+	# 650 m in the game from the moved anchor, and farther.
+	for p: Vector2 in [Vector2(5600.0, 0.0), Vector2(600.0, 0.0), Vector2(3000.0, -2600.0), Vector2(-4000.0, 9000.0)]:
+		assert_gt(_bands(warp, p).distance_to(_bands(warp, Vector2(3000.0, 0.0))), 600.0)
+		assert_almost_eq(warp.to_game(p), _bands(warp, p), Vector2(0.01, 0.01), str(p))
+
+func test_no_folds_with_a_river_and_three_moves() -> void:
+	var warp := _make([_rect(NARROW_WEST, -NARROW_HALF, NARROW_EAST, NARROW_HALF)], [
+		_anchor("a", Vector2(5000.0, -400.0), Vector2(60.0, -80.0)),
+		_anchor("b", Vector2(6500.0, 1500.0), Vector2(-120.0, 40.0)),
+		_anchor("c", Vector2(-1000.0, 800.0), Vector2(0.0, 150.0)),
+		_anchor("d", Vector2(4000.0, 900.0))])
+	assert_eq(warp.folds(100.0), [] as Array[Vector2])
+
+func test_a_move_that_drags_a_place_across_its_neighbour_is_reported_as_a_fold() -> void:
+	# In the centre band the two are 100 m apart in the game, and the first is sent 300 m east, past the second.
+	var warp := _make([], [_anchor("a", Vector2(600.0, 600.0), Vector2(300.0, 0.0)), _anchor("b", Vector2(800.0, 600.0))])
+	var folds := warp.folds(100.0)
+	assert_gt(folds.size(), 0)
+	for at in folds:
+		assert_lt(at.distance_to(Vector2(700.0, 600.0)), 1500.0, "the fold is reported where it is")
+
+# --- What later tasks use ---
+
+func test_a_line_is_given_more_points_before_it_is_warped() -> void:
+	var from := Vector2(4000.0, -3000.0)
+	var to := Vector2(5000.0, -3000.0)
+	var line := _narrow.line_to_game(PackedVector2Array([from, to]))
+	assert_eq(line.size(), 41, "1000 m in stretches of 25 m")
+	for i in line.size():
+		assert_almost_eq(line[i], _narrow.to_game(from.lerp(to, i / 40.0)), Vector2(0.01, 0.01))
+	assert_eq(_narrow.line_to_game(PackedVector2Array([from, to]), 400.0).size(), 4)
+	assert_eq(_narrow.line_to_game(PackedVector2Array([from])), PackedVector2Array([_narrow.to_game(from)]))
+	assert_eq(_narrow.line_to_game(PackedVector2Array()), PackedVector2Array())
+	var outline := _narrow.line_to_game(PackedVector2Array([from, to, Vector2(4500.0, -2500.0), from]), 100.0)
+	assert_eq(outline[0], outline[outline.size() - 1], "a closed outline stays closed")
+
+func test_banks_and_islands_come_out_warped_and_are_kept() -> void:
+	var banks := _narrow.banks_game()
+	assert_eq(banks.size(), 1)
+	assert_eq(banks[0][0], banks[0][banks[0].size() - 1])
+	assert_gt(banks[0].size(), 400, "more points than the four corners")
+	# Every point of it is at the floor or wider from the far bank, or at the river's end.
+	var north := PackedVector2Array()
+	var south := PackedVector2Array()
+	for p in banks[0]:
+		if p.x > 1500.0 and p.x < 2300.0 and p.y < 0.0:
+			north.append(p)
+		elif p.x > 1500.0 and p.x < 2300.0:
+			south.append(p)
+	assert_gt(north.size(), 50)
+	for p in north:
+		assert_almost_eq(MapGeo.distance_to_polyline(p, south), 150.5, 0.5)
+	assert_eq(_narrow.islands_game(), [] as Array[PackedVector2Array])
+	assert_same(_narrow.banks_game(), banks)
+
+func test_channel_widths_lists_the_cross_sections_measured() -> void:
+	var entries := _narrow.channel_widths()
+	assert_gt(entries.size(), 100)
+	var middle := 0
+	for entry in entries:
+		assert_eq(entry.keys(), ["at_real", "at_game", "width_real", "width_step1", "width_game"])
+		var at: Vector2 = entry["at_real"]
+		assert_almost_eq(entry["at_game"], _narrow.to_game(at), Vector2(0.01, 0.01))
+		if at.x > 3500.0 and at.x < 7500.0:
+			middle += 1
+			assert_almost_eq(at.y, 0.0, 1.0, "half way across")
+			assert_almost_eq(entry["width_real"], 300.0, 0.5)
+			assert_almost_eq(entry["width_step1"], 300.0 * _narrow.radial(at.x, 90.0) / at.x, 0.5)
+			assert_almost_eq(entry["width_game"], 150.5, 0.5)
+	assert_gt(middle, 100)
+	assert_same(_narrow.channel_widths(), entries)
+
+func test_a_map_with_no_water_and_no_anchors_has_nothing_to_fold() -> void:
+	var warp := _make()
+	assert_eq(warp.folds(100.0), [] as Array[Vector2])
+	assert_eq(warp.banks_game(), [] as Array[PackedVector2Array])
+	assert_eq(warp.channel_widths(), [] as Array[Dictionary])
+	assert_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO)
+
+# --- The real shore ---
+
+func test_the_real_rivers_come_out_wide_enough_and_unfolded() -> void:
+	var ref := MapReference.load_from(REAL)
+	var data := _data(ref, [], ONE_SECTOR, 40.441559, -80.013367, 0.3)
+	var started := Time.get_ticks_msec()
+	var warp := MapWarp.make(data, ref)
+	var folds := warp.folds(100.0)
+	var took := (Time.get_ticks_msec() - started) / 1000.0
+	assert_eq(folds, [] as Array[Vector2])
+	assert_lt(took, 30.0, "make and the fold test, in seconds")
+	assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01))
+	var in_city := 0
+	var too_narrow: Array[Dictionary] = []
+	var widened: Array[Dictionary] = []
+	for entry in warp.channel_widths():
+		if entry["at_real"].length() >= 9000.0:
+			continue
+		in_city += 1
+		if entry["width_game"] < 150.0:
+			too_narrow.append(entry)
+		if entry["width_step1"] >= 150.0 and entry["width_game"] > entry["width_step1"] + 1.0:
+			widened.append(entry)
+	assert_gt(in_city, 500)
+	assert_eq(too_narrow, [] as Array[Dictionary], "narrower than the floor inside the city")
+	assert_eq(widened, [] as Array[Dictionary], "wide enough already, and widened by more than a metre")
