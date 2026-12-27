@@ -390,6 +390,15 @@ Each is the designer's call and was told to the owner with the plan.
 - **A road in the reference is one of its two carriageways, whole. [Call]** Ramps have no
   names in the Census file, so roads that meet by a ramp do not touch in the reference; the
   map file declares each such join.
+- **Roads are graded into the hills, as real ones are. [Call]** On the condensed ground, with
+  heights halved and streets shrunk to about a fifth, 510 of 2,277 measured 25 m stretches of
+  the real main roads are steeper than their caps (bridges, tunnels and the shore left out).
+  So a road's height does not follow the ground exactly: it cuts into a rise and fills a dip,
+  by the least it can, to stay within its cap. The caps of 5.2 are unchanged. A road that
+  would need more than 10 m of cut or fill (parkways and ramps) or 6 m (every other kind)
+  fails the slope check, with the place named, and is then re-routed, given its own height,
+  put on a bridge or in a tunnel, or listed as an exception. Shaping the ground beside a
+  graded road belongs to 2b.
 
 ## 12. Left to the builder
 
