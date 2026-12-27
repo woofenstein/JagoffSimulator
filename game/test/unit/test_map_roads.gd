@@ -64,6 +64,11 @@ func _roads(roads: Array, places: Dictionary = {}) -> MapRoads:
 	assert_eq(data.errors, PackedStringArray())
 	return MapRoads.make(data, MapWarp.make(data, ref))
 
+## The places listed for one pair.
+func _pair_places(roads: MapRoads, a: StringName, b: StringName) -> Array:
+	return roads.unjoined_crossings().filter(func(e: Dictionary) -> bool: return e["a"] == a and e["b"] == b) \
+		.map(func(e: Dictionary) -> Variant: return e["at"])
+
 ## Asserts that the listed crossings are these places, in this order.
 func _assert_listed(roads: MapRoads, places: Array[Vector2], within: float = NEAR) -> void:
 	var listed := roads.unjoined_crossings()
@@ -295,6 +300,45 @@ func test_a_third_road_in_the_middle_of_a_joined_stretch_is_reached_from_both_wi
 		{"a_west": Vector2(-100, 50), "c_end": Vector2(500, 100)})
 	assert_almost_eq(roads.route_length(&"a_west", &"c_end"), Vector2(100, 50).length() + 600.0, 0.5)
 
+func test_a_joined_stretch_a_stride_apart_can_be_left_all_along_it() -> void:
+	# b runs 1 m beside a for 280 m, and c leaves b half way. Both ways round, in the file and on the ground.
+	var a := _road("a", "main", [-100, 50, 0, 0, 300, 0, 400, 50])
+	var c := _road("c", "main", [150, 1, 150, 101], {"joins": [{"with": "b"}], "passes": [{"with": "a", "how": "over"}]})
+	for b: Array in [[-100, -50, 0, 0, 10, 1, 290, 1, 300, 0, 400, -50], [400, -50, 300, 0, 290, 1, 10, 1, 0, 0, -100, -50]]:
+		for a_first: bool in [true, false]:
+			var other := _road("b", "main", b, _join("a"))
+			var roads := _roads([a, other, c] if a_first else [other, a, c],
+				{"on_a": Vector2(150, -20), "a_west": Vector2(-100, 50), "c_end": Vector2(150, 101)})
+			_assert_listed(roads, [])
+			# From on_a it drives to the next junction, and at the worst back again.
+			assert_between(roads.route_length(&"on_a", &"c_end"), 99.0, 113.0)
+			assert_almost_eq(roads.route_length(&"a_west", &"c_end"), Vector2(100, 50).length() + 250.0, 1.0)
+
+func test_a_joined_stretch_has_no_junction_on_a_bridge() -> void:
+	var b := _road("b", "main", [-100, -50, 0, 0, 10, 1, 100, 1, 200, 1, 290, 1, 300, 0, 400, -50], _span(3, 4).merged(_join("a")))
+	var roads := _roads([_road("a", "main", [-100, 50, 0, 0, 300, 0, 400, 50]), b])
+	var off := 0
+	for junction in roads.junctions:
+		off += int(not roads.roads[1].in_span(junction.b_m, 0.1))
+	assert_eq(off, roads.junctions.size())
+	assert_gt(off, 20)
+
+func test_crossings_close_on_one_road_and_not_on_the_other_are_all_joined() -> void:
+	# b goes 2.5 m over a and back in a narrow spike: the crossings are 0.1 m apart on a and 5 m on b.
+	for b_first: bool in [false, true]:
+		var a := _road("a", "main", [-100, 0, 100, 0])
+		var b := _road("b", "main", [-2, -100, 0, 2.5, 2, -100], _join("a"))
+		var roads := _roads([b, a] if b_first else [a, b])
+		for crossing: float in [100.0, 105.0]:
+			assert_true(roads.junctions.any(func(j: MapRoads.Junction) -> bool: return absf((j.a_m if b_first else j.b_m) - crossing) < 0.3), str(crossing))
+
+func test_roads_that_part_between_two_touches_are_not_one_stretch() -> void:
+	# One is straight for the 2.5 m between the touches, and the other goes 50 m out and back.
+	var straight := _road("s", "main", [-100, 0, 100, 0])
+	var out_and_back := _road("t", "main", [0, -50, 0, 50, 2.5, 50, 2.5, -50])
+	_assert_listed(_roads([straight, out_and_back]), [Vector2(0, 0), Vector2(2.5, 0)])
+	_assert_listed(_roads([out_and_back, straight]), [Vector2(0, 0), Vector2(2.5, 0)])
+
 func test_a_shared_stretch_over_a_bridge_is_one_stretch() -> void:
 	# Both ends of the bridge are on the stretch, and what is on the bridge is not looked at.
 	var b := _road("b", "main", [-100, -50, 0, 0, 80, 0, 120, 0, 200, 0, 300, -50], _span(2, 3))
@@ -331,6 +375,28 @@ func test_an_undeclared_road_that_ends_just_past_a_crossing_is_listed_once() -> 
 	# An end that touches, and one just past the end of a shared stretch.
 	_assert_listed(_roads([_road("a", "main", [-100, 0, 100, 0]), _road("b", "main", [30, 0, 30, 100])]), [Vector2(30, 0)])
 	_assert_listed(_roads([_road("a", "main", [-100, 0, 300, 0]), _road("b", "main", [0, 100, 0, 0, 200, 0, 205, 8])]), [Vector2(0, 0)])
+
+func test_an_end_of_the_first_road_just_past_a_crossing_is_listed_once() -> void:
+	var a := _road("a", "main", [30, -6, 30, 100])
+	_assert_listed(_roads([a, _road("b", "main", [-100, 0, 100, 0])]), [Vector2(30, 0)])
+	assert_eq(_roads([a, _road("b", "main", [-100, 0, 100, 0], _join("a"))]).junctions.size(), 1)
+
+func test_an_end_far_along_its_own_road_from_a_crossing_counts_though_the_other_road_is_near_there() -> void:
+	# The road crosses at (0, 0), goes round, and ends 10 m from the other 12 m from the crossing.
+	var round := [100, -100, 0, 0, -60, 60, -60, 120, 60, 120, 60, 10, 12, 10]
+	var straight := [-200, 0, 200, 0]
+	for list: Array in [[_road("a", "main", round), _road("b", "main", straight)], [_road("a", "main", straight), _road("b", "main", round)]]:
+		_assert_listed(_roads(list), [Vector2(0, 0), Vector2(12, 10)])
+
+func test_a_loop_that_starts_and_ends_at_one_place_beside_another_road_is_listed_once_with_it() -> void:
+	for gap: float in [0.0, 8.0]:
+		var ring := [30, gap, 80, gap + 60, 30, gap + 120, -20, gap + 60, 30, gap]
+		var list: Array = [_road("a", "main", [-100, 0, 100, 0]), _road("b", "main", ring)]
+		assert_eq(_pair_places(_roads(list), &"a", &"b").size(), 1, str(gap))
+		list[1].merge(_join("a"))
+		var joined := _roads(list)
+		assert_eq(_pair_places(joined, &"a", &"b").size(), 0)
+		assert_eq(joined.junctions.size(), 2, "a route can take the ring either way")
 
 func test_a_near_miss_and_a_crossing_elsewhere_are_two() -> void:
 	_assert_listed(_roads([_road("a", "main", [-100, 0, 500, 0]), _road("b", "main", [0, -100, 0, 80, 300, 80, 300, 10])]),
@@ -404,9 +470,87 @@ func test_every_declared_join_makes_a_junction_or_is_listed() -> void:
 		list[1].merge(_join("a"))
 		var roads := _roads(list)
 		made += int(roads.junctions.size() > 0)
-		silent += int((roads.junctions.size() > 0) == (roads.unjoined_crossings().size() > 0))
+		silent += int((roads.junctions.size() > 0) == (_pair_places(roads, &"a", &"b").size() > 0))
 	assert_eq(silent, 0)
 	assert_between(made, 10, 50, "some make one and some do not")
+
+# --- A road that meets itself ---
+
+## The places a road alone on its map is listed at.
+func _own_places(points: Array, more: Dictionary = {}) -> Array:
+	var roads := _roads([_road("a", "main", points, more)])
+	for entry in roads.unjoined_crossings():
+		assert_eq(entry["a"], &"a")
+		assert_eq(entry["b"], &"a")
+	return _pair_places(roads, &"a", &"a")
+
+func _back(points: Array) -> Array:
+	var out := []
+	for i in range(points.size() - 2, -1, -2):
+		out.append_array([points[i], points[i + 1]])
+	return out
+
+func test_a_road_that_meets_itself_is_listed_once_at_the_place() -> void:
+	var cases := {
+		"a ring": [[0, 0, 200, 0, 200, 200, 0, 200, 0, 0], Vector2(0, 0)],
+		"a round ring": [_arc(127.0, 360.0, 5.0), Vector2(127, 0)],
+		"a small ring": [_arc(12.0, 360.0, 30.0), Vector2(12, 0)],
+		"a ring that overshoots": [[0, 0, 200, 0, 200, 200, 0, 200, 0, -6], Vector2(0, 0)],
+		"a figure of eight": [[-100, -100, 100, 100, 100, -100, -100, 100], Vector2(0, 0)],
+		"a small loop": [[-100, 0, 10, 0, 10, 10, 0, 10, 0, -100], Vector2(0, 0)],
+		"a loop back to its own middle": [[-200, 0, 100, 0, 100, 100, 0, 100, 0, 0], Vector2(0, 0)],
+		"two bends that touch": [[-100, 100, 0, 0, 100, 100, 200, 0, 100, -100, 0, 0, -100, -100], Vector2(0, 0)],
+		"a street driven twice": [[-100, 0, 0, 0, 200, 0, 200, 100, 0, 100, 0, 0, 200, 0, 300, -100], Vector2(0, 0)],
+		"out and back on one line": [[0, 0, 200, 0, 0, 0], null],
+	}
+	for name: String in cases:
+		for points: Array in [cases[name][0], _back(cases[name][0])]:
+			var places := _own_places(points)
+			assert_eq(places.size(), 1, "%s: %s" % [name, places])
+			if places.size() == 1 and cases[name][1] != null and name != "a street driven twice":
+				assert_lt(cases[name][1].distance_to(places[0]), NEAR, name)
+
+func test_a_road_that_ends_near_its_own_line_is_listed_at_that_end() -> void:
+	var cases := {
+		"a ring not quite closed": [[0, 0, 200, 0, 200, 200, 0, 200, 0, 10], [Vector2(0, 0), Vector2(0, 10)]],
+		"a loop that stops short of its own middle": [[-200, 0, 100, 0, 100, 100, 0, 100, 0, 12], [Vector2(0, 12)]],
+		"a narrow ring": [[0, 0, 300, 0, 300, 20, 0, 20, 0, 8], [Vector2(0, 0), Vector2(0, 8)]],
+	}
+	for name: String in cases:
+		for points: Array in [cases[name][0], _back(cases[name][0])]:
+			var places := _own_places(points)
+			assert_eq(places.size(), 1, "%s: %s" % [name, places])
+			if places.size() == 1:
+				var ends: Array = cases[name][1]
+				assert_true(ends.any(func(end: Vector2) -> bool: return end.distance_to(places[0]) < NEAR), "%s: %s" % [name, places])
+	assert_eq(_own_places([0, 0, 200, 0, 200, 200, 0, 200, 0, 16]), [], "more than 15 m off")
+	var past := _own_places([-20, 8, 100, 8, 100, 150, -100, 150, -100, 0, 20, 0])
+	assert_eq(past.size(), 2, "both ends, when they run 40 m past each other")
+
+func test_bends_hairpins_and_short_roads_do_not_meet_themselves() -> void:
+	var cases := {
+		"a corner just before the end": [0, 0, 100, 0, 100, 10],
+		"a sharp corner just before the end": [0, 0, 100, 0, 92, 6],
+		"a hairpin that ends beside its other leg": [0, 0, 100, 0, 103, 4, 100, 8, 20, 8],
+		"a hairpin with a bulb": [0, 0, 100, 0, 112, -3, 120, 4, 112, 11, 100, 8, 30, 8],
+		"a very sharp hairpin": [0, 0, 100, 0, 0, 2],
+		"a hairpin 14 m wide": [0, 0, 100, 0, 100, 14, 0, 14],
+		"three legs of a hillside road": [0, 0, 100, 0, 100, 7, 0, 7, 0, 14, 50, 14],
+		"four legs": [0, 0, 100, 0, 100, 5, 0, 5, 0, 10, 100, 10, 100, 15, 40, 15],
+		"steps": [0, 0, 8, 0, 8, 8, 16, 8, 16, 16, 24, 16, 24, 24],
+		"wiggles": [0, 0, 5, 4, 10, 0, 15, 4, 20, 0, 25, 4],
+		"5 m": [0, 0, 5, 0],
+		"5 m with a corner": [0, 0, 3, 0, 3, 2],
+		"a short hairpin": [0, 0, 12, 0, 12, 4, 0, 4],
+		"no length at the start": [0, 0, 0, 0, 40, 0],
+		"a wide bend": _arc(40.0, 200.0, 5.0),
+	}
+	for name: String in cases:
+		for points: Array in [cases[name], _back(cases[name])]:
+			assert_eq(_own_places(points), [], name)
+
+func test_a_road_that_goes_over_itself_on_a_bridge_is_not_listed() -> void:
+	assert_eq(_own_places([-100, 0, -20, 0, 20, 0, 100, 0, 100, 100, 0, 100, 0, -100], _span(1, 2)), [])
 
 # --- Routes ---
 
@@ -429,6 +573,27 @@ func test_an_anchor_joins_a_road_within_150_m() -> void:
 		{"west": Vector2(-100, 0), "near": Vector2(20, 149), "off": Vector2(20, -151)})
 	assert_almost_eq(roads.route_length(&"west", &"near"), 120.0, 0.2, "the way to the road is not counted")
 	assert_eq(roads.drive_time(&"west", &"off"), INF)
+
+func test_of_two_roads_equally_near_a_place_joins_the_first_in_the_file() -> void:
+	# Two roads at a right angle and a place half way between, turned to many angles, so that rounding
+	# would decide which is nearer.
+	var wrong := 0
+	for turn in 24:
+		var way := Vector2.from_angle(turn * 0.27)
+		var corner := Vector2(310.0, 170.0)
+		var one := corner + way * 100.0
+		var two := corner + way.orthogonal() * 100.0
+		var here := corner + (way + way.orthogonal()) * 20.0
+		for swapped: bool in [false, true]:
+			var first := two if swapped else one
+			var second := one if swapped else two
+			var roads := _roads([_road("a", "main", [corner.x, corner.y, first.x, first.y]), _road("b", "main", [second.x, second.y, corner.x, corner.y])],
+				{"here": here, "end": first})
+			wrong += int(roads.drive_time(&"here", &"end") == INF)
+	assert_eq(wrong, 0)
+	# A tie is a tenth of a metre at the most.
+	var near := _roads([_road("a", "main", [0, 10, 100, 10]), _road("b", "main", [0, -9.7, 100, -9.7])], {"here": Vector2(50, 0), "end": Vector2(100, -12)})
+	assert_almost_eq(near.route_length(&"here", &"end"), 50.0, 0.2)
 
 func test_two_places_on_one_road_between_junctions() -> void:
 	var roads := _roads([_road("a", "main", [-100, 0, 300, 0]), _road("b", "main", [0, 0, 0, 100], _join("a")), _road("c", "main", [200, 0, 200, 100], _join("a"))],
@@ -570,23 +735,60 @@ func test_the_small_map_has_no_crossing_left_open_and_a_way_over_the_bridge() ->
 
 # --- The real roads ---
 
-## Every road of the table, nothing declared, at settings the map may use.
-func _real_roads(centre: float, radius: float, city: float) -> Array:
+## Every road of the table at settings the map may use, with nothing declared but what `more` holds for
+## a road's id, and with these roads and routable places added, whose points are in real metres.
+func _real_roads(centre: float, radius: float, city: float, more: Dictionary = {}, added: Array = [], places: Dictionary = {}) -> Array:
 	var ref := MapReference.load_from(REAL)
 	var list := []
 	for item: Dictionary in JSON.parse_string(FileAccess.get_file_as_string(REAL + "/roads.json"))["items"]:
-		list.append({"id": item["id"], "name": item["name"], "kind": "main", "source": item["id"], "lanes_each_way": 1, "points_real": item["line"]})
+		list.append({"id": item["id"], "name": item["name"], "kind": "main", "source": item["id"], "lanes_each_way": 1,
+			"points_real": item["line"]}.merged(more.get(item["id"], {})))
+	for road: Dictionary in added:
+		road["points_real"] = road["points_real"].map(_real_ll)
+		list.append(road)
+	var anchors := []
+	for id: String in places:
+		anchors.append({"id": id, "name": id, "kind": "landmark", "ref": "hand", "real": _real_ll(places[id]), "height_real_m": 220.0,
+			"source": "hand: made up for the test", "routable": true})
 	var data := MapData.from_tables({"map": {
 		"origin": {"lat": REAL_LAT, "lon": REAL_LON, "source": "made up for the test"}, "river_level_real_m": 216.0,
 		"condense": {"centre_radius_real_m": radius, "centre_factor": centre, "city_factor": city,
 			"sectors": [{"bearing_deg": 0.0, "city_radius_real_m": 9000.0, "outer_factor": 0.2}]},
-		"anchors": [], "required_places": [], "targets": [], "links": [], "exceptions": []}, "roads": list}, ref)
+		"anchors": anchors, "required_places": [], "targets": [], "links": [], "exceptions": []}, "roads": list}, ref)
 	assert_eq(data.errors, PackedStringArray())
 	var warp := MapWarp.make(data, ref)
 	var started := Time.get_ticks_msec()
 	var roads := MapRoads.make(data, warp)
 	assert_lt((Time.get_ticks_msec() - started) / 1000.0, 10.0, "seconds")
 	return [roads, data, warp]
+
+func _real_ll(p: Vector2) -> Array:
+	return [REAL_LAT - rad_to_deg(p.y / MapGeo.EARTH_RADIUS_M), REAL_LON + rad_to_deg(p.x / (MapGeo.EARTH_RADIUS_M * cos(deg_to_rad(REAL_LAT))))]
+
+func test_the_stretch_that_carson_street_and_route_837_share_can_be_left_all_along_it() -> void:
+	# A side street leaves Route 837 where Carson Street runs a metre beside it for hundreds of metres.
+	var corner := Vector2(2156.0, 1429.0)
+	for set: Array in [[0.5, 2000.0, 0.2], [0.6, 1500.0, 0.28], [0.5, 1500.0, 0.18]]:
+		var side := {"id": "side", "name": "Side", "kind": "main", "source": "hand: made up for the test", "lanes_each_way": 1,
+			"points_real": [corner, corner + Vector2(0.0, 300.0)], "joins": [{"with": "road:route-837"}], "passes": [{"with": "road:carson-st", "how": "over"}]}
+		var roads: MapRoads = _real_roads(set[0], set[1], set[2], {"road:carson-st": {"joins": [{"with": "road:route-837"}]}}, [side],
+			{"on_carson": corner - Vector2(0.0, 30.0), "side_end": corner + Vector2(0.0, 300.0)})[0]
+		assert_eq(_pair_places(roads, &"road:carson-st", &"road:route-837"), [])
+		var own := MapGeo.polyline_length(roads.line(&"side"))
+		assert_between(roads.route_length(&"on_carson", &"side_end"), own - 1.0, own + 15.0, str(set))
+		var stretch := roads.junctions.filter(func(j: MapRoads.Junction) -> bool: return j.a.id == &"road:carson-st" and j.b.id == &"road:route-837")
+		assert_gt(stretch.size(), 100)
+		var most := 0.0
+		for i in range(1, stretch.size()):
+			var from: MapRoads.Junction = stretch[i - 1]
+			var to: MapRoads.Junction = stretch[i]
+			var parted := false    # past the end of the stretch they part, and cross once more
+			for p in from.b.piece(from.b_m, to.b_m):
+				parted = parted or MapGeo.distance_to_polyline(p, from.a.line) > 2.9
+			if not parted:
+				most = maxf(most, maxf(absf(to.a_m - from.a_m), absf(to.b_m - from.b_m)))
+		gut.p("Carson Street and Route 837 at %s: %d junctions, the largest gap %.1f m" % [set, stretch.size(), most])
+		assert_between(most, 1.0, 20.0)
 
 ## Where two real lines meet, as metres along `a`: every segment of one against every segment of the
 ## other, by which side of each line the other's ends lie on, and every corner both of them have.
@@ -660,6 +862,8 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 			listed.get_or_add([entry["a"], entry["b"]], []).append(entry["at"])
 		var total := 0
 		var near_misses := 0
+		for road in data.roads:
+			assert_eq(_pair_places(roads, road["id"], road["id"]), [], "no road of the table meets itself")
 		for i in data.roads.size():
 			for j in range(i + 1, data.roads.size()):
 				var pair := [data.roads[i]["id"], data.roads[j]["id"]]
