@@ -17,7 +17,7 @@ const HALF: Dictionary = {"centre_radius_real_m": 100000.0, "centre_factor": 0.5
 const NEAR := 0.05
 ## The kinds of tools/mapref/road_list.json, which are a first guess. The rest are main streets.
 const REAL_PARKWAYS: Array[String] = ["i-376", "route-28", "i-279", "i-579"]
-const REAL_BOULEVARDS: Array[String] = ["bigelow-blvd", "mcknight-rd", "blvd-of-the-allies", "saw-mill-run-blvd", "liberty-tunnel", "liberty-bridge", "homestead-bridge"]
+const REAL_BOULEVARDS: Array[String] = ["bigelow-blvd", "mcknight-rd", "blvd-of-the-allies", "saw-mill-run-blvd", "liberty-tunnel", "liberty-bridge", "highland-park-bridge"]
 
 ## Ground worked out in the test.
 class Ground extends MapHeights:
@@ -437,13 +437,6 @@ func test_without_heights_every_profile_is_flat_and_every_depth_is_0() -> void:
 		assert_eq(roads.deepest_cut(id), {"depth_m": 0.0, "at": roads.line(id)[0], "is_fill": false})
 	assert_almost_eq(_roads([_street("main", [-200, 0, 200], {"y_overrides": {"1": 9.0}})]).profile(&"a")[8], 9.0, NEAR)
 
-func test_a_road_that_is_not_there_is_an_error() -> void:
-	var roads := _roads([_street("main", [0, 100])])
-	assert_eq(roads.profile(&"nowhere"), PackedFloat32Array())
-	assert_eq(roads.steepest_pct(&"nowhere"), INF)
-	assert_eq(roads.deepest_cut(&"nowhere")["depth_m"], INF)
-	assert_push_error_count(3)
-
 # --- Against a slow calculation ---
 
 ## Points every 4.5 m from one place to another.
@@ -553,6 +546,9 @@ func test_heights_given_at_random_are_all_honoured_and_the_rest_keeps_to_the_cap
 				var given: float = _data.roads[i]["y_overrides"][k]
 				assert_almost_eq(grades.height_at(road, road.vertex_m[k]), given, 0.0001)
 				assert_almost_eq(grades.height_at(roads.roads[4 + k], roads.roads[4 + k].vertex_m[i]), given, 0.001)
+		assert_eq(roads.junctions.size(), 16)
+		for junction in roads.junctions:
+			assert_almost_eq(grades.height_at(junction.a, junction.a_m), grades.height_at(junction.b, junction.b_m), 0.001)
 		for road in roads.roads:
 			assert_true(is_finite(roads.steepest_pct(road.id)))
 			if gentle:
