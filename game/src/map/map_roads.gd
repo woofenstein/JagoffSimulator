@@ -5,7 +5,7 @@ extends RefCounted
 ## Two roads meet where their lines cross, touch, or run together for a stretch. A meeting is a
 ## junction when the pair is declared joined in the map file; is nothing when they are declared to
 ## pass, or when it is on a bridge or in a tunnel; and is otherwise listed by unjoined_crossings().
-## A joined road whose end stops short of the other by no more than JOIN_REACH_M joins it too.
+## An end that stops short of the other road by no more than JOIN_REACH_M counts as a meeting too.
 ##
 ## A place on a road is given as metres in the game along its line from the line's first point.
 
@@ -16,7 +16,7 @@ const CAP_PCT: Dictionary = {&"parkway": 8.0, &"ramp": 8.0, &"boulevard": 10.0, 
 ## The car's own top speed: no route takes less time than its length at this.
 const TOP_SPEED := 58.34
 
-## A joined road that ends this near the other joins it.
+## A road that ends this near another meets it.
 const JOIN_REACH_M := 15.0
 ## An anchor joins the nearest road within this.
 const ANCHOR_REACH_M := 150.0
@@ -143,8 +143,8 @@ func length_by_kind() -> Dictionary:
 
 ## What the map file leaves open, as {a, b, at}, with `a` before `b` in the file. Where two roads meet
 ## with neither a join nor a pass declared, `at` is the place, or the first along `a` of a stretch they
-## share. Where a join is declared and the two never meet, `at` is null. A joined pair that meets only
-## on a bridge or in a tunnel is not listed, though no route can change between the two.
+## share, or the end that stops short of the other road. Where a join is declared and makes no junction,
+## because the two never meet or do so only on a bridge or in a tunnel, `at` is null.
 func unjoined_crossings() -> Array[Dictionary]:
 	return _unjoined
 
@@ -226,14 +226,14 @@ func _meet(entries: Array[Dictionary]) -> void:
 	var pairs := {}
 	pairs.merge(touches)
 	pairs.merge(joins)
+	pairs.merge(_pairs_near_ends())
 	var in_order := pairs.keys()
 	in_order.sort()
 	for pair: Vector2i in in_order:
 		var a := roads[pair.x]
 		var b := roads[pair.y]
-		var all: PackedVector2Array = touches.get(pair, PackedVector2Array())
-		var open := PackedVector2Array()    # those not on a bridge or in a tunnel
-		for touch in all:
+		var open := PackedVector2Array()    # the touches not on a bridge or in a tunnel
+		for touch: Vector2 in touches.get(pair, PackedVector2Array()):
 			if not a.in_span(touch.x, TOUCH_M) and not b.in_span(touch.y, TOUCH_M):
 				open.append(touch)
 		var meetings := _meetings(a, b, open)
@@ -241,12 +241,28 @@ func _meet(entries: Array[Dictionary]) -> void:
 			var before := junctions.size()
 			for meeting in meetings:
 				_join_along(a, b, meeting, joins[pair])
-			_join_ends(a, b, joins[pair], before)
-			if junctions.size() == before and all.is_empty():
+			for end in _near_ends(a, b, open):
+				_add_junction(a, b, end["a_m"], end["b_m"], joins[pair])
+			if junctions.size() == before:
 				_unjoined.append({"a": a.id, "b": b.id, "at": null})
 		elif not passes.has(pair):
 			for meeting in meetings:
 				_unjoined.append({"a": a.id, "b": b.id, "at": a.at(meeting[0].x)})
+			for end in _near_ends(a, b, open):
+				_unjoined.append({"a": a.id, "b": b.id, "at": end["at"]})
+
+## The pairs that _near_ends() need look at, keyed like _touches(): those with a stretch of one road in
+## a cell that is near an end of the other.
+func _pairs_near_ends() -> Dictionary:
+	var out := {}
+	var reach := Vector2(JOIN_REACH_M, JOIN_REACH_M)
+	for road in roads:
+		for end: Vector2 in [road.line[0], road.line[road.line.size() - 1]]:
+			for cell in _cells_over(end - reach, end + reach):
+				for stretch: Vector2i in _cells.get(cell, []):
+					if stretch.x != road.index:
+						out[_pair(stretch.x, road.index)] = true
+	return out
 
 static func _pair(i: int, j: int) -> Vector2i:
 	return Vector2i(mini(i, j), maxi(i, j))
@@ -327,26 +343,34 @@ func _join_along(a: Road, b: Road, meeting: PackedVector2Array, interchange: boo
 			_add_junction(a, b, touch.x, touch.y, interchange)
 			last = touch.x
 
-## Joins each end of either road to the other road, if that is near and the two have no junction there
-## yet: one of the pair's own, from `first` on, within JOIN_REACH_M of the end along the road. The end
-## that is nearest the other road goes first.
-func _join_ends(a: Road, b: Road, interchange: bool, first: int) -> void:
-	var ends: Array[Array] = []    # of [the gap, whether it is an end of `a`, metres along a, metres along b]
+## The ends of either road that come within JOIN_REACH_M of the other where the two do not already meet:
+## `known` holds the places where they do, and one of them within JOIN_REACH_M of the end along its road
+## covers it. The end nearest the other road goes first, and is then a known place itself. They are
+## given in order along `a`, each with `at`, the end, and where the two roads are nearest there, as
+## metres along each.
+func _near_ends(a: Road, b: Road, known: PackedVector2Array) -> Array[Dictionary]:
+	var ends: Array[Dictionary] = []
 	for road: Road in [a, b]:
 		for end: float in [0.0, road.length()]:
 			var other := b if road == a else a
 			var there := _nearest_on(other, road.at(end), JOIN_REACH_M)
 			if there >= 0.0:
-				ends.append([road.at(end).distance_to(other.at(there)), road == a,
-					end if road == a else there, there if road == a else end])
-	ends.sort_custom(func(e: Array, f: Array) -> bool: return e[0] < f[0])
+				ends.append({"order": ends.size(), "gap": road.at(end).distance_to(other.at(there)), "of_a": road == a,
+					"at": road.at(end), "a_m": end if road == a else there, "b_m": there if road == a else end})
+	ends.sort_custom(func(e: Dictionary, f: Dictionary) -> bool:
+		return e["gap"] < f["gap"] or (e["gap"] == f["gap"] and e["order"] < f["order"]))
+	var places := known.duplicate()
+	var out: Array[Dictionary] = []
 	for end in ends:
-		var joined := false
-		for i in range(first, junctions.size()):
-			var apart: float = junctions[i].a_m - end[2] if end[1] else junctions[i].b_m - end[3]
-			joined = joined or absf(apart) <= JOIN_REACH_M
-		if not joined:
-			_add_junction(a, b, end[2], end[3], interchange)
+		var covered := false
+		for place in places:
+			var apart: float = place.x - end["a_m"] if end["of_a"] else place.y - end["b_m"]
+			covered = covered or absf(apart) <= JOIN_REACH_M
+		if not covered:
+			out.append(end)
+			places.append(Vector2(end["a_m"], end["b_m"]))
+	out.sort_custom(func(e: Dictionary, f: Dictionary) -> bool: return e["a_m"] < f["a_m"])
+	return out
 
 func _add_junction(a: Road, b: Road, a_m: float, b_m: float, interchange: bool) -> void:
 	var junction := Junction.new()
