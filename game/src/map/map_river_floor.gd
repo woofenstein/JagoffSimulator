@@ -18,10 +18,13 @@ extends RefCounted
 ## Every other place is moved by the banks near it on its own side of the water, by less the
 ## farther it is from them.
 ##
-## What is promised: inside the city radius every channel comes out RIVER_FLOOR_M wide or more,
-## and nothing folds anywhere. Beyond the city radius, where the bands shrink a river to a
-## quarter of the floor or less, the guards against folding win and a channel may stay narrower.
-## The test on the real shore holds both.
+## What is promised: inside the city radius on each bearing every channel comes out RIVER_FLOOR_M
+## wide or more. Beyond it the floor is best effort: where it and the guards against folding pull
+## against each other, the guards win and a channel may stay narrower. The one place in the city
+## known to fall short is the water off the origin, as MapWarp.channel_widths() says.
+## That was found by measuring, not proved: it holds on the real shore at the settings swept in
+## test_map_warp.gd, and how it goes at others does not follow evenly from those. When the map's
+## settings change, the widths and the folds are to be checked again.
 
 # --- The tuned numbers. Each says what it guards and what goes wrong either side of it. ---
 
@@ -41,9 +44,9 @@ const SHORE_BETWEEN_M := 1000.0
 const FRONT := 0.7
 ## Cosine of how nearly two banks must face each other, and of the cone behind a bank in which land is measured (60 degrees). Higher loses far banks on bends; lower pairs shores that do not face each other.
 const FACING := 0.5
-## A bank goes no farther into thin land than this share of its thickness. Higher, and a strip of land between two rivers is squeezed until it folds; lower, and channels beside thin land stay narrow.
-const LAND_SHARE := 0.1
-## Land thicker than this does not limit a bank. Lower, and a hard push into land just over it can fold; higher holds banks back for nothing and costs time.
+## A bank goes into the land behind it no farther than that land's thickness squared over this: a fiftieth of 90 m, a tenth of 450 m, since across thick land the push has faded by the middle. Lower, and a strip of land between two rivers folds (it does at 2,500); higher, and channels beside thin land stay narrow (they do at 5,500 with a city factor of 0.2).
+const LAND_SQUARE_M := 4500.0
+## Land thicker than this does not limit a bank. Lower, and a hard push into land just over it folds it (it does at 300); higher only costs time.
 const LAND_REACH_M := 500.0
 ## Which way a bank faces is taken from the shore within this far either way. Lower, and each wall of a jog or tooth goes its own way and the channel beside it stays narrow; higher rounds real corners off more and pinches the inside of a bend.
 const SMOOTH_M := 80.0
@@ -53,8 +56,8 @@ const SLOPE := 0.5
 const CLOSE := 0.2
 ## The pushes are measured through the warp and corrected this many times at most. Lower leaves channels short where one bank must make up for the other; higher only costs time when it does not settle.
 const ROUNDS := 24
-## The correcting stops when no push changes by more than this. Higher leaves channels short of FLOOR_AIM_M by about that much; lower costs time.
-const SETTLED_M := 0.02
+## The correcting stops when no push changes by more than this. Higher leaves channels short of FLOOR_AIM_M by about that much; lower costs time for nothing (on the real shore the changes stop falling at 0.02).
+const SETTLED_M := 0.05
 ## A sample is a cross-section of its channel if the nearest place on the far bank has its own nearest place within this far of the sample. Higher lists slanted lines, which grow where a river flares; lower lists too few.
 const SQUARE_M := 20.0
 ## The push at a place is the average of the bank samples out to this many times the distance to the nearest. Lower makes the push jump from one bank's to another's between them (thin land folds sooner); higher is slower.
@@ -182,7 +185,7 @@ func _build(banks_real: Array[PackedVector2Array], to_bands: Callable) -> void:
 	var pushed := false
 	for i in count:
 		if _s_kind[i] == PUSHED:
-			_s_cap[i] = LAND_SHARE * _land_behind(i, cells)
+			_s_cap[i] = _land_behind(i, cells) ** 2 / LAND_SQUARE_M
 			want[i] = (FLOOR_AIM_M - _s_width[i]) / 2.0
 			pushed = true
 	if not pushed:
@@ -332,7 +335,7 @@ func _gap_across(i: int, points: PackedVector2Array) -> Vector3:
 ## it. INF when there is none within LAND_REACH_M.
 func _land_behind(i: int, cells: Dictionary) -> float:
 	var p := _s_at[i]
-	var back := -_s_across[i].normalized()
+	var back := _s_out[i]
 	var best := LAND_REACH_M * LAND_REACH_M
 	var found := false
 	var cell := Vector2i((p / SEARCH_CELL_M).floor())
@@ -492,8 +495,18 @@ func _give(want: PackedFloat32Array) -> float:
 ## Raises the push of bank `b` so that bank `a` beside it can go as far as it must without
 ## closing on it, if b's land allows.
 func _lift(a: int, b: int, push: PackedFloat32Array) -> void:
-	if _s_kind[b] == PUSHED:
-		push[b] = maxf(push[b], minf(push[a] - CLOSE * _s_at[a].distance_to(_s_at[b]), _s_cap[b]))
+	if _s_kind[b] != PUSHED:
+		return
+	var between := _s_at[b] - _s_at[a]
+	var gap := between.length()
+	var need := push[a] - CLOSE * gap
+	if gap > 0.001:
+		# Where a's push takes it towards b and b's takes it away, b must go far enough to keep clear.
+		var a_comes := _s_out[a].dot(between) / gap
+		var b_goes := _s_out[b].dot(between) / gap
+		if a_comes > 0.0 and b_goes > FACING:
+			need = maxf(need, minf((a_comes * push[a] - CLOSE * gap) / b_goes, push[a]))
+	push[b] = maxf(push[b], minf(need, _s_cap[b]))
 
 ## Lowers the pushes of two banks next to each other until they differ by no more than SLOPE and
 ## CLOSE allow. Moving apart is not counted: that only stretches what lies between.

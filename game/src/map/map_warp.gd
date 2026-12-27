@@ -114,8 +114,10 @@ func islands_game() -> Array[PackedVector2Array]:
 ## is half way across and `at_game` where that is in the game; `width_real` is measured on the
 ## real shore, `width_step1` after the bands alone, `width_game` after all three steps. Water
 ## wider than MapRiverFloor.WIDEST_M after the bands, and shore that is not the bank of a channel
-## (an inlet, the end of the table), have no entry. Inside the city radius every `width_game` is
-## RIVER_FLOOR_M or more; beyond it some are not (see MapRiverFloor).
+## (an inlet, the end of the table), have no entry. Nor has the water straight off the origin,
+## which is pinned: with a centre factor under about 0.48 it is up to 6 m short of the floor there.
+## Inside the city radius every `width_game` is RIVER_FLOOR_M or more at the settings swept in
+## test_map_warp.gd; beyond it some are not (see MapRiverFloor).
 func channel_widths() -> Array[Dictionary]:
 	if not _widths_done:
 		_widths_done = true

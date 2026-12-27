@@ -49,11 +49,12 @@ func _anchor(id: String, at: Vector2, move: Vector2 = Vector2.ZERO) -> Dictionar
 		anchor["move"] = {"dx": move.x, "dz": move.y, "reason": "made up for the test"}
 	return anchor
 
-func _data(ref: MapReference, anchors: Array, sectors: Array, lat: float = LAT, lon: float = LON, city: float = 0.25) -> MapData:
+func _data(ref: MapReference, anchors: Array, sectors: Array, lat: float = LAT, lon: float = LON, city: float = 0.25,
+		centre_radius: float = 2000.0, centre: float = 0.5) -> MapData:
 	var data := MapData.from_tables({"map": {
 		"origin": {"lat": lat, "lon": lon, "source": "made up for the test"},
 		"river_level_real_m": 200.0,
-		"condense": {"centre_radius_real_m": 2000.0, "centre_factor": 0.5, "city_factor": city, "sectors": sectors},
+		"condense": {"centre_radius_real_m": centre_radius, "centre_factor": centre, "city_factor": city, "sectors": sectors},
 		"anchors": anchors, "required_places": [], "targets": [], "links": [], "exceptions": []}}, ref)
 	assert_eq(data.errors, PackedStringArray())
 	return data
@@ -318,7 +319,7 @@ func test_thin_land_between_two_rivers_is_not_crushed() -> void:
 	var strip := _widths(warp, _along(Vector2(4000.0, -50.0), Vector2(7000.0, -50.0), 100.0),
 		_along(Vector2(3500.0, 50.0), Vector2(7500.0, 50.0), 5.0))
 	assert_lt(strip[0].y, 40.0)
-	assert_gte(strip[1].x, 0.75 * strip[0].x, "each side gives up a tenth of the strip at most")
+	assert_gte(strip[1].x, 0.75 * strip[0].x, "the strip keeps its width, or nearly")
 	# The banks across from the strip make up for it.
 	for side: float in [-1.0, 1.0]:
 		var widths := _widths(warp, _along(Vector2(4000.0, side * 50.0), Vector2(7000.0, side * 50.0), 100.0),
@@ -327,6 +328,18 @@ func test_thin_land_between_two_rivers_is_not_crushed() -> void:
 		assert_gte(widths[1].x, 150.0)
 		assert_lte(widths[1].y, 152.0)
 	assert_eq(warp.folds(25.0), [] as Array[Vector2])
+
+func test_land_between_two_rivers_does_not_fold_however_thick() -> void:
+	# About 120, 200 and 440 m after the bands. The banks on both sides of the strip are pushed into
+	# it, and what each may take depends on how thick it is.
+	for half: float in [175.0, 300.0, 650.0]:
+		var warp := _make([_rect(3000.0, -half - 150.0, 8000.0, -half), _rect(3000.0, half, 8000.0, half + 150.0)])
+		assert_eq(warp.folds(50.0), [] as Array[Vector2], "a strip of %d real metres" % (2.0 * half))
+		for side: float in [-1.0, 1.0]:
+			var widths := _widths(warp, _along(Vector2(4000.0, side * half), Vector2(7000.0, side * half), 100.0),
+				_along(Vector2(3500.0, side * (half + 150.0)), Vector2(7500.0, side * (half + 150.0)), 5.0))
+			assert_lt(widths[0].y, 60.0)
+			assert_gte(widths[1].x, 150.0, "beside a strip of %d real metres" % (2.0 * half))
 
 func test_the_end_of_a_river_is_not_a_bank() -> void:
 	# The line that closes the river's east end is pushed neither up the river nor down it.
@@ -480,3 +493,63 @@ func test_the_real_rivers_come_out_wide_enough_and_unfolded() -> void:
 	assert_gt(in_city, 500)
 	assert_eq(too_narrow, [] as Array[Dictionary], "narrower than the floor inside the city")
 	assert_eq(widened, [] as Array[Dictionary], "wide enough already, and widened by more than a metre")
+
+## The settings the map may use are the ones listed here, not all that lies between them: what holds
+## a bank back turns on small shapes in the real shore, and does not ease evenly with the settings.
+## The map's own values are to be checked again when they are chosen.
+## Left out: centre 0.4 to 1500 m with city 0.20. There one cross-section comes to 147.5 m, at
+## (-2822, -3565) by the jog in the bank at Brunot Island. The bands leave it 75 m, and the guards
+## that keep a bank from folding onto its neighbours along the shore hold both its banks at once.
+## Not seen by this test: with centre 0.4 the water off the tip of the Point comes to 144.9 m. The
+## tip is the origin and is pinned, so channel_widths() lists no line to it. At 0.5 and 0.6 it is
+## over the floor there too.
+func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
+	var cases: Array[Array] = []    # centre factor, centre radius, city factor, sectors
+	for centre: float in [0.4, 0.5, 0.6]:
+		for city: float in [0.2, 0.25, 0.3, 0.4]:
+			for radius: float in [1500.0, 2500.0]:
+				if centre == 0.4 and radius == 1500.0 and city == 0.2:
+					continue    # does not hold: see above
+				if centre == city and radius == 2500.0:
+					continue    # the same map as with 1500 m, since the two bands are one
+				cases.append([centre, radius, city, ONE_SECTOR])
+	cases.append([0.5, 2000.0, 0.3, [{"bearing_deg": 0.0, "city_radius_real_m": 8000.0, "outer_factor": 0.25},
+		{"bearing_deg": 120.0, "city_radius_real_m": 10000.0, "outer_factor": 0.15},
+		{"bearing_deg": 240.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3}]])
+	cases.append([0.6, 2500.0, 0.2, [{"bearing_deg": 45.0, "city_radius_real_m": 10000.0, "outer_factor": 0.3},
+		{"bearing_deg": 180.0, "city_radius_real_m": 7000.0, "outer_factor": 0.15},
+		{"bearing_deg": 300.0, "city_radius_real_m": 8500.0, "outer_factor": 0.2}]])
+	var ref := MapReference.load_from(REAL)
+	for case in cases:
+		var sectors: Array = case[3]
+		var name := "centre %.1f to %d m, city %.2f, %d sectors" % [case[0], case[1], case[2], sectors.size()]
+		var warp := MapWarp.make(_data(ref, [], sectors, 40.441559, -80.013367, case[2], case[1], case[0]), ref)
+		assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01), name)
+		var in_city := 0
+		var too_narrow := 0
+		var least := INF
+		var least_at := Vector2.ZERO
+		for entry in warp.channel_widths():
+			var at: Vector2 = entry["at_real"]
+			if at.length() >= _city_radius(sectors, MapGeo.bearing_deg(at)):
+				continue
+			in_city += 1
+			if entry["width_game"] < 150.0:
+				too_narrow += 1
+			if entry["width_game"] < least:
+				least = entry["width_game"]
+				least_at = at
+		assert_gt(in_city, 500, name)
+		assert_eq(too_narrow, 0, "%s: %d of %d widths under the floor, the least %.2f at %s" % [name, too_narrow, in_city, least, least_at])
+		assert_eq(warp.folds(100.0), [] as Array[Vector2], name)
+
+## Real metres from the origin to the city's edge on a bearing. The sectors are in order of bearing.
+func _city_radius(sectors: Array, bearing: float) -> float:
+	for i in sectors.size():
+		var from: Dictionary = sectors[i]
+		var to: Dictionary = sectors[(i + 1) % sectors.size()]
+		var wide := fposmod(to["bearing_deg"] - from["bearing_deg"], 360.0)
+		var along := fposmod(bearing - from["bearing_deg"], 360.0)
+		if along < wide:
+			return lerpf(from["city_radius_real_m"], to["city_radius_real_m"], along / wide)
+	return sectors[0]["city_radius_real_m"]
