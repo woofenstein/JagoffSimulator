@@ -392,12 +392,21 @@
    "stretch": {"from": [40.457257, -79.99785], "to": [40.477347, -79.993698], "why": "The avenue runs on north into Reserve township, which the map does not hold: the table keeps it from East Allegheny to the last point inside Spring Garden."}
   },
   {
-   "slug": "east-st",
-   "names": ["East St"],
+   "slug": "federal-st",
+   "names": ["Federal St"],
    "kind": "main",
    "box_from": ["nb:Fineview"],
    "box": [40.4585, -80.0101, 40.4685, -79.9997],
-   "through": ["nb:Spring Hill-City View", "nb:Northview Heights"]
+   "through": ["nb:Allegheny Center", "nb:Central Northside", "nb:Fineview", "nb:Perry South"]
+  },
+  {
+   "slug": "mount-pleasant-rd",
+   "names": ["Mount Pleasant Rd"],
+   "kind": "main",
+   "box_from": ["nb:Northview Heights"],
+   "box": [40.4722, -80.0079, 40.4834, -79.9953],
+   "through": ["nb:Northview Heights"],
+   "stretch": {"from": [40.482379, -80.002979], "to": [40.474584, -79.999377], "why": "West of here the road dips for 40 m into Reserve township, which the map does not hold: the table keeps the 1.1 km from there down through Northview Heights to East St."}
   },
   {
    "slug": "lowrie-st",
@@ -559,6 +568,23 @@
    "box_from": ["mu:Millvale"],
    "box": [40.4694, -79.9827, 40.4956, -79.9647],
    "through": ["mu:Millvale"]
+  },
+  {
+   "slug": "johnston-ave",
+   "names": ["Johnston Ave"],
+   "kind": "main",
+   "box_from": ["nb:Glen Hazel"],
+   "box": [40.3985, -79.938, 40.4124, -79.9197],
+   "through": ["nb:Hazelwood", "nb:Glen Hazel"]
+  },
+  {
+   "slug": "lebanon-church-rd",
+   "names": ["Lebanon Church Rd"],
+   "kind": "boulevard",
+   "box_from": ["mu:Dravosburg"],
+   "box": [40.3389, -79.9063, 40.3593, -79.8766],
+   "through": ["mu:West Mifflin", "mu:Dravosburg"],
+   "stretch": {"from": [40.344221, -79.962582], "to": [40.356057, -79.899463], "why": "The road's first 390 m are in Pleasant Hills borough, which the map does not hold: the table keeps it from the first point inside West Mifflin to its east end."}
   }
  ],
  "crossings": [
