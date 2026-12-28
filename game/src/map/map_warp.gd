@@ -67,10 +67,13 @@ static func make(data: MapData, ref: MapReference) -> MapWarp:
 func radial(d_real: float, bearing_deg: float) -> float:
 	if d_real <= _centre_radius:
 		return _centre_factor * d_real
-	var edge := city_radius(bearing_deg)
+	# This runs for every point of the map, so with a single sector nothing is called.
+	var is_one := _sector_bearing.size() == 1
+	var edge := maxf(_sector_edge[0] if is_one else _by_bearing(_sector_edge, bearing_deg), _centre_radius)
 	if d_real <= edge:
 		return _centre_factor * _centre_radius + _city_factor * (d_real - _centre_radius)
-	return _centre_factor * _centre_radius + _city_factor * (edge - _centre_radius) + _by_bearing(_sector_outer, bearing_deg) * (d_real - edge)
+	var outer := _sector_outer[0] if is_one else _by_bearing(_sector_outer, bearing_deg)
+	return _centre_factor * _centre_radius + _city_factor * (edge - _centre_radius) + outer * (d_real - edge)
 
 ## Real metres from the origin to the edge of the city on a compass bearing. The river floor holds up to there.
 func city_radius(bearing_deg: float) -> float:

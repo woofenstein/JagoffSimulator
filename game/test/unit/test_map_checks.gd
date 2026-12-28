@@ -110,6 +110,24 @@ func test_from_round_2_a_check_that_is_not_written_fails_and_does_not_pass() -> 
 	_assert_fails(_result(_small, &"local_streets", 2), [["check", "not written"]])
 	_assert_fails(_result(_small, &"landmarks_dry", 2), [["check", "not written"]])
 
+func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
+	_files["roads"] = []
+	_files["map"]["links"] = []
+	var results := MapChecks.run(_built(true), 1)
+	assert_eq(results.size(), LIVE.size() + LATER.size())
+	for result in results:
+		match result["id"]:
+			&"room":
+				_assert_fails(result, [["downtown", "no such road"], ["the_hill"], ["highland_park"], ["southview"]])
+			&"reachable":
+				_assert_fails(result, [["downtown_centre", "no road is within 150 m"]])
+			&"targets":
+				_assert_fails(result, [[HIGHLAND, "no such road is within 150 m"]])
+			&"local_streets", &"landmarks_dry":
+				assert_eq(result["state"], "later")
+			_:
+				_assert_passes(result)
+
 func test_every_entry_has_a_key_of_its_own() -> void:
 	for road: Dictionary in _files["roads"]:
 		road.erase("joins")
@@ -389,10 +407,28 @@ func test_a_river_that_a_hand_move_narrows_is_named_by_the_nearest_anchor() -> v
 	_add_anchor("south_shore", Vector2(3400.0, 1570.0), Vector2(0.0, 60.0))
 	var result := _check(&"river_floor")
 	_assert_fails(result, [["south_shore", "m wide at (", "near South Shore", "must be 150 m", "the worst of "]])
+	assert_string_contains(result["entries"][0], "%.1f m wide" % _least_width(_built()))
+
+func _least_width(built: BuiltMap) -> float:
 	var least := INF
-	for width in _built().warp.channel_widths():
+	for width in built.warp.channel_widths():
 		least = minf(least, width["width_game"])
-	assert_string_contains(result["entries"][0], "%.1f m wide" % least)
+	return least
+
+func test_a_river_may_be_measured_2_m_under_the_floor_and_no_more() -> void:
+	_add_anchor("south_shore", Vector2(3400.0, 1570.0), Vector2(0.0, 1.0))
+	for case: Array in [[148.2, "pass"], [147.8, "fail"]]:
+		var low := 1.0    # a longer move leaves less of the river
+		var high := 60.0
+		for i in 10:
+			_files["map"]["anchors"].back()["move"]["dz"] = (low + high) / 2.0
+			if _least_width(_built()) > case[0]:
+				low = (low + high) / 2.0
+			else:
+				high = (low + high) / 2.0
+		var built := _built()
+		assert_almost_eq(_least_width(built), case[0], 0.1)
+		assert_eq(_result(built, &"river_floor")["state"], case[1])
 
 func test_a_narrow_river_past_the_edge_of_the_city_does_not_count() -> void:
 	for sector: Dictionary in _files["map"]["condense"]["sectors"]:
@@ -419,7 +455,9 @@ func test_an_anchor_swung_more_than_15_degrees_is_named() -> void:
 	_assert_fails(_check(&"bearings"), [["swung", "Swung", "20 degrees", "really at 0 degrees", "15 is the limit"]])
 	_files["map"]["anchors"].back()["move"]["dx"] = -290.0
 	_assert_fails(_check(&"bearings"), [["swung", "340 degrees"]])
-	_files["map"]["anchors"].back()["move"]["dx"] = -190.0
+	_files["map"]["anchors"].back()["move"]["dx"] = -219.0
+	_assert_fails(_check(&"bearings"), [["swung", "15.3 degrees off"]])
+	_files["map"]["anchors"].back()["move"]["dx"] = -210.0
 	_assert_passes(_check(&"bearings"))
 
 func test_an_anchor_800_m_from_the_point_is_not_held_to_the_bearing_limit() -> void:
@@ -436,11 +474,17 @@ func _shift_area(built: BuiltMap, area: StringName, by: Vector2) -> void:
 		moved.append(Transform2D(0.0, by) * ring)
 	built.areas_game[area] = moved
 
+## Moves an area east until it is this far from another.
+func _part(built: BuiltMap, area: StringName, from: StringName, metres: float) -> void:
+	for i in 20:
+		_shift_area(built, area, Vector2(metres - MapOutlines.gap(built.areas_game[area], built.areas_game[from]), 0.0))
+	assert_almost_eq(MapOutlines.gap(built.areas_game[area], built.areas_game[from]), metres, 0.05)
+
 func test_areas_that_touch_in_the_table_must_come_within_5_m() -> void:
 	var built := _built()
-	_shift_area(built, &"highland_park", Vector2(4.5, 0.0))
+	_part(built, &"highland_park", &"the_hill", 4.8)
 	_assert_passes(_result(built, &"touching"))
-	_shift_area(built, &"highland_park", Vector2(16.0, 0.0))
+	_part(built, &"highland_park", &"the_hill", 5.2)
 	_assert_fails(_result(built, &"touching"), [["the_hill x highland_park", "The Hill and Highland Park touch in reality", "m apart", "5 m is the limit"]])
 
 func test_the_members_of_one_area_need_not_touch_on_the_map() -> void:
@@ -474,8 +518,9 @@ func _put_southview_by_downtown(gap: float) -> void:
 func test_a_suburb_that_borders_the_city_must_come_within_12_m() -> void:
 	_put_southview_by_downtown(20.0)
 	var built := _built()
+	_part(built, &"southview", &"downtown", 11.8)
 	_assert_passes(_result(built, &"touching"))
-	_shift_area(built, &"southview", Vector2(30.0, 0.0))
+	_part(built, &"southview", &"downtown", 12.2)
 	_assert_fails(_result(built, &"touching"), [["downtown x southview", "Downtown and Southview touch in reality", "12 m is the limit"]])
 
 func test_a_suburb_more_than_30_m_from_the_city_does_not_border_it() -> void:
@@ -504,6 +549,13 @@ func test_a_full_neighborhood_needs_400_m_of_its_main_street() -> void:
 	_area("highland_park")["level"] = "full"
 	_assert_fails(_check(&"room"), [["downtown", "Highland Avenue runs 0 m inside Downtown", "must run 400 m"]])
 
+func test_a_main_street_just_under_400_m_is_too_short() -> void:
+	_files["roads"].append({"id": "short_st", "name": "Short Street", "kind": "main", "source": "hand: made up for the test", "lanes_each_way": 1})
+	_area("downtown")["main_street"] = "short_st"
+	for case: Array in [[790.0, "fail"], [810.0, "pass"]]:    # the centre is drawn at half its size
+		_files["roads"].back()["points_real"] = [_ll(Vector2(300.0, -100.0)), _ll(Vector2(300.0 + case[0], -100.0))]
+		assert_eq(_check(&"room")["state"], case[1], str(case))
+
 func test_the_main_street_of_any_area_must_be_a_road() -> void:
 	_area("southview")["main_street"] = "south_st"
 	_assert_fails(_check(&"room"), [["southview", "Southview", "south_st", "no such road"]])
@@ -516,6 +568,10 @@ func test_downtown_must_go_500_m_inland() -> void:
 	_area("downtown").erase("members")
 	_area("downtown")["outline_real"] = [_ll(Vector2(0.0, 0.0)), _ll(Vector2(900.0, -300.0)), _ll(Vector2(900.0, 0.0))]
 	_assert_fails(_check(&"room"), [["downtown depth", "Downtown goes 474 m inland", "must go 500 m"]])
+	_area("downtown")["outline_real"][1] = _ll(Vector2(950.0, -300.0))
+	_assert_fails(_check(&"room"), [["downtown depth", "goes 498 m inland"]])
+	_area("downtown")["outline_real"][1] = _ll(Vector2(960.0, -300.0))
+	_assert_passes(_check(&"room"))
 	_area("downtown")["id"] = "town"
 	_assert_fails(_check(&"room"), [["downtown depth", "there is no area with the id downtown"]])
 
@@ -566,8 +622,8 @@ func test_a_build_of_more_than_120_s_fails() -> void:
 	var built := _built()
 	built.build_seconds = 120.0
 	_assert_passes(_result(built, &"build_time"))
-	built.build_seconds = 131.0
-	_assert_fails(_result(built, &"build_time"), [["build", "131 s", "120 s"]])
+	built.build_seconds = 121.0
+	_assert_fails(_result(built, &"build_time"), [["build", "121 s", "120 s"]])
 
 # --- dry ---
 
