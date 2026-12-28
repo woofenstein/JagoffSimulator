@@ -107,9 +107,10 @@ function endUndo() {
 }
 
 function undoDelete() {
+	const wanted = deleted;
 	shareNotes();
-	if (!deleted) return;    // another tab has brought it back
-	writeNote(notebook.notes.find((note) => note.id === deleted), { isGone: false });
+	if (!wanted || deleted !== wanted) return;    // another tab has brought it back, or has deleted another since
+	writeNote(notebook.notes.find((note) => note.id === wanted), { isGone: false });
 }
 
 // --- Showing them ---

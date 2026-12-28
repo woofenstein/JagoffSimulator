@@ -384,6 +384,21 @@ export function noteChecks(file) {
 			deleteFromList(a, 1);
 			assert.equal(undoLine(a), "", "nothing to bring back of a note without words");
 		},
+		"a late press on Undo brings back no other note than the one it was offered for": () => {
+			const [a, b, store] = twoTabs();
+			add(a, "one");
+			add(a, "two");
+			deleteFromList(b, 0);
+			assert.equal(undoLine(b), "Note 1 was deleted.");
+			openFromList(b, 0);
+			b.tab.isAsleep = true;
+			deleteFromList(a, 0);
+			b.press("notes-undo-do");
+			for (const page of [a, b, openPage(file, { store })]) assert.deepEqual(listed(page), []);
+			assert.equal(undoLine(b), "Note 2 was deleted in another tab.", "and it says what a second press would do");
+			b.press("notes-undo-do");
+			for (const page of [a, b]) assert.deepEqual(listed(page), ["2 two"]);
+		},
 		"a click that closes an open note does only that": () => {
 			const [a] = twoTabs();
 			add(a, "one");
