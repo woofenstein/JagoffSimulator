@@ -851,11 +851,18 @@ func _plain_meetings(a: PackedVector2Array, b: PackedVector2Array) -> Array[floa
 func _plain_near_misses(a: PackedVector2Array, b: PackedVector2Array, met: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var known := met.duplicate()
-	for ends: Array in [[a, b], [b, a]]:
-		for end: Vector2 in [ends[0][0], ends[0][ends[0].size() - 1]]:
-			if MapGeo.distance_to_polyline(end, ends[1]) <= 15.0 and _least_gap(end, known) > 15.0:
-				out.append(end)
-				known.append(end)
+	# The end nearest the other road first, as the roads take them: where an end of each stops short of
+	# the other at one place, as Second Avenue and Route 885 do at the Glenwood Bridge, that is the one listed.
+	var ends: Array[Vector3] = []    # the end, and how far it is from the other road
+	for lines: Array in [[a, b], [b, a]]:
+		for end: Vector2 in [lines[0][0], lines[0][lines[0].size() - 1]]:
+			ends.append(Vector3(end.x, end.y, MapGeo.distance_to_polyline(end, lines[1])))
+	ends.sort_custom(func(e: Vector3, f: Vector3) -> bool: return e.z < f.z)
+	for found in ends:
+		var end := Vector2(found.x, found.y)
+		if found.z <= 15.0 and _least_gap(end, known) > 15.0:
+			out.append(end)
+			known.append(end)
 	return out
 
 func _least_gap(p: Vector2, places: PackedVector2Array) -> float:
@@ -919,8 +926,10 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 				for k in mini(places.size(), expected.size()):
 					# At a narrow angle, a little sideways is a lot along.
 					assert_lt(warp.to_game(_along(line, expected[k])).distance_to(places[k]), 5.0, where)
-		# 36 among the 32 roads the table held at first, and 37 more with the 36 main streets added since.
-		assert_eq(total, 73)
+		# 36 among the 32 roads the table held at first, 37 more with the 36 main streets added for the areas,
+		# and 61 more with the 23 streets added for round 1's roads and the five bridges that now run on
+		# down their streets.
+		assert_eq(total, 134)
 		assert_gt(near_misses, 5)
 
 func test_penn_avenue_is_as_long_as_the_condensing_makes_it() -> void:

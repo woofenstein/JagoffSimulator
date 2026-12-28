@@ -154,30 +154,6 @@
    "through": ["nb:Bluff", "nb:South Side Flats"]
   },
   {
-   "slug": "sixth-street-bridge",
-   "names": ["6th Street Brg"],
-   "kind": "main",
-   "box_from": ["nb:North Shore"],
-   "box": [40.4447, -80.0181, 40.4539, -79.9918],
-   "through": ["nb:Central Business District", "nb:North Shore"]
-  },
-  {
-   "slug": "seventh-street-bridge",
-   "names": ["7th Street Brg"],
-   "kind": "main",
-   "box_from": ["nb:North Shore"],
-   "box": [40.4447, -80.0181, 40.4539, -79.9918],
-   "through": ["nb:North Shore", "nb:Central Business District"]
-  },
-  {
-   "slug": "ninth-street-bridge",
-   "names": ["9th Street Brg"],
-   "kind": "main",
-   "box_from": ["nb:North Shore"],
-   "box": [40.4447, -80.0181, 40.4539, -79.9918],
-   "through": ["nb:Central Business District", "nb:North Shore"]
-  },
-  {
    "slug": "smithfield-street-bridge",
    "names": ["Smithfield Street Brg"],
    "kind": "main",
@@ -240,22 +216,6 @@
    "box_from": ["mu:Munhall"],
    "box": [40.3751, -79.9179, 40.416, -79.8842],
    "through": ["mu:Jefferson Hills", "mu:Clairton", "mu:West Mifflin", "mu:Duquesne", "mu:Munhall", "mu:Homestead", "mu:West Homestead", "nb:South Side Flats", "nb:South Shore"]
-  },
-  {
-   "slug": "sixteenth-street-bridge",
-   "names": ["16th Street Brg"],
-   "kind": "main",
-   "box_from": ["nb:Strip District"],
-   "box": [40.4446, -79.9955, 40.4649, -79.968],
-   "through": ["nb:North Shore", "nb:Strip District"]
-  },
-  {
-   "slug": "fortieth-street-bridge",
-   "names": ["Washington Crossing Brg", "Crossing Brg"],
-   "kind": "main",
-   "box_from": ["mu:Millvale"],
-   "box": [40.4694, -79.9827, 40.4956, -79.9647],
-   "through": ["mu:Millvale", "nb:Central Lawrenceville", "nb:Lower Lawrenceville"]
   },
   {
    "slug": "sixty-second-street-bridge",
@@ -585,6 +545,236 @@
    "box": [40.3389, -79.9063, 40.3593, -79.8766],
    "through": ["mu:West Mifflin", "mu:Dravosburg"],
    "stretch": {"from": [40.344221, -79.962582], "to": [40.356057, -79.899463], "why": "The road's first 390 m are in Pleasant Hills borough, which the map does not hold: the table keeps it from the first point inside West Mifflin to its east end."}
+  },
+  {
+   "slug": "grant-st",
+   "names": ["Grant St"],
+   "kind": "main",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.434, -80.0133, 40.4471, -79.99],
+   "through": ["nb:Central Business District"]
+  },
+  {
+   "slug": "smithfield-st",
+   "names": ["Smithfield St"],
+   "kind": "main",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.434, -80.0133, 40.4471, -79.99],
+   "through": ["nb:Central Business District"]
+  },
+  {
+   "slug": "sixth-street-bridge",
+   "names": ["6th St", "6th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.434, -80.0133, 40.4471, -79.99],
+   "through": ["nb:North Shore", "nb:Central Business District"]
+  },
+  {
+   "slug": "seventh-street-bridge",
+   "names": ["7th St", "7th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.434, -80.0133, 40.4471, -79.99],
+   "through": ["nb:North Shore", "nb:Central Business District"]
+  },
+  {
+   "slug": "ninth-street-bridge",
+   "names": ["9th St", "9th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.434, -80.0133, 40.4471, -79.99],
+   "through": ["nb:North Shore", "nb:Central Business District"]
+  },
+  {
+   "slug": "sixth-ave",
+   "names": ["6th Ave"],
+   "kind": "main",
+   "box_from": ["nb:Central Business District"],
+   "box": [40.434, -80.0133, 40.4471, -79.99],
+   "through": ["nb:Central Business District"]
+  },
+  {
+   "slug": "federal-st-north-shore",
+   "names": ["Federal St"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4538, -79.9918],
+   "through": ["nb:North Shore", "nb:Allegheny Center"]
+  },
+  {
+   "slug": "sandusky-st",
+   "names": ["Sandusky St"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4538, -79.9918],
+   "through": ["nb:North Shore", "nb:Allegheny Center"]
+  },
+  {
+   "slug": "anderson-st",
+   "names": ["Anderson St", "E Anderson St"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4538, -79.9918],
+   "through": ["nb:North Shore", "nb:East Allegheny"]
+  },
+  {
+   "slug": "cedar-ave",
+   "names": ["Cedar Ave"],
+   "kind": "main",
+   "box_from": ["nb:East Allegheny"],
+   "box": [40.4504, -80.0026, 40.4612, -79.9913],
+   "through": ["nb:East Allegheny"]
+  },
+  {
+   "slug": "commons",
+   "names": ["S Cmns", "E Cmns", "N Cmns"],
+   "kind": "main",
+   "box_from": ["nb:Allegheny Center"],
+   "box": [40.4495, -80.0146, 40.4562, -80.0009],
+   "through": ["nb:Allegheny Center"]
+  },
+  {
+   "slug": "allegheny-ave",
+   "names": ["Allegheny Ave"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4538, -79.9918],
+   "through": ["nb:Chateau", "nb:Manchester", "nb:California-Kirkbride"]
+  },
+  {
+   "slug": "brighton-rd",
+   "names": ["Brighton Rd"],
+   "kind": "main",
+   "box_from": ["nb:California-Kirkbride"],
+   "box": [40.4552, -80.0308, 40.4638, -80.0154],
+   "through": ["nb:Allegheny West", "nb:Central Northside", "nb:California-Kirkbride"],
+   "stretch": {"from": [40.450596, -80.013413], "to": [40.459656, -80.01707], "why": "Kept from its south end at the Commons to where California Ave leaves it. The 5,255 m beyond run out through Brighton Heights into Ross township and Bellevue, which the map does not hold; California Ave is the main street of that side."}
+  },
+  {
+   "slug": "chestnut-st",
+   "names": ["Chestnut St"],
+   "kind": "main",
+   "box_from": ["nb:East Allegheny"],
+   "box": [40.4504, -80.0026, 40.4612, -79.9913],
+   "through": ["nb:North Shore", "nb:Troy Hill", "nb:East Allegheny"]
+  },
+  {
+   "slug": "sixteenth-street-bridge",
+   "names": ["16th St", "16th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:Strip District"],
+   "box": [40.4446, -79.9954, 40.4649, -79.9681],
+   "through": ["nb:North Shore", "nb:Strip District"]
+  },
+  {
+   "slug": "fortieth-street-bridge",
+   "names": ["40th St"],
+   "kind": "main",
+   "box_from": ["nb:Central Lawrenceville"],
+   "box": [40.4652, -79.9671, 40.4813, -79.9349],
+   "through": ["mu:Millvale", "nb:Central Lawrenceville", "nb:Lower Lawrenceville"]
+  },
+  {
+   "slug": "troy-hill-rd",
+   "names": ["Troy Hill Rd"],
+   "kind": "main",
+   "box_from": ["nb:Troy Hill"],
+   "box": [40.4524, -79.9947, 40.4716, -79.9746],
+   "through": ["nb:Troy Hill", "nb:East Allegheny"]
+  },
+  {
+   "slug": "washington-blvd",
+   "names": ["Washington Blvd"],
+   "kind": "boulevard",
+   "box_from": ["nb:Larimer"],
+   "box": [40.454, -79.9199, 40.4703, -79.9056],
+   "through": ["nb:Homewood West", "nb:Larimer", "nb:Lincoln-Lemington-Belmar", "nb:Highland Park"],
+   "left_out": [{"at": [40.484758, -79.908405], "why": "946 m of Washington Blvd along the river from Butler St past the Highland Park Brg, starting 72 m from this line's north end across the junction with Allegheny River Blvd: it has an entry of its own, washington-blvd-north."}]
+  },
+  {
+   "slug": "washington-blvd-north",
+   "names": ["Washington Blvd"],
+   "kind": "boulevard",
+   "box_from": ["nb:Morningside"],
+   "box": [40.4723, -79.9377, 40.4905, -79.9132],
+   "through": ["nb:Highland Park"],
+   "left_out": [{"at": [40.484269, -79.907846], "why": "2,967 m of Washington Blvd coming up the valley from Fifth Ave and Frankstown Ave, ending 72 m from this line's east end across the junction with Allegheny River Blvd: it has an entry of its own, washington-blvd."}]
+  },
+  {
+   "slug": "hazelwood-ave",
+   "names": ["Hazelwood Ave"],
+   "kind": "main",
+   "box_from": ["nb:Hazelwood"],
+   "box": [40.3982, -79.9594, 40.43, -79.9226],
+   "through": ["nb:Hazelwood", "nb:Greenfield", "nb:Squirrel Hill South"]
+  },
+  {
+   "slug": "route-885",
+   "names": ["State Rte 885"],
+   "kind": "boulevard",
+   "box_from": ["nb:Hays"],
+   "box": [40.3739, -79.971, 40.4103, -79.9255],
+   "through": ["nb:Hays", "nb:New Homestead", "nb:Glen Hazel", "nb:Hazelwood"],
+   "stretch": {"from": [40.383265, -79.930478], "to": [40.411313, -79.944723], "why": "Kept from where Mifflin Rd leaves it in Hays, over the Glenwood Brg and up 2nd Ave to Hazelwood Ave. North of there the route follows Irvine St, 2nd Ave and the Blvd of the Allies, and south of there Mifflin Rd, Lebanon Rd and Lebanon Church Rd, which have entries of their own, and then runs on to Clairton, which the map does not hold."}
+  },
+  {
+   "slug": "lebanon-rd",
+   "names": ["Lebanon Rd"],
+   "kind": "boulevard",
+   "box_from": ["mu:West Mifflin"],
+   "box": [40.3195, -79.9654, 40.4022, -79.847],
+   "through": ["nb:Lincoln Place", "nb:Hays", "mu:West Mifflin"],
+   "stretch": {"from": [40.348649, -79.944708], "to": [40.379607, -79.925507], "why": "Kept from where it leaves Mifflin Rd to where Lebanon Church Rd begins. The last 40 m, to Century Dr, are filed under both names and belong to the entry lebanon-church-rd."}
+  },
+  {
+   "slug": "potomac-ave",
+   "names": ["Potomac Ave"],
+   "kind": "main",
+   "box_from": ["mu:Dormont"],
+   "box": [40.383, -80.0465, 40.4043, -80.0287],
+   "through": ["mu:Dormont", "nb:Banksville", "mu:Green Tree"]
+  },
+  {
+   "slug": "south-main-st",
+   "names": ["S Main St"],
+   "kind": "main",
+   "box_from": ["nb:West End"],
+   "box": [40.4301, -80.0388, 40.4445, -80.0263],
+   "through": ["nb:South Shore", "nb:Duquesne Heights", "nb:West End", "nb:Elliott"]
+  },
+  {
+   "slug": "steuben-st",
+   "names": ["Steuben St"],
+   "kind": "main",
+   "box_from": ["nb:Elliott"],
+   "box": [40.4357, -80.0474, 40.4531, -80.0278],
+   "through": ["nb:West End", "nb:Elliott"],
+   "stretch": {"from": [40.444537, -80.028697], "to": [40.441197, -80.038067], "why": "Kept from W Carson St to where Chartiers Ave leaves it in Elliott. The 2,614 m beyond run on through Crafton Heights into Crafton and Ingram, which the map does not hold; Chartiers Ave is the main street of that side."}
+  },
+  {
+   "slug": "mcardle-roadway",
+   "names": ["P J McArdle Roadway"],
+   "kind": "main",
+   "box_from": ["nb:Mount Washington"],
+   "box": [40.4131, -80.0215, 40.4397, -79.9968],
+   "through": ["nb:South Side Flats", "nb:South Side Slopes", "nb:Mount Washington", "nb:South Shore"]
+  },
+  {
+   "slug": "south-highland-ave",
+   "names": ["S Highland Ave"],
+   "kind": "main",
+   "box_from": ["nb:Shadyside"],
+   "box": [40.4471, -79.9497, 40.4607, -79.9124],
+   "through": ["nb:East Liberty", "nb:Shadyside", "nb:Squirrel Hill North"]
+  },
+  {
+   "slug": "south-aiken-ave",
+   "names": ["S Aiken Ave"],
+   "kind": "main",
+   "box_from": ["nb:Shadyside"],
+   "box": [40.4471, -79.9497, 40.4607, -79.9124],
+   "through": ["nb:Bloomfield", "nb:Shadyside", "nb:Squirrel Hill North"]
   }
  ],
  "crossings": [
@@ -662,6 +852,17 @@
    "wd": "Q5758957",
    "name": "Highland Park Bridge",
    "road": "highland-park-bridge"
+  },
+  {
+   "wd": "Q5569455",
+   "name": "Glenwood Bridge",
+   "road": "route-885"
+  },
+  {
+   "wd": "Q27978716",
+   "name": "Commercial Street Bridge",
+   "road": "i-376",
+   "over": "valley"
   },
   {
    "wd": "Q4552241",

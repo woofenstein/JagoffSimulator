@@ -14,6 +14,8 @@
 {"id":"wd:Q5910164","name":"Hot Metal Bridge","kind":"bridge","at":[40.4283,-79.9608],"length_m":null},
 {"id":"wd:Q5890508","name":"Homestead Grays Bridge","kind":"bridge","at":[40.4108,-79.9189],"length_m":null},
 {"id":"wd:Q5758957","name":"Highland Park Bridge","kind":"bridge","at":[40.4891,-79.912],"length_m":null},
+{"id":"wd:Q5569455","name":"Glenwood Bridge","kind":"bridge","at":[40.3976,-79.9355],"length_m":null},
+{"id":"wd:Q27978716","name":"Commercial Street Bridge","kind":"bridge","at":[40.425564,-79.905081],"length_m":null},
 {"id":"wd:Q4552241","name":"David McCullough Bridge","kind":"bridge","at":[40.451667,-79.990833],"length_m":null},
 {"id":"wd:Q7971800","name":"Washington Crossing Bridge","kind":"bridge","at":[40.4728,-79.9686],"length_m":null},
 {"id":"wd:Q7450061","name":"Senator Robert D. Fleming Bridge","kind":"bridge","at":[40.4912,-79.9381],"length_m":null},
