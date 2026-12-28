@@ -1,65 +1,4 @@
-// What the reader does with the map: drives, notes, the panel, and the mouse, touch and keys.
-
-// --- Drives ---
-
-const trip = { start: null, end: null, line: null, ends: null };
-
-function say(words, why = "") {
-	byId("drive-say").textContent = words;
-	byId("drive-why").textContent = why;
-	byId("drive-why").hidden = why === "";
-}
-
-function clearTrip() {
-	Object.assign(trip, { start: null, end: null, line: null, ends: null });
-	byId("drive-times").hidden = true;
-	byId("drive-clear").hidden = true;
-	say(press + " a place to start a drive.");
-	redraw();
-}
-
-function pickStop(x, y) {
-	const place = nearestOf(stops, x, y);
-	if (!place) {
-		say("There are no places on this map to drive between.");
-		return;
-	}
-	if (!trip.start || trip.end) {
-		clearTrip();
-		trip.start = place;
-		byId("drive-clear").hidden = false;
-		say("From " + place.name, "Now " + press.toLowerCase() + " the place to drive to.");
-	} else if (place === trip.start) {
-		say("From " + place.name, "That is " + place.name + " again. " + press + " a different place to drive to.");
-	} else {
-		trip.end = place;
-		finishTrip();
-	}
-	redraw();
-}
-
-function finishTrip() {
-	const { start, end } = trip;
-	const drive = data.drives[driveIndex(start.index, end.index, stops.length)];
-	if (!drive) {
-		const cutOff = [start, end].filter((place) => !place.is_by_road).map((place) => place.name);
-		say("No way by road from " + start.name + " to " + end.name,
-			cutOff.length ? "No road reaches " + cutOff.join(" or ") + " on this map yet." : "Their roads are not joined to each other on this map yet.");
-		return;
-	}
-	const line = driveLine(drive, data.pieces, roads, data.unit);
-	const last = line.length - 2;
-	const [first, second] = start.index < end.index ? [start, end] : [end, start];
-	trip.line = new Path2D();
-	addLine(trip.line, line, false);
-	trip.ends = new Path2D();
-	addLine(trip.ends, [first.at[0], first.at[1], line[0], line[1]], false);
-	addLine(trip.ends, [second.at[0], second.at[1], line[last], line[last + 1]], false);
-	say(start.name + " to " + end.name);
-	byId("drive-normal").textContent = timeWords(drive[0]);
-	byId("drive-least").textContent = timeWords(drive[1]);
-	byId("drive-times").hidden = false;
-}
+// What the reader does with the map: notes, the panel, and the mouse, touch and keys. The drives are in page_drives.js.
 
 // --- Notes ---
 
@@ -98,15 +37,14 @@ function listNotes() {
 		words.textContent = note.text || "Nothing written yet";
 		const where = document.createElement("span");
 		where.className = "where";
-		const place = noteWhere(note, data.grid, data.places);
-		where.textContent = place[0].toUpperCase() + place.slice(1);
+		where.textContent = capital(noteWhere(note, data.grid, data.places));
 		button.append(number, words, where);
 		button.addEventListener("click", () => {
 			if (isNarrow()) foldPanel(true);
 			byId("layer-notes").checked = true;
 			readLayers();
-			editNote(note);
 			centerOn(note.x, note.y, Math.max(view.scale, 0.2));
+			editNote(note);
 		});
 		const item = document.createElement("li");
 		item.append(button);
@@ -136,6 +74,7 @@ function editNote(note) {
 		byId("note-title").textContent = "Note " + note.number;
 		byId("note-text").value = note.text;
 		placeNoteCard();
+		if (isNarrow()) moveOutOfCard(note);
 		byId("note-text").focus({ preventScroll: true });
 	}
 	redraw();
@@ -160,6 +99,16 @@ function placeNoteCard() {
 	card.style.top = Math.min(Math.max(y - 30, part.top + 4), Math.max(part.bottom - card.offsetHeight - 4, 4)) + "px";
 }
 
+// On a phone the card is across the top, and the keys come up over the lower half. The note's place goes
+// between the two, unless it is there already.
+function moveOutOfCard(note) {
+	const card = byId("note");
+	const top = card.offsetTop + card.offsetHeight + 30;
+	const [x, y] = toScreen(note.x, note.y);
+	if (y < top || y > Math.max(size.height / 2, top + 30)) view.y = note.y - (top + 10) / view.scale;
+	if (x < RULER.left + 14 || x > size.width - 14) view.x = note.x - size.width / 2 / view.scale;
+}
+
 function setAdding(isOn) {
 	isAdding = isOn;
 	const button = byId("add-note");
@@ -176,6 +125,7 @@ async function copyNotes() {
 		await navigator.clipboard.writeText(text);
 		byId("notes-said").textContent = "Copied " + countWords(notebook.notes.length, "note", "notes") + ". Paste into the chat with the builder.";
 	} catch (error) {
+		byId("notes-said").textContent = "";
 		byId("copy").hidden = false;
 		const box = byId("copy-text");
 		box.value = text;
@@ -275,12 +225,18 @@ function trimLegend() {
 
 // --- Mouse, touch and keys ---
 
+// A press on the map puts the keys there too, and that needs no frame round it. The keys bring it back.
+document.addEventListener("keydown", (event) => {
+	if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) canvas.classList.remove("is-pressed");
+}, true);
+
 const pointers = new Map();    // those that are down: id -> [x, y]
 let pressed = null;    // the press that may turn out to be a click
 
 canvas.addEventListener("pointerdown", (event) => {
 	if (event.button !== 0) return;
 	canvas.setPointerCapture(event.pointerId);
+	canvas.classList.add("is-pressed");
 	canvas.focus({ preventScroll: true });
 	pointers.set(event.pointerId, [event.clientX, event.clientY]);
 	if (pointers.size === 1) pressed = { x: event.clientX, y: event.clientY, isShift: event.shiftKey, isClick: true };
@@ -395,6 +351,7 @@ window.addEventListener("resize", fitWindow);
 
 if (isTouch) byId("how").textContent = "Tap two places to see the drive between them. Use Add a note, then tap a spot, to say what is wrong there.";
 trimLegend();
+listTargets();
 listChecks();
 listNotes();
 readLayers();

@@ -32,8 +32,9 @@ static func make(built: BuiltMap, checks: Array[Dictionary], round_number: int) 
 	for id: StringName in built.data.anchors:
 		if built.data.anchors[id]["routable"]:
 			stops.append(id)
-	var pieces: Array[Array] = []
+	var pieces := {}
 	var drives := _drives(built.roads, stops, pieces)
+	var targets := _targets(built, pieces)
 	return {
 		"round": round_number,
 		"unit": UNIT_M,
@@ -49,8 +50,9 @@ static func make(built: BuiltMap, checks: Array[Dictionary], round_number: int) 
 		"roads": built.roads.roads.map(func(road: MapRoads.Road) -> Dictionary: return _road(built, road)),
 		"links": _links(built),
 		"places": _places(built),
-		"pieces": pieces,
+		"pieces": pieces.keys().map(func(piece: Vector3i) -> Array[int]: return [piece.x, piece.y, piece.z]),
 		"drives": drives,
+		"targets": targets,
 		"checks": MapPageChecks.in_words(checks),
 	}
 
@@ -261,27 +263,38 @@ static func _places(built: BuiltMap) -> Array[Dictionary]:
 			"is_by_road": is_finite(built.roads.drive_time(id, id)), "is_centre": centres.has(id)})
 	return out
 
-## The drive between each two stops, once for each pair: 0 with 1, 0 with 2 ... 1 with 2 and so on, as
-## [seconds, least seconds, piece, piece ...], or null when there is no way. Most drives go over the same pieces
-## of road, so those are put in `pieces` once, as [road, from, to]: the road's place in the list of roads, and
-## units along it, `from` the lower. Piece k driven that way is k, and driven the other way -1 - k.
-static func _drives(roads: MapRoads, stops: Array[StringName], pieces: Array[Array]) -> Array:
-	var known := {}    # piece -> its place in `pieces`
+## The drive between each two stops, once for each pair: 0 with 1, 0 with 2 ... 1 with 2 and so on.
+static func _drives(roads: MapRoads, stops: Array[StringName], pieces: Dictionary) -> Array:
 	var out := []
 	for i in stops.size():
 		for j in range(i + 1, stops.size()):
-			var seconds := roads.drive_time(stops[i], stops[j])
-			if not is_finite(seconds):
-				out.append(null)
-				continue
-			var drive := [snappedf(seconds, 0.01), snappedf(roads.route_length(stops[i], stops[j]) / MapRoads.TOP_SPEED, 0.01)]
-			for leg in roads.legs(stops[i], stops[j]):
-				var from := _units(leg.from_m)
-				var to := _units(leg.to_m)
-				var piece := Vector3i(leg.road.index, mini(from, to), maxi(from, to))
-				if not known.has(piece):
-					known[piece] = pieces.size()
-					pieces.append([piece.x, piece.y, piece.z])
-				drive.append(known[piece] if from <= to else -1 - known[piece])
-			out.append(drive)
+			out.append(_drive(roads, stops[i], stops[j], [], pieces))
+	return out
+
+## The quickest drive on roads of these kinds, or of any when none is given, as [seconds, least seconds, piece,
+## piece ...], or null when there is no way. Most drives go over the same pieces of road, so each is held once, as
+## a key of `pieces`: the road's place in the list of roads, and units along it, the lower first. Its value is its
+## place among them. Piece k driven that way is k, and driven the other way -1 - k.
+static func _drive(roads: MapRoads, from: StringName, to: StringName, kinds: Array[StringName], pieces: Dictionary) -> Variant:
+	var seconds := roads.drive_time(from, to, kinds)
+	if not is_finite(seconds):
+		return null
+	var drive := [snappedf(seconds, 0.01), snappedf(roads.route_length(from, to, kinds) / MapRoads.TOP_SPEED, 0.01)]
+	for leg in roads.legs(from, to, kinds):
+		var start := _units(leg.from_m)
+		var end := _units(leg.to_m)
+		var piece := Vector3i(leg.road.index, mini(start, end), maxi(start, end))
+		var place: int = pieces.get_or_add(piece, pieces.size())
+		drive.append(place if start <= end else -1 - place)
+	return drive
+
+## The drives that the map file has a time for. `from` and `to` are places in the list of places, `by` says which
+## roads the drive keeps to, or nothing, and `asked` is the time to hit.
+static func _targets(built: BuiltMap, pieces: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var places := built.data.anchors.keys()
+	for target in built.data.targets:
+		out.append({"from": places.find(target["from"]), "to": places.find(target["to"]),
+			"by": MapRoadChecks.by_kinds(target["kinds"]).strip_edges(), "asked": MapPageWords.asked(target),
+			"drive": _drive(built.roads, target["from"], target["to"], target["kinds"], pieces)})
 	return out

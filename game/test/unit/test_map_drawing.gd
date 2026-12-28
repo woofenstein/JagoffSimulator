@@ -328,6 +328,52 @@ func test_a_pair_with_no_route_is_embedded_as_no_route() -> void:
 	assert_false(_named(_data["places"], "The Overlook")["is_by_road"], "no road is near it")
 	assert_true(_named(_data["places"], "Downtown")["is_by_road"])
 
+# --- The drives with a time to hit ---
+
+## The small map with a target of every sort: by some roads and by any, met and not, and one with no way.
+func _with_targets() -> BuiltMap:
+	_files["map"]["targets"] = [
+		{"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"], "about_s": 180.0, "max_s": 240.0},
+		{"from": "southview_centre", "to": "downtown_centre", "min_s": 240.0, "max_s": 360.0},
+		{"from": "downtown_centre", "to": "southview_centre", "kinds": ["main", "boulevard"], "max_s": 90.0},
+		{"from": "the_hill_centre", "to": "highland_park_centre", "min_s": 60.0},
+	]
+	return _built()
+
+func test_a_target_is_embedded_with_its_own_way_and_time() -> void:
+	var built := _with_targets()
+	var data := _data_of(_write(built, [], "targets.html"))
+	assert_eq(data["targets"].size(), 4)
+	for i in [0, 1, 3]:
+		var asked := built.data.targets[i]
+		var target: Dictionary = data["targets"][i]
+		assert_eq(data["places"][target["from"]]["name"], built.data.anchors[asked["from"]]["name"])
+		assert_eq(data["places"][target["to"]]["name"], built.data.anchors[asked["to"]]["name"])
+		assert_almost_eq(float(target["drive"][0]), built.roads.drive_time(asked["from"], asked["to"], asked["kinds"]), 0.1)
+		assert_almost_eq(float(target["drive"][1]), built.roads.route_length(asked["from"], asked["to"], asked["kinds"]) / 58.34, 0.1)
+		var drawn := _drawn_route(data, target["drive"])
+		var route := built.roads.route(asked["from"], asked["to"], asked["kinds"])
+		assert_lt(_farthest_off(route, drawn), 1.1)
+		assert_lt(_farthest_off(drawn, route), 1.1)
+		assert_almost_eq(drawn[0], route[0], Vector2(1.1, 1.1), "it starts where the drive does")
+	var quickest: Array = _drive(data, "Downtown", "Highland Park entrance")
+	assert_gt(data["targets"][0]["drive"][0], quickest[0] + 60.0, "main streets only is the slower way")
+
+func test_a_target_with_no_way_is_embedded_as_no_way() -> void:
+	assert_null(_data_of(_write(_with_targets(), [], "targets.html"))["targets"][2]["drive"])
+
+func test_a_target_says_in_words_what_was_asked_and_by_which_roads() -> void:
+	var targets: Array = _data_of(_write(_with_targets(), [], "targets.html"))["targets"]
+	assert_eq(targets.map(func(t: Dictionary) -> String: return t["asked"]),
+		["about 3 minutes, and never more than 4 minutes", "4 to 6 minutes", "1 min 30 s or less", "1 minute or more"])
+	assert_eq(targets.map(func(t: Dictionary) -> String: return t["by"]), ["by main streets only", "", "by main streets and boulevards only", ""])
+
+func test_the_target_drives_have_a_place_in_the_panel_above_the_checks() -> void:
+	for id: String in ["targets", "targets-list", "drive-limited"]:
+		assert_eq(_page.count("id=\"%s\"" % id), 1, id)
+	assert_string_contains(_page, "Drives I aimed for")
+	assert_lt(_page.find("id=\"targets\""), _page.find("id=\"checks-sum\""))
+
 # --- Text from the map file ---
 
 func test_text_from_the_map_file_cannot_end_the_script_or_become_markup() -> void:
@@ -379,7 +425,7 @@ func test_failed_checks_are_listed_in_words() -> void:
 	assert_eq(wrong["text"], "Bridge Street climbs at 12.0 % in square S14, near Highland Park, and may climb at 10 %")
 	assert_eq(wrong["at"], [1328.0, -1113.0])
 	assert_eq(said["accepted"].size(), 2)
-	assert_eq(said["accepted"][0]["entries"][0]["text"], "Main Street is 7.0 m below the ground in square Q17, and may be 6 m")
+	assert_eq(said["accepted"][0]["entries"][0]["text"], "Main Street is 7.0 m (23 ft) below the ground in square Q17, and may be 6 m (20 ft)")
 	assert_eq(said["accepted"][0]["entries"][0]["reason"], "the hill is steep there")
 	assert_eq(said["accepted"][1]["entries"][0]["reason"], "room")
 	assert_null(said["accepted"][1]["entries"][0]["at"])
@@ -413,6 +459,47 @@ func test_every_finding_of_a_real_run_is_on_the_page() -> void:
 	assert_false(page.contains("Lower Hill"), "a name of the reference table alone")
 	assert_true(texts.any(func(text: String) -> bool: return text.begins_with("A city neighborhood is in no area")), str(texts))
 	assert_true(texts.any(func(text: String) -> bool: return text.begins_with("An exception listed under \"" + MapChecks.TITLES[&"dry"])), str(texts))
+
+func test_times_and_lengths_are_in_the_units_of_the_card_and_of_the_owner() -> void:
+	var said := {
+		"A to B takes 210.0 s, and must take 240 to 360 s": "A to B takes 3 min 30 s, and must take 4 to 6 min",
+		"must take about 180 s (144 to 216 s)": "Must take about 3 min (2 min 24 s to 3 min 36 s)",
+		"takes 59.6 s, and must take 40 to 50 s": "Takes 1 min, and must take 40 to 50 s",
+		"it is 22.9 m below the ground, and may be 10 m": "It is 22.9 m (75 ft) below the ground, and may be 10 m (33 ft)",
+		"Fawn is 7233 m from the Point, and may be 7000 m": "Fawn is 7233 m (4.5 mi) from the Point, and may be 7000 m (4.3 mi)",
+		"no road is within 999.9 m or 1000 m or 1.5 m": "No road is within 999.9 m (3281 ft) or 1000 m (0.6 mi) or 1.5 m (4.9 ft)",
+		"it climbs at 12.0 %, over 3 main streets": "It climbs at 12.0 %, over 3 main streets",
+		"a cut of 12 m (39 ft)": "A cut of 12 m (39 ft)",
+	}
+	for text: String in said:
+		var checks: Array[Dictionary] = [_result(&"slopes", "fail", ["key: " + text, "key: x. Listed as an exception: " + text], ["key: " + text])]
+		var words := MapPageChecks.in_words(checks)
+		assert_eq(words["wrong"][0]["entries"][0]["text"], said[text])
+		assert_eq(words["notes"][0]["text"], said[text])
+		assert_eq(words["accepted"][0]["entries"][0]["reason"].to_lower(), said[text].to_lower(), "and so in a reason")
+
+func test_the_legend_gives_feet_too() -> void:
+	assert_string_contains(_page, "every 10 m (33 ft) of height")
+	assert_string_contains(_page, "every 50 m (164 ft)")
+	assert_string_contains(_page, "500 m (1640 ft)")
+
+func test_crossings_say_what_is_wrong_on_the_map() -> void:
+	# From a real run, so that a change in the words of the check does not go unseen.
+	_files["roads"][1]["joins"] = []    # Highland Avenue meets Main Street
+	_files["roads"][5]["joins"].append({"with": "main_st"})    # Southview Road is nowhere near it
+	_files["roads"].append({"id": "loop", "name": "Loop Road", "kind": "main", "source": "hand: made up", "lanes_each_way": 1,
+		"points_real": [[39.965, -79.970], [39.965, -79.960], [39.970, -79.960], [39.970, -79.965], [39.960, -79.965]]})
+	var texts: Array = []
+	for group: Dictionary in MapPageChecks.in_words(MapChecks.run(_built(), 1))["wrong"]:
+		if group["title"] == MapChecks.TITLES[&"crossings"]:
+			texts = group["entries"].map(func(entry: Dictionary) -> String: return entry["text"])
+	assert_eq(texts.size(), 3, str(texts))
+	for words: String in [" meet in square", "the map file does not say whether they join or one passes over the other",
+			"Main Street and Southview Road should join, but", "Loop Road meets itself in square"]:
+		assert_true(texts.any(func(text: String) -> bool: return text.contains(words)), "%s: %s" % [words, texts])
+	for text: String in texts:
+		for word: String in ["declare", "split", "a pass"]:
+			assert_false(text.contains(word), text)
 
 func test_grid_squares_are_lettered_across_and_numbered_down() -> void:
 	assert_eq(MapPageData.square(Vector2(-8000.0, -8000.0)), "A1")

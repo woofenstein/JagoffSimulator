@@ -96,6 +96,10 @@ function timeWords(seconds) {
 	return Math.floor(whole / 60) + " min" + (whole % 60 ? " " + (whole % 60) + " s" : "");
 }
 
+function capital(words) {
+	return words.slice(0, 1).toUpperCase() + words.slice(1);
+}
+
 function countWords(count, one, many) {
 	return count + " " + (count === 1 ? one : many);
 }
@@ -110,8 +114,7 @@ function notesText(notes, when, grid, places) {
 	const lines = ["Notes on the map of Pittsburgh. " + when];
 	for (const note of notes) {
 		const words = note.text.trim() === "" ? "(nothing written)" : note.text.trim().replace(/\r?\n/g, "\n   ");
-		const where = noteWhere(note, grid, places);
-		lines.push(note.number + ". " + where[0].toUpperCase() + where.slice(1) + ": " + words);
+		lines.push(note.number + ". " + capital(noteWhere(note, grid, places)) + ": " + words);
 	}
 	return lines.join("\n") + "\n";
 }
@@ -147,6 +150,19 @@ function inLines(name) {
 }
 
 // Boxes are [left, top, right, bottom].
+function boxOf(line) {
+	const box = [line[0], line[1], line[0], line[1]];
+	for (let i = 2; i < line.length; i += 2) growBox(box, line[i], line[i + 1]);
+	return box;
+}
+
+function growBox(box, x, y) {
+	box[0] = Math.min(box[0], x);
+	box[1] = Math.min(box[1], y);
+	box[2] = Math.max(box[2], x);
+	box[3] = Math.max(box[3], y);
+}
+
 function boxesMeet(some, others) {
 	return some.some((a) => others.some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
 }

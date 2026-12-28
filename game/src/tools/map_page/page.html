@@ -19,6 +19,7 @@
 		<div><dt>Normal driving time</dt><dd id="drive-normal"></dd></div>
 		<div><dt>Fastest possible time (flat out)</dt><dd id="drive-least"></dd></div>
 	</dl>
+	<dl id="drive-limited" hidden></dl>
 	<button id="drive-clear" type="button" hidden>Clear this drive</button>
 </section>
 
@@ -62,6 +63,12 @@
 			<p id="notes-said" role="status"></p>
 		</section>
 
+		<section id="targets">
+			<h2>Drives I aimed for</h2>
+			<p id="targets-how">The times I want these drives to take. Press one to see it on the map.</p>
+			<ul id="targets-list"></ul>
+		</section>
+
 		<section>
 			<h2>Things to check</h2>
 			<p id="checks-sum"></p>
@@ -101,9 +108,9 @@
 				<li data-kind="stranded"><svg viewBox="0 0 44 18"><circle class="k-stranded" cx="22" cy="9" r="4.5"/></svg>The same, but no road reaches it yet</li>
 				<li data-kind="landmark"><svg viewBox="0 0 44 18"><path class="k-landmark" d="M22 4L27 9L22 14L17 9Z"/></svg>Other landmark</li>
 				<li><svg viewBox="0 0 44 18"><path class="k-route-edge" d="M1 9H43"/><path class="k-route" d="M1 9H43"/></svg>The drive you picked</li>
-				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m of height, with a thicker one every 50 m</li>
+				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m (33 ft) of height, with a thicker one every 50 m (164 ft)</li>
 			</ul>
-			<p>Hills are half their real height. Each grid square is 500 m across in the game.</p>
+			<p>Hills are half their real height. Each grid square is 500 m (1640 ft) across in the game.</p>
 			<p>Normal driving time is at the usual speed of each road. Flat out is the same way at the car's top speed, with no slowing down.</p>
 		</section>
 	</div>

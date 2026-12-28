@@ -1,9 +1,16 @@
 class_name MapPageChecks
 extends RefCounted
 ## What MapChecks found, put into words for someone who has never seen the map file: without the keys and
-## ids, and with places as squares of the grid.
+## ids, with places as squares of the grid, and in the reader's own units.
 
 const EXCEPTED := ". Listed as an exception: "
+
+## What the check of crossings says to the builder -> what it means on the map.
+const CROSSINGS: Dictionary = {
+	", and the file does not say how: declare a join or a pass": ", and the map file does not say whether they join or one passes over the other",
+	": split it in two there, and join the two": ", and the map file does not say whether it joins there or passes over itself",
+	" are declared joined, and never meet off a bridge or tunnel": " should join, but they never meet off a bridge or tunnel",
+}
 
 ## {wrong, accepted: Array of {title, entries}, notes: Array of entries, passed, later: Array of titles}. An
 ## entry is {text, at: [x, y] or null}, and an accepted one has its `reason` too.
@@ -18,7 +25,7 @@ static func in_words(checks: Array[Dictionary]) -> Dictionary:
 			if split < 0:
 				wrong.append(_entry(_without_key(check["id"], entry)))
 			else:
-				accepted.append(_entry(_without_key(check["id"], entry.left(split))).merged({"reason": entry.substr(split + EXCEPTED.length())}))
+				accepted.append(_entry(_without_key(check["id"], entry.left(split))).merged({"reason": MapPageWords.in_owner_units(entry.substr(split + EXCEPTED.length()))}))
 		if not wrong.is_empty():
 			out["wrong"].append({"title": title, "entries": wrong})
 		if not accepted.is_empty():
@@ -47,6 +54,9 @@ static func _without_key(id: StringName, entry: String) -> String:
 			return entry
 		var check := StringName(key.trim_prefix("exception ").get_slice(" / ", 0))
 		return "An exception listed under \"%s\": %s" % [MapChecks.TITLES.get(check, check), text]
+	if id == &"crossings":
+		for words: String in CROSSINGS:
+			text = text.replace(words, CROSSINGS[words])
 	return text
 
 static func _entry(text: String) -> Dictionary:
@@ -57,4 +67,5 @@ static func _entry(text: String) -> Dictionary:
 	for found in spot.search_all(words):
 		var square := MapPageData.square(Vector2(float(found.get_string(1)), float(found.get_string(2))))
 		words = words.replace(found.get_string(), "past the edge of the map" if square == "" else "in square " + square)
+	words = MapPageWords.in_owner_units(words)
 	return {"text": words.left(1).to_upper() + words.substr(1), "at": at}

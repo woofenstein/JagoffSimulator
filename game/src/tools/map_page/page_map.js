@@ -1,10 +1,12 @@
-// Draws the map. MapPageData says what `data` holds. What the reader does with the map is in page.js, which
-// comes after this in the page and holds the drive (`trip`) and the notes (`notebook`) that are drawn here.
+// Draws the map. MapPageData says what `data` holds. The files after this in the page hold the picture that is
+// kept of it (page_picture.js), the drive that is drawn here as `trip` (page_drives.js), and the notes, `notebook`
+// (page.js).
 
 const byId = (id) => document.getElementById(id);
 const data = JSON.parse(byId("map-data").textContent);
 const canvas = byId("map");
-const ctx = canvas.getContext("2d");
+const windowCtx = canvas.getContext("2d");
+let ctx = windowCtx;    // what is drawn on: the window, or the picture that is kept of the map
 const styles = getComputedStyle(document.documentElement);
 const color = (name) => styles.getPropertyValue("--" + name).trim();
 const isTouch = matchMedia("(pointer: coarse)").matches;
@@ -15,6 +17,9 @@ const WATER_LETTERS = "Cambria, Georgia, 'Times New Roman', serif";
 const RULER = { left: 30, top: 24 };
 const [LEFT, TOP, RIGHT, BOTTOM] = data.box;
 const CLOSEST = 4;    // pixels to a metre, at most
+const PIECE_POINTS = 64;    // of a contour, so that only the pieces in view need drawing
+const FAR = { scale: 0.1, shade: 0.65 };    // how strong the hills are shaded, at this scale and farther off
+const NEAR_SCALE = 0.2;    // from here in, the shading is at its full strength
 const DRAG_FROM = isTouch ? 10 : 4;    // pixels a press may stray and still be a click
 
 // How wide a road is drawn: never under `least` or over `most` pixels, and `metres` wide between.
@@ -47,16 +52,32 @@ function addLine(path, line, isClosed) {
 	if (isClosed) path.closePath();
 }
 
-// The same as a smooth curve, for contours: their points are as far apart as the height grid's.
-function addCurve(path, line) {
+// The same as a smooth curve, for contours, as their points are as far apart as the height grid's. It comes in
+// pieces that run on from each other, each with the box it lies in.
+function curvePieces(line) {
 	const last = line.length - 2;
-	path.moveTo(line[0], line[1]);
+	const pieces = [];
+	let piece = null;
+	const start = (x, y) => {
+		piece = { path: new Path2D(), box: [x, y, x, y] };
+		piece.path.moveTo(x, y);
+		pieces.push(piece);
+	};
+	start(line[0], line[1]);
 	for (let i = 2; i < last; i += 2) {
 		const isNextLast = i + 2 === last;
-		path.quadraticCurveTo(line[i], line[i + 1],
-			isNextLast ? line[last] : (line[i] + line[i + 2]) / 2, isNextLast ? line[last + 1] : (line[i + 1] + line[i + 3]) / 2);
+		const x = isNextLast ? line[last] : (line[i] + line[i + 2]) / 2;
+		const y = isNextLast ? line[last + 1] : (line[i + 1] + line[i + 3]) / 2;
+		piece.path.quadraticCurveTo(line[i], line[i + 1], x, y);
+		growBox(piece.box, line[i], line[i + 1]);
+		growBox(piece.box, x, y);
+		if (i % (2 * PIECE_POINTS) === 0 && !isNextLast) start(x, y);
 	}
-	if (last === 2) path.lineTo(line[2], line[3]);
+	if (last === 2) {
+		piece.path.lineTo(line[2], line[3]);
+		growBox(piece.box, line[2], line[3]);
+	}
+	return pieces;
 }
 
 function pathOf(packedLines, isClosed) {
@@ -67,29 +88,21 @@ function pathOf(packedLines, isClosed) {
 
 const water = pathOf(data.banks.concat(data.islands), true);
 
-const contours = data.contours.map((contour) => {
-	const path = new Path2D();
-	for (const packed of contour.lines) addCurve(path, unpack(packed, data.unit));
-	return { isMain: contour.height % 50 === 0, path };
-});
+const contours = data.contours.map((contour) => ({
+	isMain: contour.height % 50 === 0,
+	pieces: contour.lines.flatMap((packed) => curvePieces(unpack(packed, data.unit))),
+}));
 
 const areas = data.areas.map((area) => {
-	let west = Infinity;
-	let east = -Infinity;
-	for (const ring of area.rings) {
-		const line = unpack(ring, data.unit);
-		for (let i = 0; i < line.length; i += 2) {
-			west = Math.min(west, line[i]);
-			east = Math.max(east, line[i]);
-		}
-	}
-	return { name: area.name, level: area.level, at: area.at, width: east - west, fill: pathOf(area.rings, true),
+	const box = boxOf(area.rings.flatMap((ring) => Array.from(unpack(ring, data.unit))));
+	return { name: area.name, level: area.level, at: area.at, box, width: box[2] - box[0], fill: pathOf(area.rings, true),
 		outer: pathOf(area.outer, false), inner: pathOf(area.inner, false) };
 });
 
 const roads = data.roads.map((packed) => {
 	const road = { name: packed.name, kind: packed.kind, line: unpack(packed.line, data.unit), along: unpackSteps(packed.steps, data.unit) };
 	road.length = road.along[road.along.length - 1];
+	road.box = boxOf(road.line);
 	road.spans = packed.spans.map((span) => {
 		const from = span.from * data.unit;
 		const to = span.to * data.unit;
@@ -111,6 +124,7 @@ const roads = data.roads.map((packed) => {
 const roadsByKind = Object.keys(KINDS).flatMap((kind) => roads.filter((road) => road.kind === kind));
 
 const links = data.links.map((link) => ({ name: link.name, line: unpack(link.line, data.unit), path: pathOf([link.line], false) }));
+data.places.forEach((place, i) => { place.number = i; });
 
 const stops = data.places.filter((place) => place.is_stop);
 stops.forEach((place, i) => { place.index = i; });
@@ -150,8 +164,7 @@ function wholeScale() {
 	return Math.max(0.01, Math.min((part.right - part.left - 16) / (RIGHT - LEFT), (part.bottom - part.top - 16) / (BOTTOM - TOP)));
 }
 
-function centerOn(x, y, scale) {
-	const part = openPart();
+function centerOn(x, y, scale, part = openPart()) {
 	view.scale = scale;
 	view.x = x - (part.left + part.right) / 2 / scale;
 	view.y = y - (part.top + part.bottom) / 2 / scale;
@@ -186,6 +199,7 @@ function zoomMiddle(factor) {
 
 function fitWindow() {
 	const isFirst = size.width === 0;
+	const wasNarrow = isNarrow();
 	const middle = toWorld(size.width / 2, size.height / 2);
 	size.width = window.innerWidth;
 	size.height = window.innerHeight;
@@ -197,6 +211,7 @@ function fitWindow() {
 		view.x = middle[0] - size.width / 2 / view.scale;
 		view.y = middle[1] - size.height / 2 / view.scale;
 		holdView();
+		if (isNarrow() && !wasNarrow) foldPanel(true);    // open, it would cover most of the map
 	}
 	redraw();
 }
@@ -214,6 +229,13 @@ function redraw() {
 }
 
 const roadWidth = (kind) => Math.min(Math.max(KINDS[kind].least, KINDS[kind].metres * view.scale), KINDS[kind].most);
+
+// The part of the map being painted, as a box in metres. What lies outside it is passed over.
+let painted = [0, 0, 0, 0];
+function isSeen(box, pixels) {
+	const more = pixels / view.scale;
+	return box[0] - more < painted[2] && painted[0] < box[2] + more && box[1] - more < painted[3] && painted[1] < box[3] + more;
+}
 
 // Strokes a path given in metres, `width` pixels wide.
 function stroke(path, name, width, dash = []) {
@@ -234,6 +256,18 @@ function usePixels() {
 }
 
 function draw() {
+	drawMap();
+	usePixels();
+	ctx.lineJoin = "round";
+	if (layers.notes) drawNotes();
+	drawShown();
+	if (layers.grid) drawRulers();
+	drawScaleBar();
+	placeNoteCard();
+}
+
+// All that moves along with the map and does not change with a note. drawMap() keeps a picture of it.
+function drawEverythingFixed() {
 	usePixels();
 	ctx.fillStyle = colors.table;
 	ctx.fillRect(0, 0, size.width, size.height);
@@ -259,11 +293,12 @@ function draw() {
 	ctx.strokeRect(LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP);
 	usePixels();
 	drawLabels();
-	if (layers.notes) drawNotes();
-	drawShown();
-	if (layers.grid) drawRulers();
-	drawScaleBar();
-	placeNoteCard();
+}
+
+// The hills are fainter from far off, where they would crowd the colors and names of the neighborhoods.
+function shadeStrength() {
+	const t = Math.log(view.scale / FAR.scale) / Math.log(NEAR_SCALE / FAR.scale);
+	return FAR.shade + (1 - FAR.shade) * Math.min(Math.max(t, 0), 1);
 }
 
 function drawGround() {
@@ -272,11 +307,14 @@ function drawGround() {
 	if (layers.heights && shade && shade.complete) {
 		ctx.imageSmoothingEnabled = true;
 		ctx.imageSmoothingQuality = "high";
+		ctx.globalAlpha = shadeStrength();
 		ctx.drawImage(shade, data.shade.x, data.shade.y, data.shade.width, data.shade.height);
+		ctx.globalAlpha = 1;
 	}
+	const seenAreas = areas.filter((area) => isSeen(area.box, 4));
 	if (layers.areas) {
 		ctx.globalAlpha = 0.5;    // so that the hills show through
-		for (const area of areas) {
+		for (const area of seenAreas) {
 			if (area.level === "suburb") continue;
 			ctx.fillStyle = colors[area.level];
 			ctx.fill(area.fill, "nonzero");
@@ -287,12 +325,18 @@ function drawGround() {
 		ctx.globalAlpha = 0.7;
 		for (const contour of contours) {
 			// All of them together would hide the map from far off.
-			if (contour.isMain ? view.scale > 0.09 : view.scale > 0.19) stroke(contour.path, "contour", contour.isMain ? 1.4 : 0.7);
+			if (view.scale <= (contour.isMain ? 0.09 : 0.19)) continue;
+			// Together, so that where one piece runs on into the next is not drawn twice.
+			const path = new Path2D();
+			for (const piece of contour.pieces) {
+				if (isSeen(piece.box, 2)) path.addPath(piece.path);
+			}
+			stroke(path, "contour", contour.isMain ? 1.4 : 0.7);
 		}
 		ctx.globalAlpha = 1;
 	}
 	if (layers.areas) {
-		for (const area of areas) {
+		for (const area of seenAreas) {
 			ctx.globalAlpha = 0.3;
 			stroke(area.inner, "border", 0.8, [2, 3]);
 			ctx.globalAlpha = 0.85;
@@ -322,19 +366,20 @@ function drawGridLines() {
 }
 
 function drawRoads() {
-	for (const road of roadsByKind) {
+	const seen = roadsByKind.filter((road) => isSeen(road.box, 20));
+	for (const road of seen) {
 		for (const span of road.spans) {
 			if (span.kind === "tunnel") drawTunnel(road, span);
 		}
 	}
-	for (const road of roadsByKind) stroke(road.open, KINDS[road.kind].edge, roadWidth(road.kind) + 1.8);
-	for (const road of roadsByKind) {
+	for (const road of seen) stroke(road.open, KINDS[road.kind].edge, roadWidth(road.kind) + 1.8);
+	for (const road of seen) {
 		const width = roadWidth(road.kind);
 		stroke(road.open, KINDS[road.kind].fill, width);
 		if (road.kind === "parkway" && width > 5) stroke(road.open, "#ffffff", 1);
 	}
 	ctx.lineCap = "butt";
-	for (const road of roadsByKind) {
+	for (const road of seen) {
 		for (const span of road.spans) {
 			if (span.kind !== "bridge") continue;
 			const width = Math.max(roadWidth(road.kind), 3);
@@ -378,8 +423,8 @@ const dotSize = () => Math.min(Math.max(1.9, view.scale * 16), 5);
 function drawPlaces() {
 	const radius = dotSize();
 	for (const place of data.places) {
+		if (!isSeen([...place.at, ...place.at], 20)) continue;
 		const [x, y] = toScreen(...place.at);
-		if (x < -20 || y < -20 || x > size.width + 20 || y > size.height + 20) continue;
 		if (!place.is_stop) {
 			if (view.scale < 0.12 || spanNames.has(place.name)) continue;
 			const r = radius + 1;
@@ -434,7 +479,7 @@ function textWidth(text, font) {
 // until there is room for it closer in.
 let laid = { key: "", labels: [] };
 function labelsNow() {
-	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, trip.start?.index, trip.end?.index].join();
+	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, trip.start?.number, trip.end?.number].join();
 	if (laid.key === key) return laid.labels;
 	const labels = [];
 	const taken = [];
@@ -543,8 +588,8 @@ function drawLabels() {
 	ctx.textBaseline = "middle";
 	ctx.lineJoin = "round";
 	for (const label of labelsNow()) {
+		if (!isSeen([label.x, label.y, label.x, label.y], (label.width + label.lines.length * label.size * 1.12) / 2 + 6)) continue;
 		const [x, y] = toScreen(label.x, label.y);
-		if (x < -200 || y < -200 || x > size.width + 200 || y > size.height + 200) continue;
 		ctx.save();
 		ctx.translate(x, y);
 		ctx.rotate(Math.abs(label.angle) < 0.002 ? 0 : label.angle);

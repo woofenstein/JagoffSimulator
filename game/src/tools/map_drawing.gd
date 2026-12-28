@@ -4,6 +4,8 @@ extends RefCounted
 ## mark up. MapPageData says what is on it. Its markup, style and script are the files in map_page/.
 
 const PARTS := "res://src/tools/map_page/"
+## In the order they run in.
+const SCRIPTS: Array[String] = ["page_logic.js", "page_map.js", "page_picture.js", "page_drives.js", "page.js"]
 
 ## Writes the page, and makes its folder when there is none. `date` is shown as it is given. Nothing is written
 ## for a map that did not load.
@@ -18,7 +20,7 @@ static func write_html(built: BuiltMap, checks: Array[Dictionary], path: String,
 		return FileAccess.get_open_error()
 	file.store_string(_page({
 		"style": _part("page.css"),
-		"script": _part("page_logic.js") + "\n" + _part("page_map.js") + "\n" + _part("page.js"),
+		"script": "\n".join(SCRIPTS.map(_part)),
 		"when": "Round %d, %s" % [round_number, date.xml_escape()],
 		"data": _json(MapPageData.make(built, checks, round_number)),
 	}))
