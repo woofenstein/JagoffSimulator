@@ -547,7 +547,7 @@ func test_ground_that_a_hand_move_folds_is_named_by_the_nearest_anchor() -> void
 func test_a_full_neighborhood_needs_400_m_of_its_main_street() -> void:
 	_area("downtown")["main_street"] = "highland_ave"
 	_area("highland_park")["level"] = "full"
-	_assert_fails(_check(&"room"), [["downtown", "Highland Avenue runs 0 m inside Downtown", "must run 400 m"]])
+	_assert_fails(_check(&"room"), [["downtown", "Highland Avenue runs 0 m inside Downtown or along its edge", "must run 400 m"]])
 
 func test_a_main_street_just_under_400_m_is_too_short() -> void:
 	_files["roads"].append({"id": "short_st", "name": "Short Street", "kind": "main", "source": "hand: made up for the test", "lanes_each_way": 1})
@@ -575,6 +575,67 @@ func test_downtown_must_go_500_m_inland() -> void:
 	_area("downtown")["id"] = "town"
 	_assert_fails(_check(&"room"), [["downtown depth", "there is no area with the id downtown"]])
 
+## What `room` finds wrong with a main street of this line, in a Downtown of these rings: its text, or "".
+func _room_of(street: Array[Vector2], rings: Array[PackedVector2Array]) -> String:
+	var built := _built()
+	built.areas_game[&"downtown"] = rings
+	built.roads.roads[0].line = PackedVector2Array(street)
+	assert_eq(built.roads.roads[0].id, &"main_st")
+	var found := MapFindings.new(built)
+	MapPlaceChecks.room(found)
+	assert_lte(found.list.size(), 1, str(found.list))
+	return "" if found.list.is_empty() else "%s: %s" % [found.list[0]["key"], found.list[0]["text"]]
+
+## Asserts how much of a street counts for a Downtown of these rings, which must be under 400 m to be told.
+func _assert_counts(street: Array[Vector2], metres: float, rings: Array[PackedVector2Array] = [_box(0.0, 1000.0)]) -> void:
+	assert_eq(_room_of(street, rings), "downtown: Main Street runs %.0f m inside Downtown or along its edge, and must run 400 m" % metres, str(street))
+
+## From one x to another, and from y 0 to 1000.
+func _box(west: float, east: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(west, 0.0), Vector2(east, 0.0), Vector2(east, 1000.0), Vector2(west, 1000.0), Vector2(west, 0.0)])
+
+func test_a_main_street_on_the_edge_counts_whole_and_once() -> void:
+	_assert_counts([Vector2(100.0, 0.0), Vector2(400.0, 0.0)], 300.0)
+	_assert_counts([Vector2(100.0, 0.0), Vector2(495.0, 0.0)], 395.0)
+	assert_eq(_room_of([Vector2(100.0, 0.0), Vector2(505.0, 0.0)], [_box(0.0, 1000.0)]), "")
+	var wobbly: Array[Vector2] = []
+	for i in 11:
+		wobbly.append(Vector2(100.0 + 30.0 * i, 6.0 if i % 2 == 0 else -6.0))
+	_assert_counts(wobbly, MapGeo.polyline_length(PackedVector2Array(wobbly)))
+
+func test_a_main_street_beside_the_edge_counts_up_to_20_m_off() -> void:
+	for off: float in [15.0, 19.8]:
+		_assert_counts([Vector2(100.0, -off), Vector2(400.0, -off)], 300.0)
+	for off: float in [20.2, 25.0]:
+		_assert_counts([Vector2(100.0, -off), Vector2(400.0, -off)], 0.0)
+
+func test_a_main_street_that_crosses_the_edge_gains_nothing_by_it() -> void:
+	_assert_counts([Vector2(500.0, -300.0), Vector2(500.0, 200.0)], 200.0)
+	# Through a corner of the area: 100 m inside, and near two edges for less than 100 m at a time.
+	_assert_counts([Vector2(100.0, -300.0), Vector2(100.0, 100.0), Vector2(-300.0, 100.0)], 200.0)
+
+func test_a_stretch_along_the_edge_counts_from_100_m() -> void:
+	# In from far off, along the edge at 15 m, and out again: 5 m of each leg are within 20 m of it too.
+	for case: Array in [[88.0, 0.0], [92.0, 102.0]]:
+		var far: float = 100.0 + case[0]
+		_assert_counts([Vector2(100.0, -300.0), Vector2(100.0, -15.0), Vector2(far, -15.0), Vector2(far, -300.0)], case[1])
+	# Two stretches of 80 m with a way round between them are not one of 160 m.
+	_assert_counts([Vector2(100.0, -10.0), Vector2(180.0, -10.0), Vector2(180.0, -40.0), Vector2(190.0, -40.0), Vector2(190.0, -10.0),
+		Vector2(270.0, -10.0)], 0.0)
+
+func test_a_main_street_partly_inside_and_partly_along_the_edge_counts_no_metre_twice() -> void:
+	# 100 m inside, of which the last 20 are near the edge already, then 10 m out and 150 m beside it.
+	_assert_counts([Vector2(300.0, 100.0), Vector2(300.0, -10.0), Vector2(450.0, -10.0)], 260.0)
+
+func test_a_main_street_between_two_members_of_its_area_counts_once() -> void:
+	var street: Array[Vector2] = [Vector2(500.0, 300.0), Vector2(500.0, 600.0)]
+	for apart: float in [8.0, 0.0, -8.0]:    # their borders leave a strip between them, are the same, or overlap
+		_assert_counts(street, 300.0, [_box(0.0, 500.0 - apart / 2.0), _box(500.0 + apart / 2.0, 1000.0)])
+	var wobbly: Array[Vector2] = []
+	for i in 11:
+		wobbly.append(Vector2(507.0 if i % 2 == 0 else 493.0, 300.0 + 30.0 * i))
+	_assert_counts(wobbly, MapGeo.polyline_length(PackedVector2Array(wobbly)), [_box(0.0, 496.0), _box(504.0, 1000.0)])
+
 func test_a_line_is_measured_inside_several_rings_and_only_once() -> void:
 	var square := func(x: float, wide: float) -> PackedVector2Array:
 		return PackedVector2Array([Vector2(x, -10.0), Vector2(x + wide, -10.0), Vector2(x + wide, 10.0), Vector2(x, 10.0), Vector2(x, -10.0)])
@@ -584,7 +645,7 @@ func test_a_line_is_measured_inside_several_rings_and_only_once() -> void:
 		var rings: Array[PackedVector2Array] = []
 		for ring: Array in case[0]:
 			rings.append(square.call(ring[0], ring[1]))
-		assert_almost_eq(MapOutlines.length_inside(line, rings), case[1], 0.01, str(case))
+		assert_almost_eq(MapOutlines.length_served(line, rings, 20.0, INF), case[1], 0.01, str(case))
 
 func test_how_far_two_lines_are_apart() -> void:
 	var a: Array[PackedVector2Array] = [PackedVector2Array([Vector2(0.0, 0.0), Vector2(100.0, 0.0)])]

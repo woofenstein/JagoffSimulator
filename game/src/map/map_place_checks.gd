@@ -24,6 +24,10 @@ const TOUCH_ACROSS_M := 12.0
 const FOLD_STEP_REAL_M := 100.0
 const DOWNTOWN: StringName = &"downtown"
 const MAIN_STREET_M := 400.0
+## City neighborhoods meet along the middle of their main streets. So a street also counts where it runs along
+## the area's edge: this near it, on either side, for a block or more without a break.
+const EDGE_M := 20.0
+const ALONG_EDGE_M := 100.0
 const DOWNTOWN_DEPTH_M := 500.0
 
 ## Keys: a required place's name; the reference id of a neighborhood.
@@ -162,9 +166,10 @@ static func room(found: MapFindings) -> void:
 		if not found.built.data.roads.any(func(road: Dictionary) -> bool: return road["id"] == street):
 			found.add(area["id"], "the main street of %s is given as %s, and there is no such road" % [area["name"], street])
 		elif area["level"] == &"full":
-			var inside := MapOutlines.length_inside(found.built.roads.line(street), rings)
-			if inside < MAIN_STREET_M:
-				found.add(area["id"], "%s runs %.0f m inside %s, and must run %.0f m" % [found.road_name(street), inside, area["name"], MAIN_STREET_M])
+			var served := MapOutlines.length_served(found.built.roads.line(street), rings, EDGE_M, ALONG_EDGE_M)
+			if served < MAIN_STREET_M:
+				found.add(area["id"], "%s runs %.0f m inside %s or along its edge, and must run %.0f m" % [
+					found.road_name(street), served, area["name"], MAIN_STREET_M])
 		if area["id"] == DOWNTOWN:
 			has_downtown = true
 			var depth := 0.0
