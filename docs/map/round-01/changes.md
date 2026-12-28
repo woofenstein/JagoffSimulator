@@ -16,10 +16,14 @@ twelve suburbs. Side streets, landmarks and city steps come in round 2.
 ## How the real city was shrunk
 
 - **Downtown and what is around it is drawn at half its real size**, out to about 1.4 miles from the Point. The rest
-  of the city is at a little over a quarter. The suburbs are at about a quarter to a third.
+  of the city is at a little over a quarter. The suburbs are at between a fifth and a bit over a third.
 - **Hills are half their real height.** At full height on a map this small, every street would be far too steep.
 - **Rivers are at least 150 m (about 490 feet) wide.** Shrunk with the land they would look like creeks.
 - No place was moved by hand. Everything stands where the real coordinates put it once shrunk.
+- **Some names stand off-center.** The name and dot of 23 of the 76 areas are placed by the area's main street, not in
+  the middle of its outline, because drives start and end there. Mount Washington's is by Grandview Avenue.
+- **Roads are cut into hills and banked over dips**, by up to 6 m (20 feet), or 10 m (33 feet) for a parkway, so that
+  no road is too steep. A road is not always at the height of the ground around it.
 
 ## The drives
 
@@ -43,13 +47,16 @@ From Downtown, at normal driving speed.
 ## Two rules the map breaks, on purpose
 
 - **Highland Park is nearer 4 minutes than 3.** That is what it takes to give Shadyside and East Liberty main streets
-  at least four blocks long.
+  at least four blocks long. By main streets the way out is Fifth, Sixth, Centre and Highland Avenues.
 - **North Highland Avenue is a little over three blocks long inside Highland Park**, where four was the least I
   wanted. Stanton Avenue close by is longer, but it runs along the edge.
 
+A main street counts for a neighborhood where it runs along the neighborhood's edge as well as inside it. That is how
+North Avenue counts for the Mexican War Streets.
+
 ## Two hills I changed
 
-- A hill beside McKnight Road is 9 m (30 feet) lower, so the road does not need a deep cut.
+- A hill beside McKnight Road is 9 m (30 feet) lower on this map, about 18 m of the real hill, so the road does not need a deep cut.
 - The hollow under the Boulevard of the Allies by Schenley Park is 2 m (7 feet) shallower. There is a real bridge
   there that this round does not draw.
 
@@ -98,6 +105,8 @@ No need to note these; they go into round 2.
 - The West End, 31st Street and 10th Street Bridges, and Ohio River Boulevard.
 - The Parkway East's exits at Oakland and at Squirrel Hill.
 - Baum Boulevard, Negley Avenue, and Downtown's smaller cross streets.
+- Three neighborhoods are missing a detached piece of land: Lincoln-Lemington-Belmar, Marshall-Shadeland and Troy Hill.
+  You will see ground inside the city there that belongs to no neighborhood.
 - I-79 and the Turnpike. Tell me if you want them.
 - The zoo has no name yet, so Highland Park's entrance stands in for it.
 - Second Avenue and the Parkway East lie almost on top of each other along the Mon, as do parts of the Boulevard of the
