@@ -136,6 +136,12 @@ func _arc(radius: float, degrees: float, step_deg: float) -> Array:
 func test_tightest_radius_of_a_quarter_circle_of_radius_80_is_80() -> void:
 	assert_almost_eq(_roads([_road("a", "main", _arc(80.0, 90.0, 5.0))]).tightest_radius(&"a"), 80.0, 4.0)
 
+func test_the_place_of_the_tightest_bend_is_given() -> void:
+	# A corner of 20 degrees at x 200, and a right angle at x 600.
+	var curve := _roads([_road("a", "main", [0, 0, 200, 0, 600, 145, 455, 545])]).tightest_curve(&"a")
+	assert_almost_eq(curve["at"].distance_to(Vector2(600.0, 145.0)), 0.0, 25.0)
+	assert_eq(curve["radius_m"], _roads([_road("a", "main", [0, 0, 200, 0, 600, 145, 455, 545])]).tightest_radius(&"a"))
+
 func test_a_short_last_stretch_does_not_make_a_bend_tighter() -> void:
 	# Arcs of 52 to 77 m: two or three whole steps, and from 2 to 23 m left over.
 	for degrees: float in [37.0, 40.0, 45.0, 52.0, 55.0]:

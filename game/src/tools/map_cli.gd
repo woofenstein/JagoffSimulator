@@ -116,16 +116,18 @@ func _report(dir: String) -> void:
 		if of_kind.is_empty():
 			print("  %-10s none" % kind)
 			continue
-		var steepest: MapRoads.Road = of_kind[0]
-		var tightest: MapRoads.Road = of_kind[0]
+		var steepest := {"pct": -1.0}
+		var tightest := {"radius_m": INF}
 		for road: MapRoads.Road in of_kind:
-			if roads.steepest_pct(road.id) > roads.steepest_pct(steepest.id):
-				steepest = road
-			if roads.tightest_radius(road.id) < roads.tightest_radius(tightest.id):
-				tightest = road
-		var radius := roads.tightest_radius(tightest.id)
-		print("  %-10s %6.2f km, steepest %.1f %% (%s), tightest curve %s" % [kind, lengths[kind] / 1000.0, roads.steepest_pct(steepest.id),
-			words.road_name(steepest.id), "%.0f m radius (%s)" % [radius, words.road_name(tightest.id)] if is_finite(radius) else "none"])
+			var slope := roads.steepest(road.id)
+			if slope["pct"] > steepest["pct"]:
+				steepest = slope.merged({"road": road.id})
+			var curve := roads.tightest_curve(road.id)
+			if curve["radius_m"] < tightest["radius_m"]:
+				tightest = curve.merged({"road": road.id})
+		print("  %-10s %6.2f km, steepest %.1f %% (%s %s), tightest curve %s" % [kind, lengths[kind] / 1000.0, steepest["pct"],
+			words.road_name(steepest["road"]), MapFindings.spot(steepest["at"]), "none" if tightest["radius_m"] == INF \
+				else "%.0f m radius (%s %s)" % [tightest["radius_m"], words.road_name(tightest["road"]), MapFindings.spot(tightest["at"])]])
 
 	print("\nDeepest cut or fill of each road, and by the water")
 	for road in roads.roads:

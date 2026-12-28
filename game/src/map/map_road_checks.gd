@@ -19,6 +19,7 @@ const KIND_NAMES: Dictionary = {&"parkway": "parkways", &"ramp": "ramps", &"boul
 
 ## Keys: a link's id.
 static func links_present(found: MapFindings) -> void:
+	found.looked_at = "%d on the list" % found.built.data.links.size()
 	for link in found.built.data.links:
 		var fault := "" if link["road"] == &"" else _fault_of_crossing(found, link)
 		if fault == "" and link["road"] == &"" and link["anchors"].size() < 2:
@@ -64,6 +65,7 @@ static func _leads_on(roads: MapRoads, road: MapRoads.Road, span: int, end: int)
 
 ## Keys: an area's id; "downtown_centre" when no drive can start.
 static func reachable(found: MapFindings) -> void:
+	found.looked_at = MapFindings.count(found.built.data.areas.size(), "area")
 	var why := _why_off_roads(found, FROM, [])
 	if why != "":
 		found.add(FROM, "no drive can start Downtown: " + why)
@@ -103,40 +105,31 @@ static func slopes(found: MapFindings) -> void:
 		return
 	for road in roads.roads:
 		var name := found.road_name(road.id)
-		var steepest := roads.steepest_pct(road.id)
+		var steepest := roads.steepest(road.id)
 		var cap: float = MapRoads.CAP_PCT[road.kind]
-		if steepest > cap + SLACK:
-			found.add(road.id, "%s climbs at %.1f %%%s, and may climb at %.0f %%" % [name, steepest, _where_steepest(found, road, steepest), cap])
+		if steepest["pct"] > cap + SLACK:
+			found.add_measured(road.id, "%s climbs at %.1f %% %s%s, and may climb at %.0f %%" % [name, steepest["pct"], found.where(steepest["at"]),
+				", between two heights given too near each other" if steepest["is_short"] else "", cap], steepest["pct"], "%")
 		var limit: float = MapRoads.CUT_LIMIT_M[road.kind]
 		var cut := roads.deepest_cut(road.id)
 		if cut["depth_m"] > limit + SLACK:
-			found.add("%s cut" % road.id, "%s is %.1f m %s the ground %s, and may be %.0f m" % [
-				name, cut["depth_m"], "above" if cut["is_fill"] else "below", found.where(cut["at"]), limit])
+			found.add_measured("%s cut" % road.id, "%s is %.1f m %s the ground %s, and may be %.0f m" % [
+				name, cut["depth_m"], "above" if cut["is_fill"] else "below", found.where(cut["at"]), limit], cut["depth_m"], "m")
 		var bank := roads.deepest_by_water(road.id)
 		if bank["depth_m"] > limit + SLACK:
 			found.notes.append("%s: %s %s a bank by the river, %.1f m %s the ground %s. The ground there is shaped in the next stage" % [
 				road.id, name, "stands on" if bank["is_fill"] else "is cut into", bank["depth_m"], "above" if bank["is_fill"] else "below", found.where(bank["at"])])
 	var steps := {}
 	for uneven in roads.uneven_junctions():
-		steps.get_or_add("%s x %s" % [uneven["a"], uneven["b"]], []).append({"how_bad": uneven["step_m"],
+		steps.get_or_add("%s x %s" % [uneven["a"], uneven["b"]], []).append({"figure": uneven["step_m"],
 			"text": "%s and %s join %s and one is %.1f m higher there, where they must be level" % [
 				found.road_name(uneven["a"]), found.road_name(uneven["b"]), found.where(uneven["at"]), uneven["step_m"]]})
-	found.add_worst(steps)
-
-## The place on the profile that is as steep as that. A shorter steep piece does not show there: two heights
-## given in the map file, too near each other, make one.
-static func _where_steepest(found: MapFindings, road: MapRoads.Road, steepest: float) -> String:
-	var heights := found.built.roads.profile(road.id)
-	for i in range(1, heights.size()):
-		var to := minf(i * MapGrades.PROFILE_STEP_M, road.length())
-		var from := (i - 1) * MapGrades.PROFILE_STEP_M
-		if to > from and absf(heights[i] - heights[i - 1]) / (to - from) * 100.0 >= steepest - SLACK:
-			return " " + found.where(road.at((from + to) / 2.0))
-	return " between two heights given too near each other"
+	found.add_worst(steps, "m")
 
 ## Keys: "<from> > <to>". Where two targets have the same ends, the kinds of road follow: "<from> > <to> by main".
 static func targets(found: MapFindings) -> void:
 	var data := found.built.data
+	found.looked_at = MapFindings.count(data.targets.size(), "drive")
 	for target in data.targets:
 		var same := data.targets.filter(func(other: Dictionary) -> bool: return other["from"] == target["from"] and other["to"] == target["to"])
 		var key := "%s > %s" % [target["from"], target["to"]]
@@ -148,18 +141,22 @@ static func targets(found: MapFindings) -> void:
 			continue
 		var drive := "%s to %s%s" % [found.anchor_name(target["from"]), found.anchor_name(target["to"]), by_kinds(target["kinds"])]
 		if is_finite(seconds):
-			found.add(key, "%s takes %.1f s, and %s" % [drive, seconds, verdict["text"]], verdict["takes"])
+			var is_quick := seconds < maxf(target.get("min_s", 0.0), target.get("about_s", 0.0))
+			found.add_measured(key, "%s takes %.1f s, and %s" % [drive, seconds, verdict["text"]], seconds, "s",
+				MapFindings.Worse.LOWER if is_quick else MapFindings.Worse.HIGHER, verdict["takes"])
 		else:
 			found.add(key, "%s has no way by road: %s" % [drive, _why_no_route(found, target["from"], target["to"], target["kinds"])], verdict["takes"])
 
 ## What is wrong with a drive that takes this long, as {text: String, takes: MapFindings.Takes}, or {} when
 ## nothing is. One with an `about_s` may take longer than about that where a place needs the room, up to its
-## `max_s`; past that no reason will do.
+## `max_s`; past that no reason will do. Nor will any for INF, a drive that has no way at all.
 static func judge_time(seconds: float, target: Dictionary) -> Dictionary:
 	var least: float = target.get("min_s", 0.0)
 	var most: float = target.get("max_s", INF)
+	if not is_finite(seconds):
+		return {"text": "must have a way by road", "takes": MapFindings.Takes.NONE}
 	if not target.has("about_s"):
-		return {} if seconds >= least and seconds <= most and is_finite(seconds) else {"text": "must take " + time_asked(target), "takes": MapFindings.Takes.ANY}
+		return {} if seconds >= least and seconds <= most else {"text": "must take " + time_asked(target), "takes": MapFindings.Takes.ANY}
 	var about: float = target["about_s"]
 	if seconds > most:
 		return {"text": "must never take more than %.0f s" % most, "takes": MapFindings.Takes.NONE}
@@ -192,8 +189,9 @@ static func crossings(found: MapFindings) -> void:
 			text = "%s meets itself %s: split it in two there, and join the two" % [a, found.where(crossing["at"])]
 		else:
 			text = "%s and %s meet %s, and the file does not say how: declare a join or a pass" % [a, b, found.where(crossing["at"])]
-		open.get_or_add("%s x %s" % [crossing["a"], crossing["b"]], []).append({"how_bad": 0.0, "text": text})
-	found.add_worst(open)
+		open.get_or_add("%s x %s" % [crossing["a"], crossing["b"]], []).append(text)
+	for key: String in open:
+		found.add(key, open[key][0] + MapFindings.of_several("one", open[key].size()))
 
 ## Keys: a road's id.
 static func dry(found: MapFindings) -> void:
@@ -218,8 +216,8 @@ static func dry(found: MapFindings) -> void:
 				deepest = depth
 				deepest_at = at
 		if stretches > 0:
-			found.add(road.id, "%s is in the river %s, %.0f m from the shore, with no bridge or tunnel marked there%s" % [
-				found.road_name(road.id), found.where(deepest_at), deepest, "" if stretches == 1 else " (the worst of %d such places)" % stretches])
+			found.add_measured(road.id, "%s is in the river %s, %.0f m from the shore, with no bridge or tunnel marked there%s" % [
+				found.road_name(road.id), found.where(deepest_at), deepest, MapFindings.of_several("the worst", stretches)], deepest, "m")
 
 ## Metres to every point of the road's line, and to places between them no more than DRY_STEP_M apart.
 static func _places_along(road: MapRoads.Road) -> PackedFloat64Array:

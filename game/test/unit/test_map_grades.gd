@@ -503,6 +503,22 @@ func test_two_y_overrides_that_clash_between_two_heights_of_the_profile_show_in_
 		assert_almost_eq(roads.steepest_pct(&"a"), 300.0 / (own[2] - own[1]), 0.001)
 		assert_almost_eq(roads.steepest_pct(&"a"), 300.0 / apart, 2.0, "as near as the file holds places")
 
+func test_the_steepest_place_is_given() -> void:
+	# 40 m up between x 0 and 100, and level or within the cap elsewhere.
+	var steepest := _roads([_street("main", [-400, 0, 50, 100, 500], {"y_overrides": {"1": 0.0, "3": 40.0}})], _level).steepest(&"a")
+	assert_almost_eq(steepest["pct"], 40.0, 0.2)
+	assert_between(steepest["at"].x, 0.0, 100.0)
+	assert_false(steepest["is_short"])
+	# Too short for the profile: 3 m in 4.
+	steepest = _roads([_street("main", [-200, 1, 5, 200], {"y_overrides": {"1": 0.0, "2": 3.0}})], _level).steepest(&"a")
+	assert_almost_eq(steepest["pct"], 75.0, 1.0)
+	assert_almost_eq(steepest["at"].x, 3.0, 0.1)
+	assert_true(steepest["is_short"])
+	# In what is left over at the end, which is measured over the last 25 m: from x 85 to 110.
+	steepest = _roads([_street("local", [0, 110])], func(p: Vector2) -> float: return maxf(0.0, p.x - 85.0) * 0.2).steepest(&"a")
+	assert_almost_eq(steepest["at"].x, 97.5, 0.1)
+	assert_false(steepest["is_short"])
+
 func test_a_steep_place_within_the_cap_does_not_show_in_the_steepest_slope() -> void:
 	# 0.5 m in 4 is 12.5 %, and a main street may have 15. Over 25 m it is 0.5 and what comes off again.
 	var roads := _roads([_street("main", [-200, 1, 5, 200], {"y_overrides": {"1": 0.0, "2": 0.5}})], _level)

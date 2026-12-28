@@ -87,8 +87,11 @@ func _add_anchor(id: String, real: Vector2, move: Vector2 = Vector2.ZERO) -> voi
 		anchor["move"] = {"dx": move.x, "dz": move.y, "reason": "made up for the test"}
 	_files["map"]["anchors"].append(anchor)
 
-func _except(check: String, entry: String, reason: String = "made up for the test") -> void:
-	_files["map"]["exceptions"].append({"check": check, "entry": entry, "reason": reason})
+func _except(check: String, entry: String, reason: String = "made up for the test", limit: Variant = null) -> void:
+	var exception := {"check": check, "entry": entry, "reason": reason}
+	if limit != null:
+		exception["limit"] = limit
+	_files["map"]["exceptions"].append(exception)
 
 # --- The whole ---
 
@@ -212,6 +215,203 @@ func test_an_exception_must_have_the_whole_key() -> void:
 	assert_eq(_result(built, &"crossings")["state"], "fail")
 	_assert_fails(_result(built, &"well_formed"), [["exception crossings / main_st"]])
 
+# --- How far an exception holds ---
+
+## Lists one exception on a map already built, and gives the check's entry with that key.
+func _entry_under(built: BuiltMap, check: StringName, key: String, limit: float, reason: String) -> String:
+	var exception := {"check": check, "entry": key, "reason": reason}
+	if not is_nan(limit):
+		exception["limit"] = limit
+	built.data.exceptions = [exception]
+	var results := MapChecks.run(built, 1)
+	assert_eq(results[0]["entries"], PackedStringArray(), "the exception is matched, so the file is not at fault")
+	for result in results:
+		for entry: String in result["entries"] if result["id"] == check else PackedStringArray():
+			if entry.begins_with(key + ": "):
+				var others: int = result["entries"].size() - 1
+				if others == 0:
+					assert_eq(result["state"], "excepted" if entry.contains("Listed as an exception") else "fail")
+				return entry
+	fail_test("%s has no entry %s" % [check, key])
+	return ""
+
+## Asserts that an exception for this holds just short of the figure, stops just past it, and without a limit is
+## not taken but told the limit to write, which then holds. `worse` is 1 where more is worse, and -1 where less is.
+func _assert_holds_to(built: BuiltMap, check: StringName, key: String, figure: float, unit: String, worse: int, within: float = 0.02,
+		reason: String = "made up") -> void:
+	var about := "%s %s, really %s" % [check, key, figure]
+	assert_string_contains(_entry_under(built, check, key, figure + within * worse, reason), "Listed as an exception: " + reason)
+	var past := _entry_under(built, check, key, figure - within * worse, reason)
+	assert_false(past.contains("Listed as an exception"), about)
+	assert_string_contains(past, "The exception listed for it holds to %s" % String.num(figure - within * worse).trim_suffix(".0"))
+	assert_string_contains(past, " %s, and this is " % unit)
+	var bare := _entry_under(built, check, key, NAN, reason)
+	assert_false(bare.contains("Listed as an exception"), about)
+	var found := RegEx.create_from_string("has no limit: write \"limit\": ([0-9.]+), in (.+), to accept this and nothing worse$").search(bare)
+	assert_not_null(found, bare)
+	if found != null:
+		assert_almost_eq(float(found.get_string(1)), figure, 0.11, about)
+		assert_eq(found.get_string(2), unit)
+		assert_string_contains(_entry_under(built, check, key, float(found.get_string(1)), reason), "Listed as an exception")
+
+func test_an_exception_for_a_slope_a_cut_or_a_step_holds_to_its_limit() -> void:
+	_road("main_st")["y_overrides"] = {"1": 0.0, "2": 90.0}
+	var built := _built(true)
+	_assert_holds_to(built, &"slopes", "main_st", built.roads.steepest_pct(&"main_st"), "%", 1)
+	_assert_holds_to(built, &"slopes", "main_st cut", built.roads.deepest_cut(&"main_st")["depth_m"], "m", 1)
+	_road("highland_ave")["y_overrides"] = {"0": 32.0}
+	_road("main_st")["y_overrides"] = {"4": 30.0}
+	_assert_holds_to(_built(true), &"slopes", "main_st x highland_ave", 2.0, "m", 1)
+
+func test_an_exception_for_a_drive_holds_to_its_limit_on_the_side_it_misses() -> void:
+	var takes := func(built: BuiltMap) -> float: return built.roads.drive_time(&"downtown_centre", &"highland_park_entrance", [&"main"])
+	for case: Array in [[{"max_s": 100.0}, 1], [{"min_s": 1000.0}, -1], [{"about_s": 100.0}, 1], [{"about_s": 1000.0}, -1],
+			[{"about_s": 1000.0, "max_s": 2000.0}, -1], [{"about_s": 100.0, "max_s": 1000.0}, 1]]:
+		var target: Dictionary = {"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"]}
+		target.merge(case[0])
+		_files["map"]["targets"] = [target]
+		var built := _built()
+		_assert_holds_to(built, &"targets", HIGHLAND, takes.call(built), "s", case[1], 0.02, "it needs the room")
+
+func test_an_exception_for_a_slow_drive_does_not_cover_one_that_is_too_quick() -> void:
+	_files["map"]["targets"][0] = {"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"], "min_s": 300.0, "max_s": 400.0}
+	_except("targets", HIGHLAND, "slow", 420.0)
+	_assert_fails(_check(&"targets"), [[HIGHLAND, "holds to 420 s, and this is "]])
+
+func test_an_exception_for_reach_holds_to_its_limit() -> void:
+	_add_anchor("far_off", Vector2(0.0, -30000.0))
+	var built := _built()
+	_assert_holds_to(built, &"reach", "anchor far_off", built.anchors_game[&"far_off"].length(), "m", 1)
+
+func test_an_exception_for_a_narrow_river_holds_down_to_its_limit() -> void:
+	_add_anchor("south_shore", Vector2(3400.0, 1570.0), Vector2(0.0, 60.0))
+	var built := _built()
+	_assert_holds_to(built, &"river_floor", "south_shore", _least_width(built), "m", -1)
+	_files["map"]["anchors"].pop_back()
+	_anchor("the_point")["move"] = {"dx": 2.0, "dz": 0.0, "reason": "made up for the test"}
+	built = _built()
+	_assert_holds_to(built, &"river_floor", "the Point", built.warp.to_game(Vector2.ZERO).length(), "m", 1)
+
+func test_an_exception_for_a_bearing_holds_to_its_limit() -> void:
+	_add_anchor("swung", Vector2(0.0, -1600.0), Vector2(-290.0, 0.0))
+	var built := _built()
+	_assert_holds_to(built, &"bearings", "swung", 360.0 - MapGeo.bearing_deg(built.anchors_game[&"swung"]), "degrees", 1)
+
+func test_an_exception_for_places_apart_holds_to_its_limit() -> void:
+	var built := _built()
+	_part(built, &"highland_park", &"the_hill", 8.0)
+	_assert_holds_to(built, &"touching", "the_hill x highland_park", 8.0, "m", 1, 0.06)
+
+func test_an_exception_for_folds_holds_to_their_number() -> void:
+	_add_anchor("pushed", Vector2(3000.0, -4500.0), Vector2(300.0, 0.0))
+	_add_anchor("held", Vector2(3300.0, -4500.0))
+	var built := _built()
+	var words := MapFindings.new(built)
+	var by_pushed := built.warp.folds(100.0).filter(func(real: Vector2) -> bool: return words.nearest_anchor(built.warp.to_game(real)) == &"pushed").size()
+	assert_gt(by_pushed, 2)
+	_assert_holds_to(built, &"no_folds", "pushed", by_pushed, "places", 1, 1.0)
+
+func test_an_exception_for_a_short_street_or_a_shallow_downtown_holds_down_to_its_limit() -> void:
+	_files["roads"].append({"id": "short_st", "name": "Short Street", "kind": "main", "source": "hand: made up for the test", "lanes_each_way": 1,
+		"points_real": [_ll(Vector2(300.0, -100.0)), _ll(Vector2(900.0, -100.0))]})
+	_area("downtown")["main_street"] = "short_st"
+	var built := _built()
+	_assert_holds_to(built, &"room", "downtown", built.roads.roads[6].length(), "m", -1)
+	_area("downtown")["main_street"] = "main_st"
+	_area("downtown").erase("members")
+	_area("downtown")["outline_real"] = [_ll(Vector2(0.0, 0.0)), _ll(Vector2(900.0, -300.0)), _ll(Vector2(900.0, 0.0))]
+	built = _built()
+	_assert_holds_to(built, &"room", "downtown depth", 474.3, "m", -1, 0.1)
+
+func test_an_exception_for_a_slow_build_holds_to_its_limit() -> void:
+	var built := _built()
+	built.build_seconds = 121.0
+	_assert_holds_to(built, &"build_time", "build", 121.0, "s", 1)
+
+func test_an_exception_for_a_wet_road_holds_to_the_worst_place() -> void:
+	var built := _built()
+	var road := built.roads.roads[0]
+	var shores: Array[PackedVector2Array] = []
+	for i: int in [5, 9]:
+		var middle := (road.line[i - 1] + road.line[i]) / 2.0
+		var on := (road.line[i] - road.line[i - 1]).normalized()
+		var off := on.orthogonal() * 50.0
+		var half := on * (2.0 if i == 5 else 3.0)
+		shores.append(PackedVector2Array([middle - half - off, middle + half - off, middle + half + off, middle - half + off, middle - half - off]))
+	built.banks_game = shores
+	built.islands_game = []
+	_assert_holds_to(built, &"dry", "main_st", 3.0, "m", 1)
+
+func test_a_limit_where_there_is_no_figure_is_a_fault_of_the_file() -> void:
+	_files["map"]["required_places"].append({"name": "Oakland", "level": "full"})
+	_road("bridge_st").erase("passes")
+	_road("tunnel_rd").erase("joins")
+	_road("tunnel_rd").erase("spans")
+	_area("the_hill")["main_street"] = "no_road"
+	for case: Array in [["places_present", "Oakland"], ["links_present", "southview_tunnel"], ["reachable", "southview"], ["crossings", "main_st x bridge_st"],
+			["room", "the_hill"]]:
+		_files["map"]["exceptions"] = []
+		_except(case[0], case[1], "made up", 5.0)
+		var built := _built()
+		_assert_fails(_result(built, &"well_formed"), [["exception %s / %s" % case, "it has a limit", "no figure"]])
+		var result := _result(built, StringName(case[0]))
+		assert_eq(result["state"], "fail", str(case))
+		_files["map"]["exceptions"][0].erase("limit")
+		built = _built()
+		_assert_passes(_result(built, &"well_formed"))
+		var texts := _result(built, StringName(case[0]))["entries"] as PackedStringArray
+		assert_true(Array(texts).any(func(entry: String) -> bool: return entry.begins_with(case[1] + ": ") and entry.contains("Listed as an exception")), str(case))
+
+func test_a_limit_does_not_blame_the_file_where_no_exception_is_taken() -> void:
+	_road("highland_ave").erase("joins")
+	_road("north_parkway").erase("joins")
+	_except("targets", HIGHLAND, "room", 230.0)
+	var built := _built()
+	assert_eq(_result(built, &"targets")["state"], "fail")
+	_assert_passes(_result(built, &"well_formed"))
+
+# --- A check that stops, and how much was looked at ---
+
+func test_a_check_that_stops_on_a_script_error_does_not_pass() -> void:
+	var built := _built()
+	assert_true(built.areas_game.erase(&"southview"))    # `room` and `reach` look for its outline
+	var results := MapChecks.run(built, 1)
+	for id: StringName in [&"room", &"reach"]:
+		var result: Dictionary = results[LIVE.find(id)]
+		assert_eq(result["id"], id)
+		_assert_fails(result, [["check", "did not finish", "southview"]])
+	assert_eq(results[LIVE.find(&"bearings")]["state"], "pass")
+	assert_engine_error("southview")
+	assert_engine_error("southview")
+
+func test_no_exception_covers_a_check_that_stopped_nor_is_one_blamed() -> void:
+	_except("room", "check")
+	_except("room", "the_hill")
+	var built := _built()
+	built.areas_game.erase(&"southview")
+	var results := MapChecks.run(built, 1)
+	assert_eq(results[LIVE.find(&"room")]["state"], "fail")
+	_assert_passes(results[0])
+	for i in 2:    # `room`, and `reach`
+		assert_engine_error("southview")
+
+func test_the_lists_say_how_much_was_looked_at() -> void:
+	for case: Array in [[&"places_present", "(4 places, 4 neighborhoods)"], [&"links_present", "(2 on the list)"], [&"reachable", "(4 areas)"],
+			[&"targets", "(1 drive)"]]:
+		assert_string_ends_with(_result(_small, case[0])["message"], case[1])
+	_files["map"]["required_places"] = []
+	_files["map"]["targets"] = []
+	_files["map"]["links"] = []
+	_road("bridge_st").erase("spans")
+	_road("tunnel_rd").erase("spans")
+	var built := _built()
+	for case: Array in [[&"places_present", "(0 places, 4 neighborhoods)"], [&"links_present", "(0 on the list)"], [&"targets", "(0 drives)"]]:
+		_assert_passes(_result(built, case[0]))
+		assert_string_ends_with(_result(built, case[0])["message"], case[1])
+	_files["areas"] = []
+	assert_string_contains(_check(&"places_present")["message"], "(0 places, 4 neighborhoods): 4 wrong")
+	assert_string_ends_with(_check(&"reachable")["message"], "(0 areas)")
+
 # --- places_present ---
 
 func test_a_place_that_is_missing_or_at_another_level_is_named() -> void:
@@ -276,9 +476,9 @@ func test_a_road_over_its_cap_is_named_with_the_place() -> void:
 	assert_string_starts_with(result["entries"][0], "main_st: Main Street climbs at ")
 	assert_string_contains(result["entries"][0], "% at (")
 	assert_string_contains(result["entries"][0], "may climb at 15 %")
-	_except("slopes", "main_st", "the slope alone")
+	_except("slopes", "main_st", "the slope alone", 1000.0)
 	assert_eq(_check(&"slopes", true)["state"], "fail", "how deep it is filled has a key of its own")
-	_except("slopes", "main_st cut", "and the fill")
+	_except("slopes", "main_st cut", "and the fill", 1000.0)
 	assert_eq(_check(&"slopes", true)["state"], "excepted")
 
 func test_a_steep_piece_too_short_for_the_profile_is_said_to_be_one() -> void:
@@ -326,12 +526,13 @@ func test_what_a_drive_may_take() -> void:
 	for case: Array in [
 		[about, 143.9, any], [about, 144.0, null], [about, 180.0, null], [about, 216.0, null], [about, 216.1, room],
 		[about, 240.0, room], [about, 240.1, none], [about, INF, none],
-		[window, 59.9, any], [window, 60.0, null], [window, 240.0, null], [window, 240.1, any], [window, INF, any],
+		[window, 59.9, any], [window, 60.0, null], [window, 240.0, null], [window, 240.1, any], [window, INF, none],
 		[{"about_s": 100.0}, 79.9, any], [{"about_s": 100.0}, 120.0, null], [{"about_s": 100.0}, 120.1, any],
 		[{"about_s": 100.0, "min_s": 90.0}, 85.0, any], [{"about_s": 100.0, "max_s": 110.0}, 110.0, null],
 		[{"about_s": 100.0, "max_s": 110.0}, 115.0, none],
-		[{"min_s": 60.0}, 59.0, any], [{"min_s": 60.0}, 6000.0, null], [{"min_s": 60.0}, INF, any],
-		[{"max_s": 60.0}, 1.0, null], [{"max_s": 60.0}, 61.0, any]]:
+		[{"min_s": 60.0}, 59.0, any], [{"min_s": 60.0}, 6000.0, null], [{"min_s": 60.0}, INF, none],
+		[{"max_s": 60.0}, 1.0, null], [{"max_s": 60.0}, 61.0, any], [{"max_s": 60.0}, INF, none],
+		[{"about_s": 100.0}, INF, none]]:
 		var verdict := MapRoadChecks.judge_time(case[1], case[0])
 		assert_eq(verdict.get("takes"), case[2], str(case))
 
@@ -342,6 +543,17 @@ func test_a_target_with_no_route_fails_and_names_both_places() -> void:
 	_assert_fails(_check(&"targets"), [
 		["downtown_centre > highland_park_entrance", "Downtown to Highland Park entrance by main streets only has no way by road", "not joined"],
 		["downtown_centre > the_overlook", "Downtown to The Overlook has no way by road", "no road is within 150 m"]])
+
+func test_no_exception_covers_a_target_that_has_lost_its_route() -> void:
+	_files["map"]["targets"] = [{"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"], "min_s": 60.0, "max_s": 170.0}]
+	_except("targets", HIGHLAND, "14 s slow; it keeps its place", 190.0)
+	assert_eq(_check(&"targets")["state"], "excepted")
+	_road("highland_ave").erase("joins")
+	_road("highland_ave")["passes"] = [{"with": "main_st", "how": "over"}]
+	var built := _built()
+	_assert_fails(_result(built, &"targets"), [[HIGHLAND, "Downtown to Highland Park entrance by main streets only has no way by road"]])
+	_assert_passes(_result(built, &"reachable"))
+	_assert_passes(_result(built, &"well_formed"))
 
 func test_two_targets_with_the_same_ends_have_keys_of_their_own() -> void:
 	_files["map"]["targets"].append({"from": "downtown_centre", "to": "highland_park_entrance", "max_s": 10.0})
@@ -359,7 +571,7 @@ func _take(city_factor: float, seconds: float) -> void:
 func test_highland_park_at_230_s_passes_only_with_a_room_exception() -> void:
 	_take(0.561, 230.0)
 	_assert_fails(_check(&"targets"), [[HIGHLAND, "Downtown to Highland Park entrance", "about 180 s (144 to 216 s)", "up to 240 s"]])
-	_except("targets", HIGHLAND, "the mushroom farm")
+	_except("targets", HIGHLAND, "the mushroom farm", 235.0)
 	var built := _built()
 	assert_eq(_result(built, &"targets")["state"], "fail", "a reason that is not room")
 	assert_false(_result(built, &"targets")["entries"][0].contains("mushroom"))
@@ -371,7 +583,7 @@ func test_highland_park_at_230_s_passes_only_with_a_room_exception() -> void:
 
 func test_highland_park_at_250_s_fails_even_with_one() -> void:
 	_take(0.631, 250.0)
-	_except("targets", HIGHLAND, "room")
+	_except("targets", HIGHLAND, "room", 300.0)
 	var built := _built()
 	_assert_fails(_result(built, &"targets"), [[HIGHLAND, "never take more than 240 s"]])
 	_assert_passes(_result(built, &"well_formed"))
@@ -379,7 +591,7 @@ func test_highland_park_at_250_s_fails_even_with_one() -> void:
 func test_a_range_that_is_missed_takes_any_exception() -> void:
 	_files["map"]["targets"] = [{"from": "downtown_centre", "to": "southview_centre", "min_s": 1000.0, "max_s": 2000.0}]
 	_assert_fails(_check(&"targets"), [["downtown_centre > southview_centre", "1000 to 2000 s"]])
-	_except("targets", "downtown_centre > southview_centre", "it keeps its place")
+	_except("targets", "downtown_centre > southview_centre", "it keeps its place", 1.0)
 	assert_eq(_check(&"targets")["state"], "excepted")
 
 # --- reach ---

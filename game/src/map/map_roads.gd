@@ -157,7 +157,13 @@ func profile(road_id: StringName) -> PackedFloat32Array:
 ## cap counts however short it is.
 func steepest_pct(road_id: StringName) -> float:
 	var road := _road(road_id, "steepest_pct")
-	return INF if road == null else _grades.steepest_pct(road)
+	return INF if road == null else _grades.steepest(road)["pct"]
+
+## The same, with the middle of that stretch: {pct: float, at: Vector2, is_short: bool}. `is_short` says that the
+## slope is over the cap for less than 25 m, between two heights given in the map file too near each other.
+func steepest(road_id: StringName) -> Dictionary:
+	var road := _road(road_id, "steepest")
+	return {"pct": INF, "at": Vector2.ZERO, "is_short": false} if road == null else _grades.steepest(road)
 
 ## Where the road is farthest above or below the ground, bridges, tunnels and places by the water left out:
 ## {depth_m: float, at: Vector2, is_fill: bool}. `depth_m` is never negative, and 0 without heights.
@@ -186,21 +192,30 @@ func _road(road_id: StringName, asked: String) -> Road:
 ## The radius of the road's sharpest bend: the least circle through three points in a row, of points
 ## BEND_STEP_M apart along it. INF for a straight road, and for one with fewer than three points.
 func tightest_radius(road_id: StringName) -> float:
+	return tightest_curve(road_id)["radius_m"]
+
+## The same, with the middle of the three points: {radius_m: float, at: Vector2}.
+func tightest_curve(road_id: StringName) -> Dictionary:
 	var points := MapGeo.resample(line(road_id), BEND_STEP_M)
 	# A step left over at the end is a short one, on which the same bend would read as tighter than it is.
 	if points.size() > 2 and points.size() > floori(roads[_index[road_id]].length() / BEND_STEP_M + 0.001) + 1:
 		points.remove_at(points.size() - 1)
 	var least := INF
+	var at := Vector2.ZERO
 	for i in range(2, points.size()):
 		var into := points[i - 1] - points[i - 2]
 		var out := points[i] - points[i - 1]
 		var turn := absf(into.cross(out))
 		var product := into.length() * out.length() * points[i].distance_to(points[i - 2])
+		var radius := INF
 		if product < 2.0 * turn * STRAIGHT_M:
-			least = minf(least, product / (2.0 * turn))
+			radius = product / (2.0 * turn)
 		elif into.dot(out) < 0.0:
-			least = minf(least, into.length() / 2.0)    # straight back: the tightest circle through such steps
-	return least
+			radius = into.length() / 2.0    # straight back: the tightest circle through such steps
+		if radius < least:
+			least = radius
+			at = points[i - 1]
+	return {"radius_m": least, "at": at}
 
 ## Metres of road of every kind. A stretch that two roads share counts for both.
 func length_by_kind() -> Dictionary:

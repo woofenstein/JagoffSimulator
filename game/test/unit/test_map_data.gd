@@ -204,6 +204,33 @@ func test_a_target_that_asks_for_no_time_is_reported() -> void:
 	_files["map"]["targets"][0].erase("max_s")
 	_assert_one_error(["map.json", "target 1", "about_s"])
 
+func test_a_target_given_twice_is_reported() -> void:
+	var targets: Array = _files["map"]["targets"]
+	var first: Dictionary = targets[0]
+	targets.append({"from": first["to"], "to": first["from"], "kinds": ["main"], "max_s": 10.0})
+	targets.append({"from": first["from"], "to": first["to"], "max_s": 10.0})
+	targets.append({"from": first["from"], "to": first["to"], "kinds": ["main", "local"], "max_s": 10.0})
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray(), "the other way, and other kinds")
+	targets.append({"from": first["from"], "to": first["to"], "kinds": ["main"], "max_s": 10.0})
+	_assert_one_error(["map.json: target 5", "target 1"])
+	targets[4]["kinds"] = ["local", "main"]
+	_assert_one_error(["map.json: target 5", "target 4"])
+	targets[4].erase("kinds")
+	_assert_one_error(["map.json: target 5", "target 3"])
+
+func test_an_exception_may_have_a_limit_that_is_a_number() -> void:
+	var exception := {"check": "dry", "entry": "main_st", "reason": "made up"}
+	_files["map"]["exceptions"] = [exception]
+	assert_false(MapData.from_tables(_files, _ref).exceptions[0].has("limit"))
+	for limit: float in [12.5, 0.0, 3.0]:
+		exception["limit"] = limit
+		var data := MapData.from_tables(_files, _ref)
+		assert_eq(data.errors, PackedStringArray())
+		assert_eq(data.exceptions[0]["limit"], limit)
+	for limit: Variant in ["12", null, true, INF, NAN, [1.0]]:
+		exception["limit"] = limit
+		_assert_one_error(["map.json", "exception 1", "limit", "a number"])
+
 func test_a_target_with_an_unknown_kind_is_reported() -> void:
 	_files["map"]["targets"][0]["kinds"] = ["alley"]
 	_assert_one_error(["map.json", "target 1", "alley"])

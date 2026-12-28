@@ -33,6 +33,8 @@ const DOWNTOWN_DEPTH_M := 500.0
 ## Keys: a required place's name; the reference id of a neighborhood.
 static func places_present(found: MapFindings) -> void:
 	var data := found.built.data
+	var neighborhoods := found.built.ref.ids("nb:")
+	found.looked_at = "%s, %s" % [MapFindings.count(data.required_places.size(), "place"), MapFindings.count(neighborhoods.size(), "neighborhood")]
 	for place in data.required_places:
 		var levels := PackedStringArray()
 		for area in data.areas:
@@ -46,7 +48,7 @@ static func places_present(found: MapFindings) -> void:
 	for area in data.areas:
 		for member: StringName in area["members"]:
 			areas_of.get_or_add(member, PackedStringArray()).append(area["name"])
-	for id in found.built.ref.ids("nb:"):
+	for id in neighborhoods:
 		var names: PackedStringArray = areas_of.get(id, PackedStringArray())
 		if names.is_empty():
 			found.add(id, "this city neighborhood is in no area, and must be in one")
@@ -82,25 +84,25 @@ static func _farthest_of(key: String, name: String, points: PackedVector2Array) 
 static func reach(found: MapFindings) -> void:
 	for thing in farthest(found.built):
 		if thing["past"] > 0:
-			found.add(thing["key"], "%s is %.0f m from the Point %s, and may be %.0f m%s" % [thing["name"], thing["far_m"],
+			found.add_measured(thing["key"], "%s is %.0f m from the Point %s, and may be %.0f m%s" % [thing["name"], thing["far_m"],
 				MapFindings.spot(thing["at"]), FARTHEST_M,
-				"" if thing["of"] == 1 else " (%d of its %d points are past that)" % [thing["past"], thing["of"]]])
+				"" if thing["of"] == 1 else " (%d of its %d points are past that)" % [thing["past"], thing["of"]]], thing["far_m"], "m")
 
 ## Keys: the id of the anchor nearest the narrow place; "the Point".
 static func river_floor(found: MapFindings) -> void:
 	var warp := found.built.warp
 	var off := warp.to_game(Vector2.ZERO).length()
 	if off > POINT_SLACK_M:
-		found.add("the Point", "a hand move has carried the Point %.1f m from where the map starts, and it may shift %.1f m: put an anchor without a move there" % [
-			off, POINT_SLACK_M])
+		found.add_measured("the Point", "a hand move has carried the Point %.1f m from where the map starts, and it may shift %.1f m: put an anchor without a move there" % [
+			off, POINT_SLACK_M], off, "m")
 	var narrow := {}
 	for width in warp.channel_widths():
 		var real: Vector2 = width["at_real"]
 		if width["width_game"] >= LEAST_WIDTH_M or real.length() > warp.city_radius(MapGeo.bearing_deg(real)):
 			continue
-		narrow.get_or_add(found.key_at(width["at_game"]), []).append({"how_bad": -width["width_game"],
+		narrow.get_or_add(found.key_at(width["at_game"]), []).append({"figure": width["width_game"],
 			"text": "the river is %.1f m wide %s, and must be %.0f m" % [width["width_game"], found.where(width["at_game"]), RIVER_FLOOR_M]})
-	found.add_worst(narrow)
+	found.add_worst(narrow, "m", MapFindings.Worse.LOWER)
 
 ## Keys: an anchor's id.
 static func bearings(found: MapFindings) -> void:
@@ -113,8 +115,8 @@ static func bearings(found: MapFindings) -> void:
 		var now := MapGeo.bearing_deg(found.built.anchors_game[id])
 		var off := absf(wrapf(now - was, -180.0, 180.0))
 		if off > BEARING_LIMIT_DEG:
-			found.add(id, "%s lies %.0f degrees round from north, seen from the Point, and is really at %.0f degrees: %.1f degrees off, where %.0f is the limit" % [
-				found.anchor_name(id), now, was, off, BEARING_LIMIT_DEG])
+			found.add_measured(id, "%s lies %.0f degrees round from north, seen from the Point, and is really at %.0f degrees: %.1f degrees off, where %.0f is the limit" % [
+				found.anchor_name(id), now, was, off, BEARING_LIMIT_DEG], off, "degrees")
 
 ## Keys: "<area> x <area>", in the order of the map file.
 static func touching(found: MapFindings) -> void:
@@ -139,8 +141,9 @@ static func touching(found: MapFindings) -> void:
 		var rings_a: Array[PackedVector2Array] = found.built.areas_game[a["id"]]
 		var rings_b: Array[PackedVector2Array] = found.built.areas_game[b["id"]]
 		if not MapOutlines.any_within(rings_a, rings_b, allowed[pair]):
-			found.add("%s x %s" % [a["id"], b["id"]], "%s and %s touch in reality, and are %.0f m apart on the map, where %.0f m is the limit" % [
-				a["name"], b["name"], MapOutlines.gap(rings_a, rings_b), allowed[pair]])
+			var gap := MapOutlines.gap(rings_a, rings_b)
+			found.add_measured("%s x %s" % [a["id"], b["id"]], "%s and %s touch in reality, and are %.0f m apart on the map, where %.0f m is the limit" % [
+				a["name"], b["name"], gap, allowed[pair]], gap, "m")
 
 ## Where two areas touch in both ways, the stricter figure holds.
 static func _must_touch(allowed: Dictionary, a: int, b: int, within: float) -> void:
@@ -148,14 +151,15 @@ static func _must_touch(allowed: Dictionary, a: int, b: int, within: float) -> v
 		var pair := Vector2i(mini(a, b), maxi(a, b))
 		allowed[pair] = minf(allowed.get(pair, INF), within)
 
-## Keys: the id of the anchor nearest the fold.
+## Keys: the id of the anchor nearest the fold. The figure is the number of folds there.
 static func no_folds(found: MapFindings) -> void:
 	var folds := {}
 	for real in found.built.warp.folds(FOLD_STEP_REAL_M):
 		var at := found.built.warp.to_game(real)
-		folds.get_or_add(found.key_at(at), []).append({"how_bad": 0.0,
-			"text": "the ground is folded over %s, so places there would swap sides" % found.where(at)})
-	found.add_worst(folds)
+		folds.get_or_add(found.key_at(at), []).append("the ground is folded over %s, so places there would swap sides" % found.where(at))
+	for key: String in folds:
+		var number: int = folds[key].size()
+		found.add_measured(key, folds[key][0] + MapFindings.of_several("one", number), number, "places")
 
 ## Keys: an area's id, for its main street; "downtown depth".
 static func room(found: MapFindings) -> void:
@@ -168,8 +172,8 @@ static func room(found: MapFindings) -> void:
 		elif area["level"] == &"full":
 			var served := MapOutlines.length_served(found.built.roads.line(street), rings, EDGE_M, ALONG_EDGE_M)
 			if served < MAIN_STREET_M:
-				found.add(area["id"], "%s runs %.0f m inside %s or along its edge, and must run %.0f m" % [
-					found.road_name(street), served, area["name"], MAIN_STREET_M])
+				found.add_measured(area["id"], "%s runs %.0f m inside %s or along its edge, and must run %.0f m" % [
+					found.road_name(street), served, area["name"], MAIN_STREET_M], served, "m", MapFindings.Worse.LOWER)
 		if area["id"] == DOWNTOWN:
 			has_downtown = true
 			var depth := 0.0
@@ -177,6 +181,7 @@ static func room(found: MapFindings) -> void:
 				for p in ring:
 					depth = maxf(depth, p.length())
 			if depth < DOWNTOWN_DEPTH_M:
-				found.add("downtown depth", "%s goes %.0f m inland from the Point, and must go %.0f m" % [area["name"], depth, DOWNTOWN_DEPTH_M])
+				found.add_measured("downtown depth", "%s goes %.0f m inland from the Point, and must go %.0f m" % [
+					area["name"], depth, DOWNTOWN_DEPTH_M], depth, "m", MapFindings.Worse.LOWER)
 	if not has_downtown:
 		found.add("downtown depth", "there is no area with the id %s to measure, and it must go %.0f m inland from the Point" % [DOWNTOWN, DOWNTOWN_DEPTH_M])

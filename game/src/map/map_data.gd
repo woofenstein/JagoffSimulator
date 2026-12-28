@@ -3,7 +3,7 @@ extends RefCounted
 ## The map file: loads it, checks it, and turns its positions into real metres from the origin.
 ## Entries keep the file's field names. Ids and kinds are StringNames, positions are Vector2 or
 ## PackedVector2Array in real metres. An optional field left out has its default, except the
-## figures about_s, min_s, max_s, by_m and to_m, which are then absent.
+## figures about_s, min_s, max_s, limit, by_m and to_m, which are then absent.
 
 const ROAD_KINDS: Array[StringName] = [&"parkway", &"ramp", &"boulevard", &"main", &"local", &"steep"]
 const AREA_LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
@@ -39,7 +39,7 @@ const REQUIRED_PLACE_FIELDS: Dictionary = {"name": TEXT, "level": ID}
 const TARGET_FIELDS: Dictionary = {"from": ID, "to": ID, "kinds": [IDS, []], "about_s": [POSITIVE, null],
 	"min_s": [POSITIVE, null], "max_s": [POSITIVE, null]}
 const LINK_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "road": [ID, &""], "anchors": [IDS, []]}
-const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT}
+const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT, "limit": [NUMBER, null]}
 const AREA_FIELDS: Dictionary = {"id": ID, "name": TEXT, "level": ID, "members": [IDS, []],
 	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID}
 const ROAD_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "source": TEXT, "lanes_each_way": COUNT,
@@ -127,9 +127,9 @@ func _build(tables: Dictionary, ref: MapReference) -> void:
 	for anchor in _entries(map.get("anchors", []), "map.json: anchor", ANCHOR_FIELDS, _check_anchor):
 		anchors[anchor["id"]] = anchor
 	required_places = _entries(map.get("required_places", []), "map.json: required place", REQUIRED_PLACE_FIELDS, _check_required_place)
-	targets = _entries(map.get("targets", []), "map.json: target", TARGET_FIELDS, _check_target)
+	targets = _entries(map.get("targets", []), "map.json: target", TARGET_FIELDS, _check_target.bind({}))
 	links = _entries(map.get("links", []), "map.json: link", LINK_FIELDS, _check_link)
-	exceptions = _entries(map.get("exceptions", []), "map.json: exception", EXCEPTION_FIELDS)
+	exceptions = _entries(map.get("exceptions", []), "map.json: exception", EXCEPTION_FIELDS, _check_exception)
 	areas = _entries(lists.get("areas", []), "areas.json: area", AREA_FIELDS, _check_area)
 	roads = _entries(lists.get("roads", []), "roads.json: road", ROAD_FIELDS, _check_road)
 	_check_pairs("joins", "join")
@@ -192,7 +192,8 @@ func _check_hand_reason(e: Dictionary, where: String) -> void:
 func _check_required_place(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "level", AREA_LEVELS, where)
 
-func _check_target(e: Dictionary, where: String) -> void:
+## `known` holds the targets before this one: a drive, as its ends and kinds -> what to call it.
+func _check_target(e: Dictionary, where: String, known: Dictionary) -> void:
 	_check_known(e, "from", "anchor", where)
 	_check_known(e, "to", "anchor", where)
 	for kind: StringName in e.get("kinds", []):
@@ -206,6 +207,17 @@ func _check_target(e: Dictionary, where: String) -> void:
 			e.erase(field)
 	if not asked:
 		errors.append("%s: needs about_s, min_s or max_s" % where)
+	if e.has_all(["from", "to", "kinds"]):
+		var kinds := ROAD_KINDS.filter(func(kind: StringName) -> bool: return e["kinds"].has(kind))
+		var drive := [e["from"], e["to"], kinds]
+		if known.has(drive):
+			errors.append("%s: asks for the same drive as %s, by the same kinds of road" % [where, known[drive]])
+		else:
+			known[drive] = where.trim_prefix("map.json: ")
+
+func _check_exception(e: Dictionary, _where: String) -> void:
+	if e.has("limit") and e["limit"] == null:
+		e.erase("limit")
 
 func _check_link(e: Dictionary, where: String) -> void:
 	if e.get("road") == &"" and e.get("anchors") == []:

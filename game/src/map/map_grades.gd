@@ -26,6 +26,8 @@ const END_M := 0.001
 const SAME_DEPTH_M := 0.001
 ## Heights given in the map file that are over the cap by less than this are within it.
 const SLACK_M := 0.000001
+## Slopes no farther apart than this, in percent, are the same slope.
+const SAME_SLOPE_PCT := 0.01
 ## Two roads farther apart in height than this at a junction are not level there.
 const UNEVEN_M := 0.05
 const NONE := -1
@@ -83,23 +85,34 @@ func profile(road: MapRoads.Road) -> PackedFloat32Array:
 		out.append(height_at(road, metres))
 	return out
 
-## The greatest slope between neighbouring places of the profile, in percent. What is left over at the end
-## is measured with the road before it, over a whole step if the road has one. Where given heights clash, the
-## road can be over its cap for less than a step, which the profile may not show: the slope there counts too.
-func steepest_pct(road: MapRoads.Road) -> float:
+## The greatest slope between neighbouring places of the profile, in percent, and the middle of that stretch, as
+## {pct: float, at: Vector2, is_short: bool}. What is left over at the end is measured with the road before it,
+## over a whole step if the road has one. Where given heights clash, the road can be over its cap for less than a
+## step, which the profile may not show: the slope there counts too, and `is_short` says that it is the one.
+func steepest(road: MapRoads.Road) -> Dictionary:
 	var places := _profile_places(road)
-	var steepest := 0.0
+	var pct := 0.0
+	var at_m := 0.0
 	for i in range(1, places.size()):
 		var from := maxf(0.0, minf(places[i - 1], places[i] - PROFILE_STEP_M))
 		if places[i] > from:
-			steepest = maxf(steepest, absf(height_at(road, places[i]) - height_at(road, from)) / (places[i] - from) * 100.0)
+			var slope := absf(height_at(road, places[i]) - height_at(road, from)) / (places[i] - from) * 100.0
+			if slope > pct:
+				pct = slope
+				at_m = (from + places[i]) / 2.0
 	var along := _along[road.index]
+	var short_pct := 0.0
+	var short_at_m := 0.0
 	for i in range(1, along.size()):
 		var place := _first[road.index] + i
 		var climb := absf(_height[place] - _height[place - 1])
 		if climb > _allowed[place] + SLACK_M and along[i] > along[i - 1]:
-			steepest = maxf(steepest, climb / (along[i] - along[i - 1]) * 100.0)
-	return steepest
+			var slope := climb / (along[i] - along[i - 1]) * 100.0
+			if slope > short_pct:
+				short_pct = slope
+				short_at_m = (along[i] + along[i - 1]) / 2.0
+	var is_short := short_pct > pct + SAME_SLOPE_PCT
+	return {"pct": maxf(pct, short_pct), "at": road.at(short_at_m if is_short else at_m), "is_short": is_short}
 
 ## Where the road is farthest from the ground, of its places where that counts.
 func deepest_cut(road: MapRoads.Road) -> Dictionary:

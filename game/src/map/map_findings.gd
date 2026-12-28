@@ -6,12 +6,17 @@ extends RefCounted
 
 ## Which exceptions a finding takes.
 enum Takes {ANY, ROOM, NONE}    # any at all; one whose reason has the word "room"; none
+## Which way the figure of a finding gets worse.
+enum Worse {HIGHER, LOWER}
 
 var built: BuiltMap
-## {key: String, text: String, takes: Takes}, in the order found.
+## {key: String, text: String, takes: Takes}, in the order found. One that has a figure also has {figure: float,
+## unit: String, worse: Worse}, and an exception for it must say how bad that may get.
 var list: Array[Dictionary] = []
 ## Worth showing, and nothing wrong.
 var notes: PackedStringArray = []
+## How much there was to look at, in words, where that comes from a list that may be empty.
+var looked_at := ""
 ## False when the check could not be made at all, so that no exception can be said to match nothing.
 var was_made := true
 
@@ -21,23 +26,31 @@ func _init(of: BuiltMap) -> void:
 func add(key: String, text: String, takes: Takes = Takes.ANY) -> void:
 	list.append({"key": key, "text": text, "takes": takes})
 
+func add_measured(key: String, text: String, figure: float, unit: String, worse: Worse = Worse.HIGHER, takes: Takes = Takes.ANY) -> void:
+	list.append({"key": key, "text": text, "takes": takes, "figure": figure, "unit": unit, "worse": worse})
+
 ## The one thing found by a check that could not be made.
 func could_not_check(key: String, why: String) -> void:
 	was_made = false
 	add(key, why, Takes.NONE)
 
 ## Puts one finding for each group, which names its worst case and how many there are. `cases` maps a key to
-## an Array of {how_bad: float, text: String}, where `how_bad` is 0 for all when none is worse than another.
-func add_worst(cases: Dictionary) -> void:
+## an Array of {figure: float, text: String}.
+func add_worst(cases: Dictionary, unit: String, worse: Worse = Worse.HIGHER) -> void:
 	for key: String in cases:
 		var worst: Dictionary = cases[key][0]
 		for case: Dictionary in cases[key]:
-			if case["how_bad"] > worst["how_bad"]:
+			if case["figure"] < worst["figure"] if worse == Worse.LOWER else case["figure"] > worst["figure"]:
 				worst = case
-		var count: int = cases[key].size()
-		add(key, worst["text"] + ("" if count == 1 else " (%s of %d such places)" % ["one" if worst["how_bad"] == 0.0 else "the worst", count]))
+		add_measured(key, worst["text"] + of_several("the worst", cases[key].size()), worst["figure"], unit, worse)
+
+static func of_several(which: String, count: int) -> String:
+	return "" if count == 1 else " (%s of %d such places)" % [which, count]
 
 # --- Words ---
+
+static func count(number: int, thing: String) -> String:
+	return "%d %s%s" % [number, thing, "" if number == 1 else "s"]
 
 ## A place in the game, for someone who looks for it on the drawing.
 func where(at: Vector2) -> String:

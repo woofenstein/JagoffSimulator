@@ -28,6 +28,19 @@ const TITLES: Dictionary = {
 ## These have nothing to look at until round 2.
 const FROM_ROUND_2: Array[StringName] = [&"local_streets", &"landmarks_dry"]
 
+## Said of an exception in `well_formed`.
+const LIMIT_FOR_NOTHING := "it has a limit, and what is wrong there has no figure to hold to it, so take the limit out or correct its entry"
+
+## Notes the first script error while it listens. Such an error ends the function it is in and not the check that
+## called it, which goes on with nothing in its hands and may well find nothing wrong.
+class Faults extends Logger:
+	var first := ""
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, error_type: int,
+			_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_SCRIPT and first == "":
+			first = code if rationale == "" else rationale
+
 ## What does the looking, for each check but `well_formed` and those of round 2.
 static func makers() -> Dictionary:
 	return {
@@ -50,18 +63,25 @@ static func makers() -> Dictionary:
 ## One result for each check: {id: StringName, state: "pass" | "fail" | "excepted" | "later", entries, notes:
 ## PackedStringArray, message: String}. An entry is "<key>: <what is wrong>", and an exception in the map file
 ## names an entry by its key. It says so when it is under an exception; one that is not makes the check fail.
+## An exception for something with a figure holds only while the figure is no worse than its `limit`.
 ## The notes are worth showing and never change the state. The message says what must hold and how it stands.
 static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 	var is_loaded := built.data.errors.is_empty()
 	var found := {}    # check -> MapFindings
 	var looks := makers()
+	var faults := Faults.new()
+	OS.add_logger(faults)
 	for id: StringName in looks:
 		found[id] = MapFindings.new(built)
 		if is_loaded:
+			faults.first = ""
 			looks[id].call(found[id])
+			if faults.first != "":
+				found[id].could_not_check("check", "it did not finish, as its script has an error: %s" % faults.first)
 		else:
 			found[id].could_not_check("map file", "it did not load, so there is nothing to check")
-	var used := {}    # the places in `data.exceptions` of those that match something found
+	OS.remove_logger(faults)
+	var used := {}    # the places in `data.exceptions` of those that match something found -> what is wrong with it, or ""
 	var results: Array[Dictionary] = []
 	for id: StringName in TITLES:
 		if found.has(id):
@@ -78,18 +98,25 @@ static func _settle(id: StringName, found: MapFindings, used: Dictionary) -> Dic
 	var excepted := 0
 	for finding in found.list:
 		var reason := ""
+		var trouble := ""
 		for i in found.built.data.exceptions.size():
 			var exception := found.built.data.exceptions[i]
 			if exception["check"] == id and exception["entry"] == finding["key"]:
-				used[i] = true
-				if reason == "" and _takes(finding["takes"], exception["reason"]):
+				var is_limit_wrong: bool = exception.has("limit") and not finding.has("figure") and finding["takes"] != MapFindings.Takes.NONE
+				used[i] = LIMIT_FOR_NOTHING if is_limit_wrong else ""
+				var past := _past_limit(finding, exception)
+				if reason == "" and past == "" and _takes(finding["takes"], exception["reason"]):
 					reason = exception["reason"]
+				elif trouble == "":
+					trouble = past
 		var entry := "%s: %s" % [finding["key"], finding["text"]]
 		if reason != "":
 			excepted += 1
 			entry += ". Listed as an exception: %s" % reason
+		elif trouble != "":
+			entry += ". The exception listed for it " + trouble
 		entries.append(entry)
-	return _result(id, entries, excepted, found.notes)
+	return _result(id, entries, excepted, found.notes, found.looked_at)
 
 static func _takes(takes: MapFindings.Takes, reason: String) -> bool:
 	match takes:
@@ -99,7 +126,31 @@ static func _takes(takes: MapFindings.Takes, reason: String) -> bool:
 			return RegEx.create_from_string("(?i)\\broom\\b").search(reason) != null
 	return false
 
-static func _result(id: StringName, entries: PackedStringArray, excepted: int, notes: PackedStringArray) -> Dictionary:
+## Why an exception does not reach as far as a finding, to follow "The exception listed for it", or "" when it
+## does. Nothing is said for a finding that takes no exception, as mending the limit would not help.
+static func _past_limit(finding: Dictionary, exception: Dictionary) -> String:
+	if finding["takes"] == MapFindings.Takes.NONE:
+		return ""
+	if not finding.has("figure"):
+		return "has a limit, and there is no figure here to hold to it" if exception.has("limit") else ""
+	var is_lower_worse: bool = finding["worse"] == MapFindings.Worse.LOWER
+	var figure: float = finding["figure"]
+	# Rounded to the worse side, so that it holds when it is written as the limit.
+	var shown := (floorf(figure * 10.0) if is_lower_worse else ceilf(figure * 10.0)) / 10.0
+	if not exception.has("limit"):
+		return "has no limit: write \"limit\": %s, in %s, to accept this and nothing worse" % [_number(shown), finding["unit"]]
+	var limit: float = exception["limit"]
+	if figure < limit if is_lower_worse else figure > limit:
+		return "holds to %s, and this is %s" % [_with_unit(limit, finding["unit"]), _with_unit(shown, finding["unit"])]
+	return ""
+
+static func _number(figure: float) -> String:
+	return String.num(figure).trim_suffix(".0")
+
+static func _with_unit(figure: float, unit: String) -> String:
+	return "%s %s" % [_number(figure), "place" if figure == 1.0 and unit == "places" else unit]
+
+static func _result(id: StringName, entries: PackedStringArray, excepted: int, notes: PackedStringArray, looked_at: String = "") -> Dictionary:
 	var failing := entries.size() - excepted
 	var parts := PackedStringArray()
 	if failing > 0:
@@ -107,7 +158,7 @@ static func _result(id: StringName, entries: PackedStringArray, excepted: int, n
 	if excepted > 0:
 		parts.append("%d listed as %s" % [excepted, "an exception" if excepted == 1 else "exceptions"])
 	return {"id": id, "state": "fail" if failing > 0 else "excepted" if excepted > 0 else "pass", "entries": entries,
-		"notes": notes, "message": TITLES[id] + ("" if parts.is_empty() else ": " + ", ".join(parts))}
+		"notes": notes, "message": TITLES[id] + ("" if looked_at == "" else " (%s)" % looked_at) + ("" if parts.is_empty() else ": " + ", ".join(parts))}
 
 ## The file's own faults, and the exceptions that are for nothing. None of these can be excepted.
 static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -> Dictionary:
@@ -116,13 +167,14 @@ static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -
 	for i in built.data.exceptions.size() if entries.is_empty() else 0:
 		var check: StringName = built.data.exceptions[i]["check"]
 		var key := "exception %s / %s" % [check, built.data.exceptions[i]["entry"]]
-		if used.has(i) or said.has(key) or (found.has(check) and not found[check].was_made):
+		var fault: String = used.get(i, "it matches nothing that is wrong now, so take it out or correct its entry")
+		if fault == "" or said.has(key) or (found.has(check) and not found[check].was_made):
 			continue
 		said[key] = true
 		if not TITLES.has(check):
 			entries.append("%s: there is no check called %s" % [key, check])
 		else:
-			entries.append("%s: it matches nothing that is wrong now, so take it out or correct its entry" % key)
+			entries.append("%s: %s" % [key, fault])
 	return _result(&"well_formed", entries, 0, PackedStringArray())
 
 static func _not_written(id: StringName, round_number: int) -> Dictionary:
@@ -133,4 +185,5 @@ static func _not_written(id: StringName, round_number: int) -> Dictionary:
 
 static func _build_time(found: MapFindings) -> void:
 	if found.built.build_seconds > LONGEST_BUILD_S:
-		found.add("build", "building the map took %.0f s, and may take %.0f s" % [found.built.build_seconds, LONGEST_BUILD_S])
+		found.add_measured("build", "building the map took %.0f s, and may take %.0f s" % [found.built.build_seconds, LONGEST_BUILD_S],
+			found.built.build_seconds, "s")
