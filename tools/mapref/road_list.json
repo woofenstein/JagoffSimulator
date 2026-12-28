@@ -4,8 +4,9 @@
   "roads: 'names' are FULLNAME values of the Census roads file; all their pieces are joined county-wide and 'box' [south, west, north, east] picks the one line that enters it. The box need not hold the road: it is the bounding box of the outlines in 'box_from' (ids of the reference table), chosen because the road runs through them and no other line of its name does. 'kind' is a first guess at the road kind of the design's section 5.3; the map file decides.",
   "roads, 'through': outlines of the reference table that the kept line runs through, in order along it, found by walking the line through the outlines. A test holds the line to them, so a road that comes out cut short or as some other road of its name fails.",
   "roads, 'forks' and 'left_out': any other line of the names that ends within 100 m of the kept one without running alongside it stops the run until it is settled here, with a reason. A point [lat, lon] in 'forks' is where one record runs through a fork of the road: the record is split there so that the way on can join. A point in 'left_out' is an end of a line that is not the road. The points are the ones the stopped run printed.",
+  "roads, 'stretch': for a road that runs on into boroughs and townships the map does not hold. extract.py takes in every one a listed road passes through, so the whole of such a road would bring them all into the table. 'from' and 'to' are two points of the kept line, as the run prints them; only the line between them goes into the table, and the reason is given.",
   "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road.",
-  "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through or that holds a listed landmark.",
+  "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through (Mount Oliver borough, inside the city, comes in with Brownsville Rd and Arlington Ave) or that holds a listed landmark.",
   "landmarks: FULLNAME values of the Census area-landmark file."
  ],
  "roads": [
@@ -274,6 +275,290 @@
    "box_from": ["nb:Highland Park"],
    "box": [40.4669, -79.9286, 40.4883, -79.906],
    "through": ["nb:East Liberty", "nb:Highland Park"]
+  },
+  {
+   "slug": "liberty-ave",
+   "names": ["Liberty Ave"],
+   "kind": "main",
+   "box_from": ["nb:Bloomfield"],
+   "box": [40.4525, -79.958, 40.4662, -79.9351],
+   "through": ["nb:Central Business District", "nb:Strip District", "nb:Polish Hill", "nb:Lower Lawrenceville", "nb:Bloomfield"]
+  },
+  {
+   "slug": "centre-ave",
+   "names": ["Centre Ave"],
+   "kind": "main",
+   "box_from": ["nb:Middle Hill"],
+   "box": [40.4428, -79.9825, 40.4532, -79.9643],
+   "through": ["nb:Central Business District", "nb:Crawford-Roberts", "nb:Middle Hill", "nb:Terrace Village", "nb:Upper Hill", "nb:North Oakland", "nb:Bloomfield", "nb:Shadyside", "nb:Friendship", "nb:East Liberty"]
+  },
+  {
+   "slug": "walnut-st",
+   "names": ["Walnut St"],
+   "kind": "main",
+   "box_from": ["nb:Shadyside"],
+   "box": [40.4471, -79.9497, 40.4607, -79.9124],
+   "through": ["nb:Shadyside"]
+  },
+  {
+   "slug": "east-ohio-st",
+   "names": ["E Ohio St"],
+   "kind": "main",
+   "box_from": ["nb:Allegheny Center"],
+   "box": [40.4495, -80.0146, 40.4563, -80.0009],
+   "through": ["nb:Allegheny Center", "nb:East Allegheny", "nb:Troy Hill"],
+   "left_out": [
+    {"at": [40.455261, -79.993431], "why": "5,192 m of another E Ohio St, which runs beside State Rte 28 from here to Millvale and Shaler and ends 86 m from the line: this entry is the street through East Allegheny."},
+    {"at": [40.456339, -79.990593], "why": "4,921 m more of that E Ohio St beside State Rte 28, starting 46 m from the line's east end: the other side of the same road to Millvale, not the street through East Allegheny."}
+   ]
+  },
+  {
+   "slug": "north-ave",
+   "names": ["W North Ave", "E North Ave"],
+   "kind": "main",
+   "box_from": ["nb:Allegheny Center"],
+   "box": [40.4495, -80.0146, 40.4563, -80.0009],
+   "through": ["nb:East Allegheny", "nb:Allegheny Center", "nb:Allegheny West", "nb:Manchester"]
+  },
+  {
+   "slug": "north-shore-dr",
+   "names": ["N Shore Dr"],
+   "kind": "main",
+   "box_from": ["nb:North Shore"],
+   "box": [40.4447, -80.0181, 40.4539, -79.9918],
+   "through": ["nb:North Shore"]
+  },
+  {
+   "slug": "grandview-ave",
+   "names": ["Grandview Ave"],
+   "kind": "main",
+   "box_from": ["nb:Mount Washington"],
+   "box": [40.413, -80.0215, 40.4398, -79.9967],
+   "through": ["nb:Mount Washington", "nb:Duquesne Heights"]
+  },
+  {
+   "slug": "second-ave",
+   "names": ["2nd Ave"],
+   "kind": "main",
+   "box_from": ["nb:Bluff"],
+   "box": [40.4336, -79.9959, 40.439, -79.9726],
+   "through": ["nb:Central Business District", "nb:Bluff", "nb:South Oakland", "nb:Hazelwood"],
+   "left_out": [
+    {"at": [40.412199, -79.94506], "why": "1,774 m of 2nd Ave from Hazelwood Ave south to Glen Hazel, which starts about 110 m from the line's end, across the junction with Irvine St, and is filed as a line of its own."}
+   ]
+  },
+  {
+   "slug": "greenfield-ave",
+   "names": ["Greenfield Ave"],
+   "kind": "main",
+   "box_from": ["nb:Greenfield"],
+   "box": [40.4188, -79.9523, 40.4302, -79.9257],
+   "through": ["nb:Hazelwood", "nb:Greenfield"]
+  },
+  {
+   "slug": "broadway-ave",
+   "names": ["Broadway Ave"],
+   "kind": "main",
+   "box_from": ["nb:Beechview"],
+   "box": [40.3972, -80.0367, 40.4301, -80.0099],
+   "through": ["nb:Beechview", "mu:Dormont"]
+  },
+  {
+   "slug": "perrysville-ave",
+   "names": ["Perrysville Ave"],
+   "kind": "main",
+   "box_from": ["nb:Perry South"],
+   "box": [40.4592, -80.0259, 40.4775, -80.0022],
+   "through": ["nb:Central Northside", "nb:Perry South", "nb:Perry North", "mu:Ross"]
+  },
+  {
+   "slug": "california-ave",
+   "names": ["California Ave"],
+   "kind": "main",
+   "box_from": ["nb:Brighton Heights"],
+   "box": [40.4717, -80.0515, 40.4915, -80.025],
+   "through": ["nb:California-Kirkbride", "nb:Manchester", "nb:Marshall-Shadeland", "nb:Brighton Heights"],
+   "left_out": [
+    {"at": [40.467093, -80.034775], "why": "231 m of a side street that carries the same name down the hill in Marshall-Shadeland and ends beside the line: a spur, not the avenue."}
+   ]
+  },
+  {
+   "slug": "spring-garden-ave",
+   "names": ["Spring Garden Ave"],
+   "kind": "main",
+   "box_from": ["nb:Spring Garden"],
+   "box": [40.4574, -79.9955, 40.4774, -79.9838],
+   "through": ["nb:East Allegheny", "nb:Spring Garden", "nb:Troy Hill"],
+   "stretch": {"from": [40.457257, -79.99785], "to": [40.477347, -79.993698], "why": "The avenue runs on north into Reserve township, which the map does not hold: the table keeps it from East Allegheny to the last point inside Spring Garden."}
+  },
+  {
+   "slug": "east-st",
+   "names": ["East St"],
+   "kind": "main",
+   "box_from": ["nb:Fineview"],
+   "box": [40.4585, -80.0101, 40.4685, -79.9997],
+   "through": ["nb:Spring Hill-City View", "nb:Northview Heights"]
+  },
+  {
+   "slug": "lowrie-st",
+   "names": ["Lowrie St"],
+   "kind": "main",
+   "box_from": ["nb:Troy Hill"],
+   "box": [40.4524, -79.9947, 40.4717, -79.9745],
+   "through": ["nb:Troy Hill"]
+  },
+  {
+   "slug": "brownsville-rd",
+   "names": ["Brownsville Rd"],
+   "kind": "main",
+   "box_from": ["nb:Carrick"],
+   "box": [40.3795, -80.0007, 40.4082, -79.973],
+   "through": ["mu:Mount Oliver", "nb:Knoxville", "nb:Carrick"],
+   "stretch": {"from": [40.417602, -79.986448], "to": [40.384143, -79.97765], "why": "The road runs on 15 km south through Brentwood, Whitehall, Pleasant Hills and South Park: the table keeps it from its north end to the last point inside Carrick."}
+  },
+  {
+   "slug": "brookline-blvd",
+   "names": ["Brookline Blvd"],
+   "kind": "main",
+   "box_from": ["nb:Brookline"],
+   "box": [40.3804, -80.0312, 40.4131, -79.9972],
+   "through": ["nb:Brookline"]
+  },
+  {
+   "slug": "banksville-rd",
+   "names": ["Banksville Rd"],
+   "kind": "boulevard",
+   "box_from": ["nb:Banksville"],
+   "box": [40.399, -80.0513, 40.425, -80.0295],
+   "through": ["nb:Beechview", "nb:Banksville"]
+  },
+  {
+   "slug": "noblestown-rd",
+   "names": ["Noblestown Rd"],
+   "kind": "main",
+   "box_from": ["nb:Westwood"],
+   "box": [40.4257, -80.0592, 40.4383, -80.0358],
+   "through": ["mu:Scott", "mu:Green Tree", "nb:East Carnegie", "nb:Oakwood", "nb:Westwood", "nb:Crafton Heights", "nb:Elliott", "nb:West End"]
+  },
+  {
+   "slug": "chartiers-ave",
+   "names": ["Chartiers Ave"],
+   "kind": "main",
+   "box_from": ["nb:Sheraden"],
+   "box": [40.4485, -80.0722, 40.4619, -80.0399],
+   "through": ["nb:Elliott", "nb:Crafton Heights", "nb:Sheraden", "nb:Chartiers City", "nb:Windgap"]
+  },
+  {
+   "slug": "warrington-ave",
+   "names": ["E Warrington Ave", "W Warrington Ave"],
+   "kind": "main",
+   "box_from": ["nb:Allentown"],
+   "box": [40.4182, -80.0039, 40.429, -79.9877],
+   "through": ["nb:Mount Washington", "nb:Beltzhoover", "nb:Allentown", "nb:South Side Slopes"]
+  },
+  {
+   "slug": "arlington-ave",
+   "names": ["Arlington Ave"],
+   "kind": "main",
+   "box_from": ["nb:Allentown"],
+   "box": [40.4182, -80.0039, 40.429, -79.9877],
+   "through": ["nb:South Shore", "nb:South Side Slopes", "nb:Mount Washington", "nb:Allentown", "nb:Arlington", "nb:Arlington Heights"]
+  },
+  {
+   "slug": "stanton-ave",
+   "names": ["Stanton Ave"],
+   "kind": "main",
+   "box_from": ["nb:Stanton Heights"],
+   "box": [40.4706, -79.949, 40.4892, -79.9255],
+   "through": ["nb:Central Lawrenceville", "nb:Stanton Heights", "nb:Morningside", "nb:East Liberty", "nb:Highland Park"]
+  },
+  {
+   "slug": "frankstown-ave",
+   "names": ["Frankstown Ave"],
+   "kind": "main",
+   "box_from": ["nb:Homewood South"],
+   "box": [40.4469, -79.9054, 40.4585, -79.884],
+   "through": ["nb:Larimer", "nb:Homewood West", "nb:Homewood South", "nb:East Hills"]
+  },
+  {
+   "slug": "lincoln-ave",
+   "names": ["Lincoln Ave"],
+   "kind": "main",
+   "box_from": ["nb:Larimer"],
+   "box": [40.454, -79.92, 40.4703, -79.9056],
+   "through": ["nb:Larimer", "nb:Homewood West", "nb:Homewood North", "nb:Lincoln-Lemington-Belmar"]
+  },
+  {
+   "slug": "braddock-ave",
+   "names": ["S Braddock Ave"],
+   "kind": "main",
+   "box_from": ["nb:Regent Square"],
+   "box": [40.4264, -79.9014, 40.4399, -79.8921],
+   "through": ["nb:Point Breeze", "nb:Regent Square", "mu:Wilkinsburg", "mu:Edgewood"]
+  },
+  {
+   "slug": "mifflin-rd",
+   "names": ["Mifflin Rd"],
+   "kind": "main",
+   "box_from": ["nb:Lincoln Place"],
+   "box": [40.3615, -79.9268, 40.381, -79.9002],
+   "through": ["nb:Lincoln Place", "nb:New Homestead", "nb:Hays"],
+   "left_out": [
+    {"at": [40.385139, -79.93213], "why": "925 m of Mifflin Rd carrying on north through Hays to State Rte 885, filed as a line of its own that starts about 70 m past the line's end: too far apart to be joined."}
+   ]
+  },
+  {
+   "slug": "route-121",
+   "names": ["State Rte 121"],
+   "kind": "main",
+   "box_from": ["mu:Green Tree"],
+   "box": [40.4019, -80.0748, 40.4295, -80.0348],
+   "through": ["mu:Mount Lebanon", "mu:Scott", "mu:Green Tree"]
+  },
+  {
+   "slug": "steubenville-pike",
+   "names": ["Steubenville Pike"],
+   "kind": "main",
+   "box_from": ["nb:Fairywood"],
+   "box": [40.4397, -80.0954, 40.4599, -80.0686],
+   "through": ["mu:North Fayette", "mu:Robinson"],
+   "stretch": {"from": [40.452303, -80.173623], "to": [40.448952, -80.106307], "why": "East of here the pike dips into Kennedy township and then Thornburg and Crafton, which the map does not hold: the table keeps the 6.7 km through Robinson township."}
+  },
+  {
+   "slug": "william-penn-hwy",
+   "names": ["William Penn Hwy"],
+   "kind": "boulevard",
+   "box_from": ["mu:Monroeville"],
+   "box": [40.3853, -79.8219, 40.4621, -79.7039],
+   "through": ["mu:Monroeville", "mu:Wilkins", "mu:Churchill"]
+  },
+  {
+   "slug": "main-st-sharpsburg",
+   "names": ["Main St"],
+   "kind": "main",
+   "box_from": ["mu:Sharpsburg"],
+   "box": [40.4888, -79.9405, 40.4991, -79.9076],
+   "through": ["mu:Sharpsburg"]
+  },
+  {
+   "slug": "freeport-rd",
+   "names": ["Freeport Rd"],
+   "kind": "main",
+   "box_from": ["mu:Aspinwall"],
+   "box": [40.4857, -79.9094, 40.5003, -79.8968],
+   "through": ["mu:Aspinwall"],
+   "left_out": [
+    {"at": [40.489558, -79.873467], "why": "410 m of a second Freeport Rd in O'Hara that ends beside the line: a leg of a junction there, well east of the stretch that is kept."}
+   ],
+   "stretch": {"from": [40.487894, -79.897655], "to": [40.493143, -79.911593], "why": "The road runs on 11 km up the Allegheny through Blawnox and Cheswick, which the map does not hold: the table keeps it from Sharpsburg to the last point inside Aspinwall."}
+  },
+  {
+   "slug": "grant-ave",
+   "names": ["Grant Ave"],
+   "kind": "main",
+   "box_from": ["mu:Millvale"],
+   "box": [40.4694, -79.9827, 40.4956, -79.9647],
+   "through": ["mu:Millvale"]
   }
  ],
  "crossings": [

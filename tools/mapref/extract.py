@@ -123,11 +123,39 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     return kept, sum(_length_m(chain) for chain in others + cut_off if beside.runs_along(chain))
 
 
-def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float]:
-    """select_road for an entry of road_list.json, whose points are [lat, lon]."""
+def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float, float]:
+    """select_road for an entry of road_list.json, whose points are [lat, lon], and then its 'stretch':
+    (line, metres dropped from beside it, metres of the line left beyond the stretch)."""
     forks, left_out = ([(lon, lat) for lat, lon in (settled["at"] for settled in entry.get(key, []))]
                        for key in ("forks", "left_out"))
-    return select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out)
+    kept, dropped = select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out)
+    if "stretch" not in entry:
+        return kept, dropped, 0.0
+    stretch = _stretch(kept, entry["stretch"], entry["slug"])
+    return stretch, dropped, _length_m(kept) - _length_m(stretch)
+
+
+def _stretch(line: list, stretch: dict, label: str) -> list:
+    """The line between the two points of a 'stretch', each of which is a point of the line. The box
+    picks the line and need not hold the stretch.
+
+    For a road that runs on into places the map does not hold: the table takes every borough and
+    township a listed road passes through, so the whole of such a road would bring them all in.
+    """
+    found = []
+    for key in ("from", "to"):
+        lat, lon = stretch[key]
+        indices = [i for i, point in enumerate(line) if _same_place(point, (lon, lat))]
+        if not indices:
+            raise ValueError(f"{label}: stretch: ({lat:.6f}, {lon:.6f}) is not a point of the line "
+                             f"{_described(line)}")
+        found.append(indices[0])
+    first, last = sorted(found)
+    part = line[first:last + 1]
+    if len(part) < 2 or _length_m(part) < SHORTEST_ROAD_M:
+        raise ValueError(f"{label}: stretch: what is left is too short to be a road: "
+                         + (_described(part) if len(part) > 1 else "one point"))
+    return part
 
 
 def _split_at(pieces: list, fork: tuple, label: str) -> list:
@@ -398,11 +426,13 @@ def roads(pieces: dict, listed: list) -> tuple[list, dict]:
     """(items for roads.json, each kept line unsimplified by id)."""
     items, lines = [], {}
     for entry in listed:
-        line, dropped = select_listed(pieces, entry)
+        line, dropped, beyond = select_listed(pieces, entry)
         source_names = list(entry["names"])
         if dropped:
             source_names.append(f"one line kept; {dropped:.0f} m running alongside it left out "
                                 "(the other carriageway, where the road is divided)")
+        if "stretch" in entry:
+            source_names.append(f"one stretch kept; {beyond:.0f} m of the line beyond it left out")
         road_id = "road:" + entry["slug"]
         lines[road_id] = line
         items.append({"id": road_id, "name": entry["names"][0],

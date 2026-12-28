@@ -270,6 +270,67 @@ def by_id(name) -> dict:
     return {item["id"]: item for item in load(name)["items"]}
 
 
+class StretchTest(unittest.TestCase):
+    """An entry of the road list that keeps only a stretch of its line."""
+
+    ROAD = line((-500, 0), (0, 0), (400, 0), (800, 50), (3000, 50))
+
+    def entry(self, **more):
+        return {"slug": "main-st", "names": ["Main St"], "box": BOX, **more}
+
+    def stretch(self, start, end):
+        (lon1, lat1), (lon2, lat2) = start, end
+        return {"from": [lat1, lon1], "to": [lat2, lon2], "why": "the road runs on into places the map does not hold"}
+
+    def test_an_entry_without_a_stretch_keeps_the_whole_line(self):
+        chosen, left, beyond = extract.select_listed({"Main St": [self.ROAD]}, self.entry())
+        self.assertEqual(chosen, self.ROAD)
+        self.assertEqual((left, beyond), (0, 0))
+
+    def test_a_stretch_keeps_the_line_between_its_two_points(self):
+        entry = self.entry(stretch=self.stretch(at(0, 0), at(800, 50)))
+        chosen, _, beyond = extract.select_listed({"Main St": [self.ROAD]}, entry)
+        self.assertEqual(chosen, self.ROAD[1:4])
+        self.assertAlmostEqual(beyond, 500 + 2200, delta=1)
+
+    def test_a_stretch_may_be_given_either_way_round_and_may_end_where_the_line_ends(self):
+        entry = self.entry(stretch=self.stretch(at(800, 50), at(-500, 0)))
+        chosen, _, beyond = extract.select_listed({"Main St": [self.ROAD]}, entry)
+        self.assertEqual(chosen, self.ROAD[:4])
+        self.assertAlmostEqual(beyond, 2200, delta=1)
+
+    def test_a_stretch_end_that_is_not_a_point_of_the_line_fails(self):
+        entry = self.entry(stretch=self.stretch(at(0, 0), at(600, 25)))
+        with self.assertRaises(ValueError) as caught:
+            extract.select_listed({"Main St": [self.ROAD]}, entry)
+        self.assertIn("main-st", str(caught.exception))
+        self.assertIn("is not a point of the line", str(caught.exception))
+
+    def test_the_box_picks_the_line_and_need_not_hold_the_stretch(self):
+        entry = self.entry(stretch=self.stretch(at(800, 50), at(3000, 50)))
+        entry["box"] = [LAT - 0.01, LON - 0.01, LAT + 0.01, LON + 0.005]  # ends about 420 m east
+        chosen, _, _ = extract.select_listed({"Main St": [self.ROAD]}, entry)
+        self.assertEqual(chosen, self.ROAD[3:])
+
+    def test_a_stretch_shorter_than_300_m_fails(self):
+        road = line((-500, 0), (0, 0), (250, 0), (3000, 0))
+        entry = self.entry(stretch=self.stretch(at(0, 0), at(250, 0)))
+        with self.assertRaises(ValueError) as caught:
+            extract.select_listed({"Main St": [road]}, entry)
+        self.assertIn("too short", str(caught.exception))
+
+    def test_a_stretch_with_both_ends_on_one_point_fails(self):
+        entry = self.entry(stretch=self.stretch(at(400, 0), at(400, 0)))
+        with self.assertRaises(ValueError):
+            extract.select_listed({"Main St": [self.ROAD]}, entry)
+
+    def test_the_table_says_how_much_of_the_line_was_left_beyond_a_stretch(self):
+        entry = self.entry(stretch=self.stretch(at(0, 0), at(800, 50)))
+        items, lines = extract.roads({"Main St": [self.ROAD]}, [entry])
+        self.assertEqual(lines["road:main-st"], self.ROAD[1:4])
+        self.assertEqual(items[0]["source_names"], ["Main St", "one stretch kept; 2700 m of the line beyond it left out"])
+
+
 class TableTest(unittest.TestCase):
     """The committed table, checked against itself and against road_list.json."""
 
@@ -313,7 +374,7 @@ class TableTest(unittest.TestCase):
 
     def test_every_fork_and_every_line_left_out_has_a_reason(self):
         for entry in self.listed["roads"]:
-            for settled in entry.get("forks", []) + entry.get("left_out", []):
+            for settled in entry.get("forks", []) + entry.get("left_out", []) + [entry[key] for key in ("stretch",) if key in entry]:
                 self.assertGreater(len(settled["why"]), 40, entry["slug"])
 
     def test_bigelow_boulevard_reaches_oakland_and_forbes_avenue(self):
@@ -458,7 +519,7 @@ class DownloadsTest(unittest.TestCase):
     def test_every_listed_road_is_one_joined_line(self):
         table = by_id("roads.json")
         for entry in self.listed["roads"]:
-            chosen, _ = extract.select_listed(self.pieces, entry)
+            chosen, _, _ = extract.select_listed(self.pieces, entry)
             self.assertGreaterEqual(length_m([(lat, lon) for lon, lat in chosen]), 300, entry["slug"])
             # The committed line is this one, simplified: the table and the list are in step.
             stored = table["road:" + entry["slug"]]["line"]
