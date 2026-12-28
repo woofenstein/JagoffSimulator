@@ -29,7 +29,17 @@ const MEMBERS_OF: Dictionary = {
 const GROUND_CHECKS: Array[StringName] = [&"well_formed", &"places_present", &"touching", &"no_folds", &"reach",
 	&"river_floor", &"bearings", &"build_time"]
 const LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
+## The links A5 says must exist, by the names the page shows, and the roads it names in the same breath.
+const A5_LINKS: Dictionary = {"Fort Pitt Tunnel": &"tunnel", "Liberty Tunnel": &"tunnel",
+	"Duquesne Incline": &"incline", "Monongahela Incline": &"incline",
+	"Sixth Street Bridge": &"bridge", "Seventh Street Bridge": &"bridge", "Ninth Street Bridge": &"bridge",
+	"Smithfield Street Bridge": &"bridge", "Birmingham Bridge": &"bridge", "Hot Metal Bridge": &"bridge",
+	"Highland Park Bridge": &"bridge"}
+const A5_ROADS: Array[String] = ["Parkway East", "Route 28", "Bigelow Boulevard", "Fifth Avenue", "Forbes Avenue",
+	"Penn Avenue", "Butler Street", "Carson Street"]
+const CITY: Array[StringName] = [&"downtown_centre", &"highland_park_entrance"]
 const APART_M := 60.0
+const LINK_ENDS: Array[StringName] = [&"crossing", &"station"]
 
 var _built: BuiltMap
 
@@ -84,7 +94,7 @@ func test_an_anchor_said_to_be_at_a_centroid_or_a_crossing_is_there() -> void:
 ## "<its row>, D m from <a road row, or 'it'> and M m from the centroid of <a row> on a bearing of B degrees: why".
 ## That fixes the place to a couple of metres, so a slip in its latitude or longitude is caught, and
 ## an anchor that says nothing of the kind fails. The Point and the park entrance are held by tests of
-## their own below.
+## their own below, and so are the ends of bridges, tunnels and inclines.
 func test_an_anchor_off_its_centroid_says_where_it_stands_and_stands_there() -> void:
 	if not _is_loaded():
 		return
@@ -93,7 +103,7 @@ func test_an_anchor_off_its_centroid_says_where_it_stands_and_stands_there() -> 
 	for id: StringName in _built.data.anchors:
 		var anchor: Dictionary = _built.data.anchors[id]
 		var source: String = anchor["source"]
-		if source == "%s centroid" % anchor["ref"] or id in [&"the_point", &"highland_park_entrance"]:
+		if source == "%s centroid" % anchor["ref"] or id in [&"the_point", &"highland_park_entrance"] or anchor["kind"] in LINK_ENDS:
 			continue
 		var found := statement.search(source)
 		assert_not_null(found, "%s is not at a centroid and does not say where it stands: %s" % [id, source])
@@ -125,8 +135,9 @@ func test_an_anchor_off_its_centroid_says_where_it_stands_and_stands_there() -> 
 			# Near enough the main street for a drive to start there whatever the city factor is fitted to.
 			assert_lt(off, 400.0, "%s: metres from its main street" % id)
 		held.append(id)
-	assert_eq(held.size(), 24, "23 centres and the airport: %s" % [held])
+	assert_eq(held.size(), 25, "23 centres, the airport and the north end of McKnight Road: %s" % [held])
 	assert_has(held, &"airport")
+	assert_has(held, &"mcknight_road_north_end")
 	assert_has(held, &"station_square_centre")
 	assert_has(held, &"highland_park_centre")
 
@@ -384,12 +395,234 @@ func test_the_ground_checks_pass() -> void:
 	for id in GROUND_CHECKS:
 		assert_eq(states.get(id), "pass", "%s: %s" % [id, ", ".join(entries.get(id, PackedStringArray()).slice(0, 4))])
 
-func test_nothing_is_excepted_or_asked_of_the_roads_yet() -> void:
+## The end of a bridge, the mouth of a tunnel and the station of an incline say where they stand:
+## "<its row>, D m from it: the <which> end|mouth|station, <how it was found on a road row>".
+func test_the_ends_of_bridges_tunnels_and_inclines_say_where_they_stand_and_stand_there() -> void:
 	if not _is_loaded():
 		return
-	assert_eq(_built.data.exceptions, [] as Array[Dictionary])
-	assert_eq(_built.data.height_edits, [] as Array[Dictionary])
-	assert_eq(_built.data.roads, [] as Array[Dictionary])
+	var statement := RegEx.create_from_string("^(?<row>wd:Q\\d+), (?<off>\\d+) m from it: the [a-z]+ (?<what>end|mouth|station), (?<how>.*?(?<road>road:[a-z0-9-]+).*)$")
+	var level := RegEx.create_from_string("at (the )?(?<m>\\d+) m")
+	var held := 0
+	for id: StringName in _built.data.anchors:
+		var anchor: Dictionary = _built.data.anchors[id]
+		if not anchor["kind"] in LINK_ENDS:
+			continue
+		assert_false(anchor["routable"], "%s is no place to drive to" % id)
+		var found := statement.search(anchor["source"])
+		assert_not_null(found, "%s does not say where it stands: %s" % [id, anchor["source"]])
+		if found == null:
+			continue
+		var road := StringName(found.get_string("road"))
+		assert_eq(found.get_string("row"), str(anchor["ref"]), "%s: the row it begins with is its ref" % id)
+		assert_true(_built.ref.has(road), "%s: %s is not a road of the reference" % [id, road])
+		if not (_built.ref.has(road) and _built.ref.has(anchor["ref"])):
+			continue
+		var real := _built.data.real_of(id)
+		var point := _built.ref.real(anchor["ref"])
+		var line := _built.ref.line_real(road)
+		assert_almost_eq(real.distance_to(point), found.get_string("off").to_float(), 1.0, "%s: metres from %s" % [id, anchor["ref"]])
+		assert_lt(MapGeo.distance_to_polyline(real, line), 1.0, "%s: metres from %s" % [id, road])
+		var how := found.get_string("how")
+		if how.contains("meets the river bank"):
+			var from_shore := INF
+			for shore: PackedVector2Array in _built.banks_game + _built.islands_game:
+				from_shore = minf(from_shore, MapGeo.distance_to_polyline(_built.anchors_game[id], shore))
+			assert_lt(from_shore, 1.0, "%s: metres from the shore" % id)
+		elif how.contains("nearest the row's point"):
+			assert_almost_eq(real.distance_to(point), MapGeo.distance_to_polyline(point, line), 1.0, "%s is the nearest place on %s" % [id, road])
+		else:
+			var said := level.search(how)
+			assert_not_null(said, "%s: how it was found: %s" % [id, how])
+			if said != null:
+				assert_almost_eq(float(anchor["height_real_m"]), said.get_string("m").to_float(), 1.0, "%s: the height its source gives" % id)
+				for other: StringName in _built.data.anchors:
+					if other != id and _built.data.anchors[other]["name"] == anchor["name"]:
+						assert_almost_eq(float(_built.data.anchors[other]["height_real_m"]), float(anchor["height_real_m"]), 1.0, "%s and %s stand level" % [id, other])
+		held += 1
+	assert_eq(held, 44, "two ends of 20 bridges and tunnels, and of 2 inclines")
+
+## A bridge or a tunnel is a stretch of its road between the two anchors that bear its name.
+func test_every_bridge_and_tunnel_runs_between_its_two_ends() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(_built.data.links.size(), 22, "20 bridges and tunnels and 2 inclines")
+	for link in _built.data.links:
+		var ends: Array = _built.data.anchors.keys().filter(func(id: StringName) -> bool:
+			return _built.data.anchors[id]["name"] == link["name"] and _built.data.anchors[id]["kind"] in LINK_ENDS)
+		assert_eq(ends.size(), 2, "%s has two ends" % link["name"])
+		if ends.size() != 2:
+			continue
+		if link["kind"] == &"incline":
+			assert_eq(link["road"], &"", "%s is no road" % link["name"])
+			assert_eq(link["anchors"], ends as Array[StringName], link["name"])
+			var climb: float = absf(_built.data.anchors[ends[0]]["height_real_m"] - _built.data.anchors[ends[1]]["height_real_m"])
+			assert_gt(climb, 80.0, "%s climbs the hill" % link["name"])
+			continue
+		var roads := _built.data.roads.filter(func(road: Dictionary) -> bool: return road["id"] == link["road"])
+		assert_eq(roads.size(), 1, "%s is on a road" % link["name"])
+		if roads.size() != 1:
+			continue
+		var spans: Array = roads[0]["spans"].filter(func(span: Dictionary) -> bool: return span["link"] == link["id"])
+		assert_eq(spans.size(), 1, "%s is one stretch of %s" % [link["name"], link["road"]])
+		if spans.size() != 1:
+			continue
+		assert_eq(spans[0]["kind"], link["kind"], link["name"])
+		var line: PackedVector2Array = roads[0]["points_real"]
+		for at: Vector2 in [line[spans[0]["from"]], line[spans[0]["to"]]]:
+			var nearest: float = minf(at.distance_to(_built.data.real_of(ends[0])), at.distance_to(_built.data.real_of(ends[1])))
+			assert_lt(nearest, 1.0, "%s: metres from an end of the stretch to its anchor" % link["name"])
+
+func test_every_link_of_a5_is_listed() -> void:
+	if not _is_loaded():
+		return
+	var kinds := {}
+	for link in _built.data.links:
+		kinds[link["name"]] = link["kind"]
+		assert_eq(link["kind"] == &"incline", str(link["name"]).ends_with("Incline"), "only an incline is a link of that kind: %s" % link["name"])
+	for name: String in A5_LINKS:
+		assert_eq(kinds.get(name), A5_LINKS[name], name)
+	var roads := _built.data.roads.map(func(road: Dictionary) -> String: return road["name"])
+	for name in A5_ROADS:
+		assert_has(roads, name)
+	assert_true(_built.data.anchors.has(&"the_point"), "the Point")
+
+## A road's source begins with the row its line is taken from, and its line is that row's, or another row's
+## that the source names. What was drawn by hand is said in metres, and no more than that is off the rows.
+func test_every_road_names_its_reference_line() -> void:
+	if not _is_loaded():
+		return
+	assert_gt(_built.data.roads.size(), 60, "roads")
+	var row := RegEx.create_from_string("road:[a-z0-9-]+")
+	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
+	for road in _built.data.roads:
+		var source: String = road["source"]
+		var lines: Array[PackedVector2Array] = []
+		for found in row.search_all(source):
+			assert_true(_built.ref.has(StringName(found.get_string())), "%s: %s is not in the reference" % [road["id"], found.get_string()])
+			if _built.ref.has(StringName(found.get_string())):
+				lines.append(_built.ref.line_real(StringName(found.get_string())))
+		assert_true(source.begins_with("road:") and not lines.is_empty(), "%s: its source begins with a road of the reference: %s" % [road["id"], source])
+		var allowed := 0.0
+		for found in by_hand.search_all(source):
+			allowed += found.get_string(1).to_float()
+		var points: PackedVector2Array = road["points_real"]
+		var off := 0.0
+		for i in points.size() - 1:
+			var is_on := false
+			for line in lines:
+				is_on = is_on or (MapGeo.distance_to_polyline(points[i], line) < 1.0 and MapGeo.distance_to_polyline(points[i + 1], line) < 1.0
+					and MapGeo.distance_to_polyline((points[i] + points[i + 1]) / 2.0, line) < 1.0)
+			if not is_on:
+				off += points[i].distance_to(points[i + 1])
+		assert_almost_eq(off, allowed, 1.5, "%s: metres of its line that are not on the rows it names: %s" % [road["id"], source])
+
+func test_every_live_check_passes_or_is_a_listed_exception() -> void:
+	if not _is_loaded():
+		return
+	var states := {}
+	for result in MapChecks.run(_built, 1):
+		states[result["id"]] = result["state"]
+		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
+	for id: StringName in [&"links_present", &"reachable", &"slopes", &"crossings", &"dry"]:
+		assert_eq(states.get(id), "pass", str(id))
+
+func test_highland_park_by_main_streets_is_within_its_target() -> void:
+	if not _is_loaded():
+		return
+	var main: Array[StringName] = [&"main"]
+	var drive := _built.roads.drive_time(CITY[0], CITY[1], main)
+	assert_true(is_finite(drive), "there is a way by main streets")
+	assert_between(drive, 144.0, 240.0, "seconds from Downtown to the park entrance by main streets")
+	assert_false(_built.data.targets.is_empty(), "the drive is asked for")
+	if not _built.data.targets.is_empty():
+		assert_eq(_built.data.targets[0]["to"], CITY[1], "it is the first drive on the page")
+		assert_eq(_built.data.targets[0]["kinds"], main)
+
+func test_the_quicker_way_round_to_highland_park_exists() -> void:
+	if not _is_loaded():
+		return
+	var main: Array[StringName] = [&"main"]
+	var quickest := _built.roads.drive_time(CITY[0], CITY[1])
+	assert_true(is_finite(quickest), "there is a way by any road")
+	assert_lte(quickest, _built.roads.drive_time(CITY[0], CITY[1], main))
+
+func test_nothing_is_farther_than_7_km() -> void:
+	if not _is_loaded():
+		return
+	var point: Vector2 = _built.anchors_game[&"the_point"]
+	for id: StringName in _built.anchors_game:
+		assert_lte(_built.anchors_game[id].distance_to(point), 7000.0, str(id))
+	for id: StringName in _built.areas_game:
+		for outline: PackedVector2Array in _built.areas_game[id]:
+			for at in outline:
+				if at.distance_to(point) > 7000.0:
+					fail_test("the outline of %s is %.0f m from the Point" % [id, at.distance_to(point)])
+					break
+	for road in _built.roads.roads:
+		for at in road.line:
+			if at.distance_to(point) > 7000.0:
+				fail_test("%s is %.0f m from the Point" % [road.id, at.distance_to(point)])
+				break
+
+## Every drive the page shows ends at a place by a road, in the order the owner reads them: the park,
+## the near suburbs, the far ones.
+func test_the_drives_are_the_park_then_the_near_suburbs_then_the_far() -> void:
+	if not _is_loaded():
+		return
+	var ends: Array = _built.data.targets.map(func(target: Dictionary) -> StringName: return target["to"])
+	assert_eq(ends, [&"highland_park_entrance", &"dormont_centre", &"mt_lebanon_centre", &"green_tree_centre", &"homestead_centre",
+		&"millvale_centre", &"sharpsburg_centre", &"aspinwall_centre", &"monroeville_centre", &"mcknight_road_north_end",
+		&"west_mifflin_centre", &"airport"])
+	for target in _built.data.targets:
+		assert_eq(target["from"], &"downtown_centre")
+		assert_true(is_finite(_built.roads.drive_time(target["from"], target["to"], target["kinds"])), "there is a way to %s" % target["to"])
+		if target["to"] != &"highland_park_entrance":
+			var is_far: bool = target["to"] in [&"monroeville_centre", &"mcknight_road_north_end", &"west_mifflin_centre", &"airport"]
+			assert_eq([target["min_s"], target["max_s"]], [240.0, 360.0] if is_far else [60.0, 240.0], str(target["to"]))
+
+## Where McKnight Road leaves Ross Township on the north: on the road's line and on the township's outline.
+func test_the_north_end_of_mcknight_road_is_where_the_road_leaves_ross_township() -> void:
+	if not _is_loaded():
+		return
+	assert_true(_built.data.anchors.has(&"mcknight_road_north_end"), "the anchor is there")
+	if not _built.data.anchors.has(&"mcknight_road_north_end"):
+		return
+	var end := _built.data.real_of(&"mcknight_road_north_end")
+	assert_eq(_built.data.anchors[&"mcknight_road_north_end"]["routable"], true)
+	assert_lt(MapGeo.distance_to_polyline(end, _built.ref.line_real(&"road:mcknight-rd")), 1.0, "metres from McKnight Road")
+	assert_lt(MapGeo.distance_to_polyline(end, _built.ref.line_real(&"mu:Ross")), 1.0, "metres from the outline of Ross Township")
+	assert_lt(end.y, _built.ref.real(&"mu:Ross").y - 2000.0, "it is the north side")
+
+## No suburb is drawn larger than the city: the rulings cap the outer factors, and put the two sectors
+## that hold city neighborhoods out to their radius at the city's own factor.
+func test_no_sector_is_drawn_larger_than_the_rulings_allow() -> void:
+	if not _is_loaded():
+		return
+	var condense := _built.data.condense
+	assert_between(float(condense["city_factor"]), 0.24, 0.28, "the city's factor")
+	for sector: Dictionary in condense["sectors"]:
+		assert_lte(float(sector["outer_factor"]), 0.36, "outer factor at %s degrees" % sector["bearing_deg"])
+		if sector["bearing_deg"] in [135.0, 175.0]:
+			assert_eq(sector["outer_factor"], condense["city_factor"], "at %s degrees" % sector["bearing_deg"])
+
+## What is listed as an exception or changed in the ground is what the owner is told of, and no more.
+func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> void:
+	if not _is_loaded():
+		return
+	var listed: Array = _built.data.exceptions.map(func(e: Dictionary) -> String: return "%s: %s" % [e["check"], e["entry"]])
+	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance"])
+	for e in _built.data.exceptions:
+		assert_not_null(e["limit"], "%s has its limit" % e["entry"])
+		assert_gt(str(e["reason"]).length(), 60, "%s says why" % e["entry"])
+		if e["check"] == &"targets":
+			assert_string_contains(e["reason"], "room")
+			assert_lte(float(e["limit"]), 240.0)
+	assert_eq(_built.data.height_edits.size(), 2)
+	for edit in _built.data.height_edits:
+		assert_gt(str(edit["reason"]).length(), 60, "an edit says why")
+		assert_lte(float(edit["by_m"]), 8.0, "metres the ground is changed by")
+	for road in _built.data.roads:
+		assert_eq(road["y_overrides"], {}, "%s has no height set by hand" % road["id"])
 
 func test_names_file_holds_the_two_owner_names() -> void:
 	var names: Variant = JSON.parse_string(FileAccess.get_file_as_string(NAMES))
