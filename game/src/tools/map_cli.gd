@@ -3,8 +3,13 @@ extends SceneTree
 ##   check    says of every check whether the map passes it
 ##   fit      finds the city factor that gives the drive to Highland Park its time; changes no file
 ##   report   prints what there is to measure on the map
+##   draw     writes the page for the owner to look at and mark up, and says what the checks found
 
-const USAGE := "usage: bash tools/map.sh check|fit|report [--dir <map folder, from the top of the repository>] [--round N]"
+const USAGE := "usage: bash tools/map.sh check|fit|report|draw [--dir <map folder, from the top of the repository>] [--round N]
+       draw also takes [--out <file, from the top of the repository>], and writes docs/map/round-NN/map.html without it"
+
+const MONTHS: Array[String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+	"November", "December"]
 
 ## Stays 1 until a command is through, as a script error does not stop the engine.
 var _exit_code := 1
@@ -16,20 +21,22 @@ func _initialize() -> void:
 func _run(args: PackedStringArray) -> void:
 	var dir := "res://data/map"
 	var round_number := 1
+	var out := ""
 	var command := args[0] if args.size() > 0 else ""
-	var is_known := command in ["check", "fit", "report"] and args.size() % 2 == 1
+	var is_known := command in ["check", "fit", "report", "draw"] and args.size() % 2 == 1
 	for i in range(1, args.size() - 1, 2):
 		if args[i] == "--dir":
 			dir = args[i + 1]
 		elif args[i] == "--round" and args[i + 1].is_valid_int() and int(args[i + 1]) >= 0:
 			round_number = int(args[i + 1])
+		elif args[i] == "--out" and command == "draw" and args[i + 1] != "":
+			out = args[i + 1]
 		else:
 			is_known = false
 	if not is_known:
 		print(USAGE)
 		return
-	if not dir.is_absolute_path():
-		dir = ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join(dir)
+	dir = _from_top(dir)
 	if not DirAccess.dir_exists_absolute(dir):
 		print("There is no folder %s" % dir)
 		return
@@ -40,6 +47,12 @@ func _run(args: PackedStringArray) -> void:
 			_fit(dir)
 		"report":
 			_report(dir)
+		"draw":
+			_draw(dir, round_number, _from_top("docs/map/round-%02d/map.html" % round_number if out == "" else out))
+
+## A path given from the top of the repository, in full.
+func _from_top(path: String) -> String:
+	return path if path.is_absolute_path() else ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join(path)
 
 func _check(dir: String, round_number: int) -> void:
 	var built := MapBuild.build(dir)
@@ -143,6 +156,26 @@ func _depth(deepest: Dictionary) -> String:
 	if deepest["depth_m"] < 0.05:
 		return "none"
 	return "%.1f m %s %s" % [deepest["depth_m"], "fill" if deepest["is_fill"] else "cut", MapFindings.spot(deepest["at"])]
+
+# --- draw ---
+
+func _draw(dir: String, round_number: int, path: String) -> void:
+	var built := MapBuild.build(dir)
+	if not _is_loaded(built.data):
+		return
+	var results := MapChecks.run(built, round_number)
+	var started := Time.get_ticks_msec()
+	var today := Time.get_date_dict_from_system()
+	var date := "%s %d, %d" % [MONTHS[today["month"] - 1], today["day"], today["year"]]
+	var error := MapDrawing.write_html(built, results, path, round_number, date)
+	if error != OK:
+		print("The page could not be written to %s: %s" % [path, error_string(error)])
+		return
+	print("Wrote %s, %.2f MB. The map took %.1f s to build and the page %.1f s to write." % [
+		path, FileAccess.get_file_as_bytes(path).size() / 1000000.0, built.build_seconds, (Time.get_ticks_msec() - started) / 1000.0])
+	var failed := results.filter(func(result: Dictionary) -> bool: return result["state"] == "fail").size()
+	print("The page lists what %d failed %s found." % [failed, "check" if failed == 1 else "checks"] if failed > 0 else "No check failed.")
+	_exit_code = 0
 
 # --- Words ---
 

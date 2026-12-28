@@ -1,0 +1,287 @@
+class_name MapPageData
+extends RefCounted
+## What the drawing's page holds, as one Dictionary to be written as JSON. Every name in it comes from the map
+## file. Lines are packed: the first point, then the step from each point to the next, as x, y, x, y ... in
+## units of UNIT_M. Other figures are metres and seconds.
+
+const UNIT_M := 0.1
+## The lines of the page are no farther than this from the map's own, so that with rounding it is under 1 m.
+const LINE_SLACK_M := 0.9
+const CONTOUR_STEP_M := 10.0
+const CONTOUR_SLACK_M := 1.5
+## Rings shorter than this are bumps of a few steps across, and only clutter the drawing.
+const LEAST_RING_M := 150.0
+## The grid starts where no map can reach past, so that a square keeps its name from round to round.
+const GRID_FROM_M := -MapBuild.REACH_M
+const GRID_STEP_M := 500.0
+const GRID_COUNT := int(2.0 * MapBuild.REACH_M / GRID_STEP_M)
+
+## An edge of an outline is inside its area when there is area this far off on both sides. More than the gap
+## there may be between the outlines of two members.
+const INNER_M := 15.0
+
+## Near the Point the table's shapes of the three rivers run on beside each other, so none is named there.
+const RIVER_NAME_FROM_M := 1000.0
+const RIVER_NAME_EVERY_M := 2200.0
+const RIVER_ROW_M := 40.0
+## A river's direction at a place is that of its water within this.
+const RIVER_NEAR_M := 250.0
+
+static func make(built: BuiltMap, checks: Array[Dictionary], round_number: int) -> Dictionary:
+	var stops: Array[StringName] = []
+	for id: StringName in built.data.anchors:
+		if built.data.anchors[id]["routable"]:
+			stops.append(id)
+	var pieces: Array[Array] = []
+	var drives := _drives(built.roads, stops, pieces)
+	return {
+		"round": round_number,
+		"unit": UNIT_M,
+		"box": [roundi(built.extent.position.x), roundi(built.extent.position.y), roundi(built.extent.end.x), roundi(built.extent.end.y)],
+		"grid": {"from": int(GRID_FROM_M), "step": int(GRID_STEP_M), "count": GRID_COUNT},
+		"shade": _shade(built),
+		"contours": _contours(built),
+		"banks": built.banks_game.map(_drawn),
+		"islands": built.islands_game.map(_drawn),
+		"rivers": built.data.rivers.map(func(river: Dictionary) -> Dictionary:
+			return {"name": river["name"], "labels": _river_labels(built, river["ref"])}),
+		"areas": built.data.areas.map(func(area: Dictionary) -> Dictionary: return _area(built, area)),
+		"roads": built.roads.roads.map(func(road: MapRoads.Road) -> Dictionary: return _road(built, road)),
+		"links": _links(built),
+		"places": _places(built),
+		"pieces": pieces,
+		"drives": drives,
+		"checks": MapPageChecks.in_words(checks),
+	}
+
+## The grid square of a place, "C4", or "" past the edge of the grid.
+static func square(at: Vector2) -> String:
+	var col := floori((at.x - GRID_FROM_M) / GRID_STEP_M)
+	var row := floori((at.y - GRID_FROM_M) / GRID_STEP_M)
+	if col < 0 or row < 0 or col >= GRID_COUNT or row >= GRID_COUNT:
+		return ""
+	return ("" if col < 26 else String.chr(64 + col / 26)) + String.chr(65 + col % 26) + str(row + 1)
+
+# --- Lines ---
+
+static func _packed(line: PackedVector2Array) -> Array[int]:
+	var out: Array[int] = []
+	var last := Vector2i.ZERO
+	for p in line:
+		var at := Vector2i((p / UNIT_M).round())
+		out.append(at.x - last.x)
+		out.append(at.y - last.y)
+		last = at
+	return out
+
+static func _picked(line: PackedVector2Array, keep: PackedInt32Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in keep:
+		out.append(line[i])
+	return out
+
+## A line, packed, with the points left out that make no difference to the eye.
+static func _drawn(line: PackedVector2Array, slack: float = LINE_SLACK_M) -> Array[int]:
+	return _packed(_picked(line, MapGeo.points_to_keep(line, slack)))
+
+# --- The ground ---
+
+static func _shade(built: BuiltMap) -> Variant:
+	if built.heights == null:
+		return null
+	var field := built.heights
+	var ground := MapRelief.ground_to_draw(field.grid(), field.cols, field.rows)
+	var png := MapRelief.shade(ground, field.cols, field.rows, field.cell).save_png_to_buffer()
+	return {
+		"image": "data:image/png;base64," + Marshalls.raw_to_base64(png),
+		# A node is the middle of its pixel.
+		"x": snappedf(built.extent.position.x - field.cell / 2.0, 0.1), "y": snappedf(built.extent.position.y - field.cell / 2.0, 0.1),
+		"width": field.cols * field.cell, "height": field.rows * field.cell,
+	}
+
+static func _contours(built: BuiltMap) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if built.heights == null:
+		return out
+	var field := built.heights
+	var ground := MapRelief.ground_to_draw(field.grid(), field.cols, field.rows)
+	var levels := MapRelief.contours(ground, field.cols, field.rows, CONTOUR_STEP_M, built.extent.position, field.cell)
+	for height: float in levels:
+		var lines: Array = levels[height].filter(func(line: PackedVector2Array) -> bool:
+			return line[0] != line[line.size() - 1] or MapGeo.polyline_length(line) >= LEAST_RING_M)
+		if not lines.is_empty():
+			out.append({"height": int(height), "lines": lines.map(_drawn.bind(CONTOUR_SLACK_M))})
+	return out
+
+# --- Rivers ---
+
+## Where to write a river's name, as [x, y, degrees clockwise from level]: along the middle of its water,
+## and again every RIVER_NAME_EVERY_M.
+static func _river_labels(built: BuiltMap, ref_id: StringName) -> Array[Array]:
+	var water := _water_places(built, ref_id)
+	water.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.length() < q.length())
+	var spots := PackedVector2Array()
+	for p in water:
+		if p.length() >= RIVER_NAME_FROM_M and not Array(spots).any(func(spot: Vector2) -> bool: return spot.distance_to(p) < RIVER_NAME_EVERY_M):
+			spots.append(p)
+	if spots.is_empty() and not water.is_empty():
+		spots.append(water[water.size() - 1])
+	var out: Array[Array] = []
+	for spot in spots:
+		var near := water.filter(func(p: Vector2) -> bool: return p.distance_to(spot) <= RIVER_NEAR_M)
+		var middle := Vector2.ZERO
+		for p: Vector2 in near:
+			middle += p / near.size()
+		var across := 0.0
+		var down := 0.0
+		var both := 0.0
+		for p: Vector2 in near:
+			across += (p.x - middle.x) ** 2
+			down += (p.y - middle.y) ** 2
+			both += (p.x - middle.x) * (p.y - middle.y)
+		# In a bend the middle may be off this river's water. The place it was worked out from is in it.
+		var closest := spot
+		for p: Vector2 in near:
+			if p.distance_to(middle) < closest.distance_to(middle):
+				closest = p
+		out.append([roundi(closest.x), roundi(closest.y), roundi(rad_to_deg(0.5 * atan2(2.0 * both, across - down)))])
+	return out
+
+## Places all over the water filed under one river's name, where it is well inside the map.
+static func _water_places(built: BuiltMap, ref_id: StringName) -> Array[Vector2]:
+	var box := built.extent.grow(-MapBuild.MARGIN_M)
+	var out: Array[Vector2] = []
+	for ring in built.ref.water_rings_real(ref_id):
+		var line := built.warp.line_to_game(ring)
+		var crossings := {}    # row -> where the outline crosses it
+		for i in range(1, line.size()):
+			var a := line[i - 1]
+			var b := line[i]
+			for row in range(ceili(minf(a.y, b.y) / RIVER_ROW_M), ceili(maxf(a.y, b.y) / RIVER_ROW_M)):
+				crossings.get_or_add(row, []).append(lerpf(a.x, b.x, (row * RIVER_ROW_M - a.y) / (b.y - a.y)))
+		for row: int in crossings:
+			var xs: Array = crossings[row]
+			xs.sort()
+			for i in range(1, xs.size(), 2):
+				for col in range(ceili(xs[i - 1] / RIVER_ROW_M), ceili(xs[i] / RIVER_ROW_M)):
+					var p := Vector2(col, row) * RIVER_ROW_M
+					if box.has_point(p):
+						out.append(p)
+	return out
+
+# --- Areas ---
+
+static func _area(built: BuiltMap, area: Dictionary) -> Dictionary:
+	var rings: Array[PackedVector2Array] = []
+	for ring: PackedVector2Array in built.areas_game[area["id"]]:
+		# All the same way round, so that the page can fill them together where they overlap.
+		var turned := ring.duplicate()
+		if not Geometry2D.is_polygon_clockwise(turned):
+			turned.reverse()
+		rings.append(turned)
+	var borders := _borders(rings)
+	var at: Vector2 = built.anchors_game[area["centre"]].round()
+	return {"name": area["name"], "level": area["level"], "at": [int(at.x), int(at.y)], "rings": rings.map(_drawn),
+		"outer": borders[0].map(_drawn), "inner": borders[1].map(_drawn)}
+
+## The edges of an area's outlines, joined into lines: [those round the whole area, those between its members].
+static func _borders(rings: Array[PackedVector2Array]) -> Array[Array]:
+	var out: Array[Array] = [[], []]
+	if rings.size() == 1:
+		return [rings, []]
+	var boxes := rings.map(func(ring: PackedVector2Array) -> Rect2:
+		var box := Rect2(ring[0], Vector2.ZERO)
+		for p in ring:
+			box = box.expand(p)
+		return box)
+	var is_area := func(p: Vector2) -> bool:
+		return range(rings.size()).any(func(k: int) -> bool: return boxes[k].has_point(p) and MapGeo.point_in_polygon(p, rings[k]))
+	for ring in rings:
+		var line := PackedVector2Array()
+		var was_inner := -1
+		for i in range(1, ring.size()):
+			var middle := (ring[i - 1] + ring[i]) / 2.0
+			var aside := (ring[i] - ring[i - 1]).normalized().orthogonal() * INNER_M
+			var is_inner := int(is_area.call(middle + aside) and is_area.call(middle - aside))
+			if is_inner != was_inner:
+				if was_inner >= 0:
+					out[was_inner].append(line)
+				line = PackedVector2Array([ring[i - 1]])
+				was_inner = is_inner
+			line.append(ring[i])
+		if was_inner >= 0:
+			out[was_inner].append(line)
+	return out
+
+# --- Roads and other ways ---
+
+## `steps` holds the metres along the road's own line to each point kept, as the step from the one before,
+## since a drive names its pieces by those metres.
+static func _road(built: BuiltMap, road: MapRoads.Road) -> Dictionary:
+	var entry := built.data.roads[road.index]
+	var keep := MapGeo.points_to_keep(road.line, LINE_SLACK_M)
+	var steps: Array[int] = []
+	var walked := 0
+	for i in keep:
+		var here := _units(road.along[i])
+		steps.append(here - walked)
+		walked = here
+	var spans: Array[Dictionary] = []
+	for i in road.spans.size():
+		var span: Dictionary = entry["spans"][i]
+		spans.append({"kind": span["kind"], "from": _units(road.spans[i][0]), "to": _units(road.spans[i][1]), "name": _link_name(built, span["link"])})
+	return {"name": entry["name"], "kind": road.kind, "line": _packed(_picked(road.line, keep)), "steps": steps, "spans": spans}
+
+static func _units(metres: float) -> int:
+	return roundi(metres / UNIT_M)
+
+static func _link_name(built: BuiltMap, id: StringName) -> String:
+	for link in built.data.links:
+		if link["id"] == id:
+			return link["name"]
+	return ""
+
+## The inclines, and any other way from place to place that no road carries.
+static func _links(built: BuiltMap) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for link in built.data.links:
+		if link["road"] == &"" and link["anchors"].size() > 1:
+			var line := PackedVector2Array(link["anchors"].map(func(id: StringName) -> Vector2: return built.anchors_game[id]))
+			out.append({"name": link["name"], "kind": link["kind"], "line": _packed(line)})
+	return out
+
+## Every anchor. A drive can start and end at a stop, and a stop is `is_by_road` when a road is near enough.
+static func _places(built: BuiltMap) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var centres := built.data.areas.map(func(area: Dictionary) -> StringName: return area["centre"])
+	for id: StringName in built.data.anchors:
+		var anchor: Dictionary = built.data.anchors[id]
+		var at: Vector2 = built.anchors_game[id].round()
+		out.append({"name": anchor["name"], "at": [int(at.x), int(at.y)], "is_stop": anchor["routable"],
+			"is_by_road": is_finite(built.roads.drive_time(id, id)), "is_centre": centres.has(id)})
+	return out
+
+## The drive between each two stops, once for each pair: 0 with 1, 0 with 2 ... 1 with 2 and so on, as
+## [seconds, least seconds, piece, piece ...], or null when there is no way. Most drives go over the same pieces
+## of road, so those are put in `pieces` once, as [road, from, to]: the road's place in the list of roads, and
+## units along it, `from` the lower. Piece k driven that way is k, and driven the other way -1 - k.
+static func _drives(roads: MapRoads, stops: Array[StringName], pieces: Array[Array]) -> Array:
+	var known := {}    # piece -> its place in `pieces`
+	var out := []
+	for i in stops.size():
+		for j in range(i + 1, stops.size()):
+			var seconds := roads.drive_time(stops[i], stops[j])
+			if not is_finite(seconds):
+				out.append(null)
+				continue
+			var drive := [snappedf(seconds, 0.01), snappedf(roads.route_length(stops[i], stops[j]) / MapRoads.TOP_SPEED, 0.01)]
+			for leg in roads.legs(stops[i], stops[j]):
+				var from := _units(leg.from_m)
+				var to := _units(leg.to_m)
+				var piece := Vector3i(leg.road.index, mini(from, to), maxi(from, to))
+				if not known.has(piece):
+					known[piece] = pieces.size()
+					pieces.append([piece.x, piece.y, piece.z])
+				drive.append(known[piece] if from <= to else -1 - known[piece])
+			out.append(drive)
+	return out

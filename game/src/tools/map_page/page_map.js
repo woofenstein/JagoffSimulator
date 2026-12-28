@@ -1,0 +1,659 @@
+// Draws the map. MapPageData says what `data` holds. What the reader does with the map is in page.js, which
+// comes after this in the page and holds the drive (`trip`) and the notes (`notebook`) that are drawn here.
+
+const byId = (id) => document.getElementById(id);
+const data = JSON.parse(byId("map-data").textContent);
+const canvas = byId("map");
+const ctx = canvas.getContext("2d");
+const styles = getComputedStyle(document.documentElement);
+const color = (name) => styles.getPropertyValue("--" + name).trim();
+const isTouch = matchMedia("(pointer: coarse)").matches;
+const press = isTouch ? "Tap" : "Click";
+
+const LETTERS = color("letters");
+const WATER_LETTERS = "Cambria, Georgia, 'Times New Roman', serif";
+const RULER = { left: 30, top: 24 };
+const [LEFT, TOP, RIGHT, BOTTOM] = data.box;
+const CLOSEST = 4;    // pixels to a metre, at most
+const DRAG_FROM = isTouch ? 10 : 4;    // pixels a press may stray and still be a click
+
+// How wide a road is drawn: never under `least` or over `most` pixels, and `metres` wide between.
+const KINDS = {
+	steep: { least: 1, metres: 9, most: 8, fill: "main", edge: "steep-edge" },
+	local: { least: 0.8, metres: 9, most: 8, fill: "main", edge: "local-edge" },
+	main: { least: 1.7, metres: 15, most: 11, fill: "main", edge: "main-edge" },
+	ramp: { least: 1.4, metres: 9, most: 8, fill: "parkway", edge: "parkway-edge" },
+	boulevard: { least: 2.6, metres: 19, most: 14, fill: "boulevard", edge: "boulevard-edge" },
+	parkway: { least: 3.6, metres: 26, most: 20, fill: "parkway", edge: "parkway-edge" },
+};
+const LEVELS = {
+	full: { size: 15, weight: 700, ink: "ink", border: 2.2, dash: [] },
+	recognizable: { size: 13, weight: 600, ink: "ink", border: 1.1, dash: [] },
+	suburb: { size: 13, weight: 400, ink: "quiet", border: 1.1, dash: [6, 4] },
+};
+
+const colors = {};
+for (const name of ["table", "land", "water", "shore", "water-ink", "parkway", "parkway-edge", "boulevard", "boulevard-edge", "main",
+	"main-edge", "local-edge", "steep-edge", "bridge", "bridge-edge", "incline", "route", "full", "recognizable", "border", "contour",
+	"ink", "quiet", "paper"]) {
+	colors[name] = color(name);
+}
+
+// --- What there is to draw ---
+
+function addLine(path, line, isClosed) {
+	path.moveTo(line[0], line[1]);
+	for (let i = 2; i < line.length; i += 2) path.lineTo(line[i], line[i + 1]);
+	if (isClosed) path.closePath();
+}
+
+// The same as a smooth curve, for contours: their points are as far apart as the height grid's.
+function addCurve(path, line) {
+	const last = line.length - 2;
+	path.moveTo(line[0], line[1]);
+	for (let i = 2; i < last; i += 2) {
+		const isNextLast = i + 2 === last;
+		path.quadraticCurveTo(line[i], line[i + 1],
+			isNextLast ? line[last] : (line[i] + line[i + 2]) / 2, isNextLast ? line[last + 1] : (line[i + 1] + line[i + 3]) / 2);
+	}
+	if (last === 2) path.lineTo(line[2], line[3]);
+}
+
+function pathOf(packedLines, isClosed) {
+	const path = new Path2D();
+	for (const packed of packedLines) addLine(path, unpack(packed, data.unit), isClosed);
+	return path;
+}
+
+const water = pathOf(data.banks.concat(data.islands), true);
+
+const contours = data.contours.map((contour) => {
+	const path = new Path2D();
+	for (const packed of contour.lines) addCurve(path, unpack(packed, data.unit));
+	return { isMain: contour.height % 50 === 0, path };
+});
+
+const areas = data.areas.map((area) => {
+	let west = Infinity;
+	let east = -Infinity;
+	for (const ring of area.rings) {
+		const line = unpack(ring, data.unit);
+		for (let i = 0; i < line.length; i += 2) {
+			west = Math.min(west, line[i]);
+			east = Math.max(east, line[i]);
+		}
+	}
+	return { name: area.name, level: area.level, at: area.at, width: east - west, fill: pathOf(area.rings, true),
+		outer: pathOf(area.outer, false), inner: pathOf(area.inner, false) };
+});
+
+const roads = data.roads.map((packed) => {
+	const road = { name: packed.name, kind: packed.kind, line: unpack(packed.line, data.unit), along: unpackSteps(packed.steps, data.unit) };
+	road.length = road.along[road.along.length - 1];
+	road.spans = packed.spans.map((span) => {
+		const from = span.from * data.unit;
+		const to = span.to * data.unit;
+		const line = piece(road, from, to);
+		const path = new Path2D();
+		addLine(path, line, false);
+		return { kind: span.kind, name: span.name, from, to, path, line, middle: pointAt(road, (from + to) / 2) };
+	});
+	// The road but for its tunnels, which are drawn another way.
+	road.open = new Path2D();
+	let from = 0;
+	for (const span of road.spans.filter((s) => s.kind === "tunnel").sort((a, b) => a.from - b.from)) {
+		if (span.from > from) addLine(road.open, piece(road, from, span.from), false);
+		from = Math.max(from, span.to);
+	}
+	if (from < road.length) addLine(road.open, piece(road, from, road.length), false);
+	return road;
+});
+const roadsByKind = Object.keys(KINDS).flatMap((kind) => roads.filter((road) => road.kind === kind));
+
+const links = data.links.map((link) => ({ name: link.name, line: unpack(link.line, data.unit), path: pathOf([link.line], false) }));
+
+const stops = data.places.filter((place) => place.is_stop);
+stops.forEach((place, i) => { place.index = i; });
+
+const shade = data.shade ? new Image() : null;
+if (shade) {
+	shade.onload = redraw;
+	shade.src = data.shade.image;
+}
+
+// --- The view ---
+
+// `x` and `y` are the place at the window's top left corner, and `scale` is pixels to a metre.
+const view = { x: LEFT, y: TOP, scale: 0.05 };
+const size = { width: 0, height: 0, dots: 1 };
+const isNarrow = () => size.width <= 760;
+const layers = {};
+
+const toWorld = (x, y) => [view.x + x / view.scale, view.y + y / view.scale];
+const toScreen = (x, y) => [(x - view.x) * view.scale, (y - view.y) * view.scale];
+
+// The part of the window that nothing covers.
+function openPart() {
+	const panel = byId("panel");
+	const isBeside = !isNarrow() && panel.classList.contains("is-open");
+	const isBelow = isNarrow() && !panel.classList.contains("is-open");
+	return {
+		left: RULER.left,
+		top: RULER.top,
+		right: size.width - (isBeside ? panel.offsetWidth : 0),
+		bottom: size.height - (isBelow ? byId("panel-head").offsetHeight : 0),
+	};
+}
+
+function wholeScale() {
+	const part = openPart();
+	return Math.max(0.01, Math.min((part.right - part.left - 16) / (RIGHT - LEFT), (part.bottom - part.top - 16) / (BOTTOM - TOP)));
+}
+
+function centerOn(x, y, scale) {
+	const part = openPart();
+	view.scale = scale;
+	view.x = x - (part.left + part.right) / 2 / scale;
+	view.y = y - (part.top + part.bottom) / 2 / scale;
+	redraw();
+}
+
+function showAll() {
+	centerOn((LEFT + RIGHT) / 2, (TOP + BOTTOM) / 2, wholeScale());
+}
+
+// Keeps some of the map in the middle of the window.
+function holdView() {
+	const part = openPart();
+	const half = [(part.left + part.right) / 2 / view.scale, (part.top + part.bottom) / 2 / view.scale];
+	view.x = Math.min(Math.max(view.x, LEFT - half[0]), RIGHT - half[0]);
+	view.y = Math.min(Math.max(view.y, TOP - half[1]), BOTTOM - half[1]);
+}
+
+function zoomAt(x, y, factor) {
+	const [wx, wy] = toWorld(x, y);
+	view.scale = Math.min(Math.max(view.scale * factor, wholeScale() * 0.7), CLOSEST);
+	view.x = wx - x / view.scale;
+	view.y = wy - y / view.scale;
+	holdView();
+	redraw();
+}
+
+function zoomMiddle(factor) {
+	const part = openPart();
+	zoomAt((part.left + part.right) / 2, (part.top + part.bottom) / 2, factor);
+}
+
+function fitWindow() {
+	const isFirst = size.width === 0;
+	const middle = toWorld(size.width / 2, size.height / 2);
+	size.width = window.innerWidth;
+	size.height = window.innerHeight;
+	size.dots = Math.min(window.devicePixelRatio || 1, 3);
+	canvas.width = Math.round(size.width * size.dots);
+	canvas.height = Math.round(size.height * size.dots);
+	document.documentElement.style.setProperty("--panel-height", byId("panel-head").offsetHeight + "px");
+	if (!isFirst) {
+		view.x = middle[0] - size.width / 2 / view.scale;
+		view.y = middle[1] - size.height / 2 / view.scale;
+		holdView();
+	}
+	redraw();
+}
+
+// --- Drawing ---
+
+let isAsked = false;
+function redraw() {
+	if (isAsked) return;
+	isAsked = true;
+	requestAnimationFrame(() => {
+		isAsked = false;
+		draw();
+	});
+}
+
+const roadWidth = (kind) => Math.min(Math.max(KINDS[kind].least, KINDS[kind].metres * view.scale), KINDS[kind].most);
+
+// Strokes a path given in metres, `width` pixels wide.
+function stroke(path, name, width, dash = []) {
+	ctx.strokeStyle = colors[name] || name;
+	ctx.lineWidth = width / view.scale;
+	ctx.setLineDash(dash.map((d) => d / view.scale));
+	ctx.stroke(path);
+}
+
+function useMetres() {
+	const s = view.scale * size.dots;
+	ctx.setTransform(s, 0, 0, s, -view.x * s, -view.y * s);
+}
+
+function usePixels() {
+	ctx.setTransform(size.dots, 0, 0, size.dots, 0, 0);
+	ctx.setLineDash([]);
+}
+
+function draw() {
+	usePixels();
+	ctx.fillStyle = colors.table;
+	ctx.fillRect(0, 0, size.width, size.height);
+	ctx.save();
+	useMetres();
+	ctx.beginPath();
+	ctx.rect(LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP);
+	ctx.clip();
+	ctx.lineJoin = "round";
+	ctx.lineCap = "round";
+	drawGround();
+	if (layers.grid) drawGridLines();
+	if (layers.roads) drawRoads();
+	if (trip.line) drawTrip();
+	usePixels();
+	if (layers.places) drawPlaces();
+	drawTripEnds();
+	ctx.restore();
+
+	useMetres();
+	ctx.strokeStyle = colors.ink;
+	ctx.lineWidth = 1.5 / view.scale;
+	ctx.strokeRect(LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP);
+	usePixels();
+	drawLabels();
+	if (layers.notes) drawNotes();
+	drawShown();
+	if (layers.grid) drawRulers();
+	drawScaleBar();
+	placeNoteCard();
+}
+
+function drawGround() {
+	ctx.fillStyle = colors.land;
+	ctx.fillRect(LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP);
+	if (layers.heights && shade && shade.complete) {
+		ctx.imageSmoothingEnabled = true;
+		ctx.imageSmoothingQuality = "high";
+		ctx.drawImage(shade, data.shade.x, data.shade.y, data.shade.width, data.shade.height);
+	}
+	if (layers.areas) {
+		ctx.globalAlpha = 0.5;    // so that the hills show through
+		for (const area of areas) {
+			if (area.level === "suburb") continue;
+			ctx.fillStyle = colors[area.level];
+			ctx.fill(area.fill, "nonzero");
+		}
+		ctx.globalAlpha = 1;
+	}
+	if (layers.contours) {
+		ctx.globalAlpha = 0.7;
+		for (const contour of contours) {
+			// All of them together would hide the map from far off.
+			if (contour.isMain ? view.scale > 0.09 : view.scale > 0.19) stroke(contour.path, "contour", contour.isMain ? 1.4 : 0.7);
+		}
+		ctx.globalAlpha = 1;
+	}
+	if (layers.areas) {
+		for (const area of areas) {
+			ctx.globalAlpha = 0.3;
+			stroke(area.inner, "border", 0.8, [2, 3]);
+			ctx.globalAlpha = 0.85;
+			stroke(area.outer, "border", LEVELS[area.level].border, LEVELS[area.level].dash);
+		}
+		ctx.globalAlpha = 1;
+	}
+	// The river goes over the outlines, as those of the city run down the middle of it.
+	if (layers.rivers) {
+		ctx.fillStyle = colors.water;
+		ctx.fill(water, "evenodd");
+		stroke(water, "shore", 1.2);
+	}
+}
+
+function drawGridLines() {
+	const { from, step, count } = data.grid;
+	const path = new Path2D();
+	for (let i = 0; i <= count; i++) {
+		const at = from + i * step;
+		addLine(path, [at, TOP, at, BOTTOM], false);
+		addLine(path, [LEFT, at, RIGHT, at], false);
+	}
+	ctx.globalAlpha = 0.28;
+	stroke(path, "ink", 0.8);
+	ctx.globalAlpha = 1;
+}
+
+function drawRoads() {
+	for (const road of roadsByKind) {
+		for (const span of road.spans) {
+			if (span.kind === "tunnel") drawTunnel(road, span);
+		}
+	}
+	for (const road of roadsByKind) stroke(road.open, KINDS[road.kind].edge, roadWidth(road.kind) + 1.8);
+	for (const road of roadsByKind) {
+		const width = roadWidth(road.kind);
+		stroke(road.open, KINDS[road.kind].fill, width);
+		if (road.kind === "parkway" && width > 5) stroke(road.open, "#ffffff", 1);
+	}
+	ctx.lineCap = "butt";
+	for (const road of roadsByKind) {
+		for (const span of road.spans) {
+			if (span.kind !== "bridge") continue;
+			const width = Math.max(roadWidth(road.kind), 3);
+			stroke(span.path, "bridge-edge", width + 5);
+			stroke(span.path, "bridge", width + 1.5);
+		}
+	}
+	for (const link of links) {
+		stroke(link.path, "incline", 8, [1.5, 5]);
+		stroke(link.path, "incline", 2);
+	}
+	ctx.lineCap = "round";
+}
+
+function drawTunnel(road, span) {
+	const width = Math.max(roadWidth(road.kind) - 1, 2);
+	const line = span.line;
+	const last = line.length - 2;
+	const portals = new Path2D();
+	for (const [i, j] of [[0, 2], [last, last - 2]]) {
+		const length = Math.hypot(line[j] - line[i], line[j + 1] - line[i + 1]) || 1;
+		const reach = (width / 2 + 4) / view.scale / length;
+		const across = [-(line[j + 1] - line[i + 1]) * reach, (line[j] - line[i]) * reach];
+		addLine(portals, [line[i] - across[0], line[i + 1] - across[1], line[i] + across[0], line[i + 1] + across[1]], false);
+	}
+	ctx.lineCap = "butt";
+	stroke(span.path, KINDS[road.kind].fill === "main" ? KINDS[road.kind].edge : KINDS[road.kind].fill, width, [7, 5]);
+	stroke(portals, "ink", 2.5);
+	ctx.lineCap = "round";
+}
+
+function drawTrip() {
+	const width = Math.max(5, roadWidth("main"));
+	stroke(trip.line, "#ffffff", width + 4);
+	stroke(trip.line, "route", width);
+	stroke(trip.ends, "route", 2, [2, 4]);
+}
+
+const dotSize = () => Math.min(Math.max(1.9, view.scale * 16), 5);
+
+function drawPlaces() {
+	const radius = dotSize();
+	for (const place of data.places) {
+		const [x, y] = toScreen(...place.at);
+		if (x < -20 || y < -20 || x > size.width + 20 || y > size.height + 20) continue;
+		if (!place.is_stop) {
+			if (view.scale < 0.12 || spanNames.has(place.name)) continue;
+			const r = radius + 1;
+			ctx.beginPath();
+			ctx.moveTo(x, y - r);
+			ctx.lineTo(x + r, y);
+			ctx.lineTo(x, y + r);
+			ctx.lineTo(x - r, y);
+			ctx.closePath();
+		} else {
+			ctx.beginPath();
+			ctx.arc(x, y, radius, 0, 2 * Math.PI);
+		}
+		const isDark = place.is_stop && place.is_by_road;
+		ctx.fillStyle = isDark ? colors.ink : "#ffffff";
+		ctx.strokeStyle = isDark ? "#ffffff" : place.is_stop ? colors.quiet : colors.ink;
+		ctx.lineWidth = 1.3;
+		ctx.fill();
+		ctx.stroke();
+	}
+}
+
+function drawTripEnds() {
+	for (const place of [trip.start, trip.end]) {
+		if (!place) continue;
+		const [x, y] = toScreen(...place.at);
+		ctx.beginPath();
+		ctx.arc(x, y, 8, 0, 2 * Math.PI);
+		ctx.fillStyle = place === trip.start ? "#ffffff" : colors.route;
+		ctx.strokeStyle = colors.route;
+		ctx.lineWidth = 4;
+		ctx.fill();
+		ctx.stroke();
+	}
+}
+
+// --- Names ---
+
+const spanNames = new Set(roads.flatMap((road) => road.spans.map((span) => span.name)).concat(links.map((link) => link.name)));
+const widths = new Map();
+
+function textWidth(text, font) {
+	const key = font + "|" + text;
+	if (!widths.has(key)) {
+		ctx.font = font;
+		widths.set(key, ctx.measureText(text).width);
+	}
+	return widths.get(key);
+}
+
+// Names in the order they are given room, most important first. One that would run into another is left out
+// until there is room for it closer in.
+let laid = { key: "", labels: [] };
+function labelsNow() {
+	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, trip.start?.index, trip.end?.index].join();
+	if (laid.key === key) return laid.labels;
+	const labels = [];
+	const taken = [];
+	const isCentre = new Set(areas.map((area) => area.name));
+
+	const tryAt = (label, x, y, angle) => {
+		const tall = label.lines.length * label.size * 1.12;
+		const boxes = textBoxes(x, y, label.width + 6, tall + 2, angle);
+		if (boxesMeet(boxes, taken)) return false;
+		taken.push(...boxes);
+		labels.push({ ...label, x: x / view.scale, y: y / view.scale, angle });
+		return true;
+	};
+	const make = (lines, font, size, ink, extra = {}) => {
+		const full = font.replace("SIZE", size + "px");
+		return { lines, font: full, size, ink, width: Math.max(...lines.map((line) => textWidth(line, full))), ...extra };
+	};
+	// Beside a mark, on the first side that is free.
+	const putBeside = (label, at, gap, isSideFirst = false) => {
+		const [x, y] = [at[0] * view.scale, at[1] * view.scale];
+		const up = (label.lines.length * label.size * 1.12) / 2 + gap;
+		const over = label.width / 2 + gap + 2;
+		const spots = [[x, y - up], [x, y + up], [x + over, y], [x - over, y]];
+		if (isSideFirst) spots.reverse();
+		return spots.some((spot) => tryAt(label, ...spot, 0));
+	};
+	const isTripEnd = (at) => [trip.start, trip.end].some((place) => place && place.at[0] === at[0] && place.at[1] === at[1]);
+	const putArea = (area) => {
+		if (isTripEnd(area.at)) return;
+		const { size, weight, ink } = LEVELS[area.level];
+		const label = make(inLines(area.name), weight + " SIZE " + LETTERS, size, ink);
+		// A name much wider than its area would seem to belong to the next one.
+		if (area.level !== "full" && label.width > area.width * view.scale * 1.5 + 14) return;
+		putBeside(label, area.at, layers.places ? dotSize() + 2 : -label.size / 2);
+	};
+	// A bridge or an incline has its name to its side, not on it.
+	const putAcross = (name, line, middle) => {
+		const label = make(inLines(name), "600 SIZE " + LETTERS, 13, "bridge-edge");
+		const isUpright = Math.abs(line[line.length - 1] - line[1]) > Math.abs(line[line.length - 2] - line[0]);
+		putBeside(label, middle, 9, isUpright);
+	};
+	const putRoad = (road, size, weight, ink) => {
+		if (spanNames.has(road.name)) return;
+		const label = make([road.name], weight + " SIZE " + LETTERS, size, ink);
+		const length = road.length * view.scale;
+		if (label.width * 1.25 > length) return;
+		const off = roadWidth(road.kind) / 2 + size * 0.62 + 1;
+		const half = label.width / 2 / view.scale;
+		const put = [];
+		for (const share of [0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6, 0.22, 0.78, 0.08, 0.92]) {
+			const middle = road.length * share;
+			if (middle < half || middle > road.length - half || put.some((m) => Math.abs(m - middle) * view.scale < 700)) continue;
+			const [a, b, c] = [middle - half, middle, middle + half].map((m) => pointAt(road, m));
+			const chord = Math.hypot(c[0] - a[0], c[1] - a[1]);
+			const bend = Math.abs((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / (chord || 1);
+			if (chord < half * 1.9 || bend * view.scale > size * 0.5) continue;
+			let angle = Math.atan2(c[1] - a[1], c[0] - a[0]);
+			if (Math.abs(angle) > Math.PI / 2) angle -= Math.sign(angle) * Math.PI;
+			const x = ((a[0] + c[0]) / 2) * view.scale + off * Math.sin(angle);
+			const y = ((a[1] + c[1]) / 2) * view.scale - off * Math.cos(angle);
+			if (tryAt(label, x, y, angle || 0.001)) put.push(middle);
+		}
+	};
+
+	for (const place of [trip.start, trip.end]) {
+		if (place) putBeside(make(inLines(place.name), "700 SIZE " + LETTERS, 15, "route"), place.at, 12);
+	}
+	if (layers.areas) areas.filter((area) => area.level === "full").forEach(putArea);
+	if (layers.rivers) {
+		for (const river of data.rivers) {
+			const label = make([river.name], "italic 600 SIZE " + WATER_LETTERS, view.scale < 0.05 ? 13 : view.scale < 0.09 ? 15 : 18, "water-ink", { halo: colors.water });
+			const put = [];
+			for (const [x, y, angle] of river.labels) {
+				if (put.some((other) => Math.hypot(other[0] - x, other[1] - y) * view.scale < 220)) continue;
+				if (tryAt(label, x * view.scale, y * view.scale, (angle || 0.05) * Math.PI / 180)) put.push([x, y]);
+			}
+		}
+	}
+	if (layers.roads) roads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, 13, 600, "parkway-edge"));
+	if (layers.areas) {
+		areas.filter((area) => area.level === "recognizable").forEach(putArea);
+		areas.filter((area) => area.level === "suburb").forEach(putArea);
+	}
+	if (layers.roads && view.scale > 0.11) {
+		for (const road of roads) {
+			for (const span of road.spans) putAcross(span.name, span.line, span.middle);
+		}
+		for (const link of links) putAcross(link.name, link.line, pointAt({ line: link.line, along: [0, 1] }, 0.5));
+	}
+	if (layers.roads && view.scale > 0.09) {
+		const others = roadsByKind.filter((road) => road.kind !== "parkway").reverse();
+		others.forEach((road) => putRoad(road, 13, 400, "ink"));
+	}
+	if (layers.places && view.scale > 0.15) {
+		for (const place of data.places) {
+			if (isTripEnd(place.at) || spanNames.has(place.name) || (layers.areas && place.is_centre && isCentre.has(place.name))) continue;
+			putBeside(make(inLines(place.name), "400 SIZE " + LETTERS, 13, "ink"), place.at, dotSize() + 3);
+		}
+	}
+	laid = { key, labels };
+	return labels;
+}
+
+function drawLabels() {
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	ctx.lineJoin = "round";
+	for (const label of labelsNow()) {
+		const [x, y] = toScreen(label.x, label.y);
+		if (x < -200 || y < -200 || x > size.width + 200 || y > size.height + 200) continue;
+		ctx.save();
+		ctx.translate(x, y);
+		ctx.rotate(Math.abs(label.angle) < 0.002 ? 0 : label.angle);
+		ctx.font = label.font;
+		label.lines.forEach((line, i) => {
+			const down = (i - (label.lines.length - 1) / 2) * label.size * 1.12;
+			ctx.strokeStyle = label.halo || "rgba(251, 252, 250, 0.88)";
+			ctx.lineWidth = 3.5;
+			ctx.strokeText(line, 0, down);
+			ctx.fillStyle = colors[label.ink];
+			ctx.fillText(line, 0, down);
+		});
+		ctx.restore();
+	}
+}
+
+// --- Over the map ---
+
+// The letters and numbers of the grid, along the edges of the window wherever the map is moved to.
+function drawRulers() {
+	const { from, step, count } = data.grid;
+	const wide = step * view.scale;
+	ctx.fillStyle = colors.paper;
+	ctx.fillRect(0, 0, size.width, RULER.top);
+	ctx.fillRect(0, 0, RULER.left, size.height);
+	ctx.strokeStyle = colors["main-edge"];
+	ctx.lineWidth = 1;
+	ctx.beginPath();
+	ctx.moveTo(RULER.left, size.height);
+	ctx.lineTo(RULER.left, RULER.top);
+	ctx.lineTo(size.width, RULER.top);
+	ctx.stroke();
+	ctx.fillStyle = colors.ink;
+	ctx.font = "600 13px " + LETTERS;
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	const every = Math.max(1, Math.ceil(22 / wide));
+	const left = toScreen(LEFT, TOP);
+	const right = toScreen(RIGHT, BOTTOM);
+	for (let i = 0; i < count; i += 1) {
+		if (i % every) continue;
+		const [x, y] = toScreen(from + i * step, from + i * step);
+		const middleX = (Math.max(x, left[0]) + Math.min(x + wide, right[0])) / 2;
+		const middleY = (Math.max(y, left[1]) + Math.min(y + wide, right[1])) / 2;
+		if (x + wide > left[0] && x < right[0] && middleX > RULER.left + 6) ctx.fillText(columnName(i), middleX, RULER.top / 2 + 1);
+		if (y + wide > left[1] && y < right[1] && middleY > RULER.top + 6) ctx.fillText(String(i + 1), RULER.left / 2, middleY);
+	}
+	ctx.fillStyle = colors.paper;
+	ctx.fillRect(0, 0, RULER.left, RULER.top);
+}
+
+function drawScaleBar() {
+	const bar = scaleBar(150 / view.scale);
+	const width = bar.metres * view.scale;
+	const x = RULER.left + 12;
+	const y = openPart().bottom - 14;
+	ctx.font = "600 13px " + LETTERS;
+	const words = textWidth(bar.words, ctx.font);
+	ctx.fillStyle = colors.paper;
+	ctx.fillRect(x - 8, y - 26, Math.max(width, words) + 16, 34);
+	ctx.strokeStyle = colors.ink;
+	ctx.lineWidth = 2;
+	ctx.lineCap = "butt";
+	ctx.beginPath();
+	ctx.moveTo(x, y - 6);
+	ctx.lineTo(x, y);
+	ctx.lineTo(x + width, y);
+	ctx.lineTo(x + width, y - 6);
+	ctx.stroke();
+	ctx.fillStyle = colors.ink;
+	ctx.textAlign = "left";
+	ctx.textBaseline = "middle";
+	ctx.fillText(bar.words, x, y - 15);
+}
+
+function drawNotes() {
+	ctx.font = "600 13px " + LETTERS;
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+	for (const note of notebook.notes) {
+		const [x, y] = toScreen(note.x, note.y);
+		ctx.beginPath();
+		ctx.arc(x, y, 12, 0, 2 * Math.PI);
+		ctx.fillStyle = note === openNote ? colors.route : colors.ink;
+		ctx.strokeStyle = "#ffffff";
+		ctx.lineWidth = 2;
+		ctx.fill();
+		ctx.stroke();
+		ctx.fillStyle = "#ffffff";
+		ctx.fillText(String(note.number), x, y + 1);
+	}
+}
+
+// A ring round the place that a "Show" button pointed to.
+let shown = null;
+function drawShown() {
+	if (!shown) return;
+	const [x, y] = toScreen(...shown);
+	for (const [width, ink] of [[7, "#ffffff"], [3, colors.route]]) {
+		ctx.beginPath();
+		ctx.arc(x, y, 22, 0, 2 * Math.PI);
+		ctx.strokeStyle = ink;
+		ctx.lineWidth = width;
+		ctx.stroke();
+	}
+}
+
+function show(x, y) {
+	if (isNarrow()) foldPanel(true);
+	shown = [x, y];
+	centerOn(x, y, Math.max(view.scale, 0.35));
+}

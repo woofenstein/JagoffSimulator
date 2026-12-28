@@ -1,0 +1,174 @@
+"use strict";
+// The sums and the words of the page. Nothing here touches the document, so it can be tried by itself.
+// A line is a flat list: x, y, x, y ... in metres, x to the east and y to the south.
+
+// Undoes MapPageData's packing: the first point, then steps.
+function unpack(packed, unit) {
+	const line = new Float64Array(packed.length);
+	let x = 0;
+	let y = 0;
+	for (let i = 0; i < packed.length; i += 2) {
+		x += packed[i];
+		y += packed[i + 1];
+		line[i] = x * unit;
+		line[i + 1] = y * unit;
+	}
+	return line;
+}
+
+function unpackSteps(steps, unit) {
+	let walked = 0;
+	return Float64Array.from(steps, (step) => (walked += step) * unit);
+}
+
+// The place `metres` along a road, as [x, y]. `road.along` has the metres to each point of `road.line`.
+function pointAt(road, metres) {
+	const along = road.along;
+	let i = 1;
+	while (i < along.length - 1 && along[i] < metres) i++;
+	const step = along[i] - along[i - 1];
+	const t = step > 0 ? Math.min(Math.max((metres - along[i - 1]) / step, 0), 1) : 1;
+	const k = 2 * i;
+	return [
+		road.line[k - 2] + (road.line[k] - road.line[k - 2]) * t,
+		road.line[k - 1] + (road.line[k + 1] - road.line[k - 1]) * t,
+	];
+}
+
+// The line of a road from one place on it to another, either way.
+function piece(road, from, to) {
+	const first = Math.min(from, to);
+	const last = Math.max(from, to);
+	const points = [pointAt(road, first)];
+	road.along.forEach((metres, i) => {
+		if (metres > first && metres < last) points.push([road.line[2 * i], road.line[2 * i + 1]]);
+	});
+	points.push(pointAt(road, last));
+	if (from > to) points.reverse();
+	return points.flat();
+}
+
+// Where the drive between two stops is in the list, which holds each pair once.
+function driveIndex(i, j, count) {
+	const low = Math.min(i, j);
+	return low * count - (low * (low + 1)) / 2 + Math.max(i, j) - low - 1;
+}
+
+// The line of a drive: [seconds, least seconds, piece, piece ...]. Piece k is [road, from, to] in `pieces`, and
+// -1 - k is the same driven from its other end.
+function driveLine(drive, pieces, roads, unit) {
+	const line = [];
+	for (const k of drive.slice(2)) {
+		const [road, from, to] = pieces[k < 0 ? -1 - k : k];
+		line.push(...(k < 0 ? piece(roads[road], to * unit, from * unit) : piece(roads[road], from * unit, to * unit)));
+	}
+	return line;
+}
+
+function nearestOf(places, x, y) {
+	let best = null;
+	let least = Infinity;
+	for (const place of places) {
+		const gap = Math.hypot(place.at[0] - x, place.at[1] - y);
+		if (gap < least) {
+			least = gap;
+			best = place;
+		}
+	}
+	return best;
+}
+
+function columnName(col) {
+	return (col < 26 ? "" : String.fromCharCode(64 + Math.floor(col / 26))) + String.fromCharCode(65 + (col % 26));
+}
+
+// The grid square of a place, "C4", or "" past the edge of the grid.
+function squareName(grid, x, y) {
+	const col = Math.floor((x - grid.from) / grid.step);
+	const row = Math.floor((y - grid.from) / grid.step);
+	if (col < 0 || row < 0 || col >= grid.count || row >= grid.count) return "";
+	return columnName(col) + (row + 1);
+}
+
+function timeWords(seconds) {
+	const whole = Math.round(seconds);
+	if (whole < 60) return whole + " s";
+	return Math.floor(whole / 60) + " min" + (whole % 60 ? " " + (whole % 60) + " s" : "");
+}
+
+function countWords(count, one, many) {
+	return count + " " + (count === 1 ? one : many);
+}
+
+function noteWhere(note, grid, places) {
+	const place = nearestOf(places, note.x, note.y);
+	return "square " + squareName(grid, note.x, note.y) + (place ? ", near " + place.name : "");
+}
+
+// All notes as plain text, for a message to the builder.
+function notesText(notes, when, grid, places) {
+	const lines = ["Notes on the map of Pittsburgh. " + when];
+	for (const note of notes) {
+		const words = note.text.trim() === "" ? "(nothing written)" : note.text.trim().replace(/\r?\n/g, "\n   ");
+		const where = noteWhere(note, grid, places);
+		lines.push(note.number + ". " + where[0].toUpperCase() + where.slice(1) + ": " + words);
+	}
+	return lines.join("\n") + "\n";
+}
+
+// What was kept from an earlier visit, or an empty start when it cannot be made sense of. A number is never
+// given twice, also when its note is gone.
+function readNotes(kept) {
+	const empty = { next: 1, notes: [] };
+	let read = null;
+	try {
+		read = JSON.parse(kept);
+	} catch (error) {
+		return empty;
+	}
+	if (!read || !Array.isArray(read.notes)) return empty;
+	const notes = read.notes.filter((note) => note && Number.isInteger(note.number) && Number.isFinite(note.x)
+		&& Number.isFinite(note.y) && typeof note.text === "string");
+	const next = Math.max(1, Number.isInteger(read.next) ? read.next : 1, ...notes.map((note) => note.number + 1));
+	return { next, notes };
+}
+
+// A name in two lines when it is long, split where the two come out most alike.
+function inLines(name) {
+	const words = name.split(" ");
+	if (name.length < 13 || words.length < 2) return [name];
+	let best = null;
+	for (let i = 1; i < words.length; i++) {
+		const lines = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
+		const longest = Math.max(lines[0].length, lines[1].length);
+		if (!best || longest < best.longest) best = { lines, longest };
+	}
+	return best.lines;
+}
+
+// Boxes are [left, top, right, bottom].
+function boxesMeet(some, others) {
+	return some.some((a) => others.some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
+}
+
+// Boxes that cover a line of text `width` by `height` about (x, y), turned by `angle`.
+function textBoxes(x, y, width, height, angle) {
+	if (angle === 0) return [[x - width / 2, y - height / 2, x + width / 2, y + height / 2]];
+	const count = Math.max(1, Math.ceil(width / height));
+	const boxes = [];
+	for (let i = 0; i < count; i++) {
+		const off = ((i + 0.5) / count - 0.5) * width;
+		const cx = x + off * Math.cos(angle);
+		const cy = y + off * Math.sin(angle);
+		boxes.push([cx - height / 2, cy - height / 2, cx + height / 2, cy + height / 2]);
+	}
+	return boxes;
+}
+
+// The longest round distance that is no longer than `most` metres, with its words.
+function scaleBar(most) {
+	const metres = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10].find((m) => m <= most) || 10;
+	const miles = metres / 1609.344;
+	const real = miles >= 0.1 ? miles.toFixed(miles < 1 ? 2 : 1) + " mi" : Math.round(metres * 3.28084 / 10) * 10 + " ft";
+	return { metres, words: (metres >= 1000 ? metres / 1000 + " km" : metres + " m") + " (" + real + ")" };
+}

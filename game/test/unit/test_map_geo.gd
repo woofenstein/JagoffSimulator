@@ -92,3 +92,14 @@ func test_distance_to_a_line_is_to_its_nearest_part() -> void:
 	assert_almost_eq(MapGeo.distance_to_polyline(Vector2(5, -3), line), 3.0, 0.0001)
 	assert_almost_eq(MapGeo.distance_to_polyline(Vector2(13, 14), line), 5.0, 0.0001)
 	assert_almost_eq(MapGeo.distance_to_polyline(Vector2(3, 4), [Vector2.ZERO]), 5.0, 0.0001)
+
+func test_points_to_keep_leaves_out_what_is_within_the_slack() -> void:
+	var bent := PackedVector2Array([Vector2(0, 0), Vector2(5, 0.9), Vector2(10, 0), Vector2(10, 5), Vector2(10, 10)])
+	assert_eq(MapGeo.points_to_keep(bent, 1.0), PackedInt32Array([0, 2, 4]))
+	assert_eq(MapGeo.points_to_keep(bent, 0.8), PackedInt32Array([0, 1, 2, 4]))
+
+func test_points_to_keep_of_a_ring_and_of_very_short_lines() -> void:
+	var ring := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10), Vector2(0, 0)])
+	assert_eq(MapGeo.points_to_keep(ring, 1.0), PackedInt32Array([0, 1, 2, 3, 4]))
+	assert_eq(MapGeo.points_to_keep(PackedVector2Array([Vector2.ZERO]), 1.0), PackedInt32Array([0]))
+	assert_eq(MapGeo.points_to_keep(PackedVector2Array(), 1.0), PackedInt32Array())

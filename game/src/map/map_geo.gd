@@ -43,6 +43,34 @@ static func resample(p: PackedVector2Array, spacing: float) -> PackedVector2Arra
 	out.append(p[p.size() - 1])
 	return out
 
+## Which points of a line are enough to draw it, in order: none of those left out is farther than `slack` from
+## the line through the rest. The two ends are always kept.
+static func points_to_keep(p: PackedVector2Array, slack: float) -> PackedInt32Array:
+	var keep := PackedByteArray()
+	keep.resize(p.size())
+	var open: Array[Vector2i] = [Vector2i(0, p.size() - 1)]
+	while not open.is_empty():
+		var part: Vector2i = open.pop_back()
+		if part.y < 0:
+			break
+		keep[part.x] = 1
+		keep[part.y] = 1
+		var most := slack
+		var farthest := -1
+		for i in range(part.x + 1, part.y):
+			var off := p[i].distance_to(Geometry2D.get_closest_point_to_segment(p[i], p[part.x], p[part.y]))
+			if off > most:
+				most = off
+				farthest = i
+		if farthest >= 0:
+			open.append(Vector2i(part.x, farthest))
+			open.append(Vector2i(farthest, part.y))
+	var out := PackedInt32Array()
+	for i in p.size():
+		if keep[i] == 1:
+			out.append(i)
+	return out
+
 ## The first point may be repeated last or not. A point exactly on the edge may read either way.
 static func point_in_polygon(pt: Vector2, poly: PackedVector2Array) -> bool:
 	if poly.is_empty():

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The map's command line: check, fit and report. See game/src/tools/map_cli.gd.
+# The map's command line: check, fit, report and draw. See game/src/tools/map_cli.gd.
 # Exit code 1 when a check fails, the command cannot be carried out, or the script itself has an error.
 set -u
 

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jagoff Simulator's Pittsburgh. {{when}}</title>
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<canvas id="map" tabindex="0" role="img" aria-label="Map of Pittsburgh from above. The arrow keys move it, plus and minus zoom, 0 shows all of it."></canvas>
+
+<section id="drive" aria-label="Drive between two places" aria-live="polite">
+	<p id="drive-say"></p>
+	<p id="drive-why" hidden></p>
+	<dl id="drive-times" hidden>
+		<div><dt>Normal driving time</dt><dd id="drive-normal"></dd></div>
+		<div><dt>Fastest possible time (flat out)</dt><dd id="drive-least"></dd></div>
+	</dl>
+	<button id="drive-clear" type="button" hidden>Clear this drive</button>
+</section>
+
+<div id="tools" role="group" aria-label="Map buttons">
+	<p id="adding" role="status" hidden></p>
+	<button id="add-note" type="button" aria-pressed="false">Add a note</button>
+	<button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+	<button id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+	<button id="zoom-all" type="button">Whole map</button>
+</div>
+
+<section id="note" aria-label="Note" hidden>
+	<h2 id="note-title"></h2>
+	<label for="note-text">What is wrong here, or what is missing?</label>
+	<textarea id="note-text" rows="4"></textarea>
+	<div class="buttons">
+		<button id="note-done" class="main-button" type="button">Done</button>
+		<button id="note-delete" type="button">Delete this note</button>
+	</div>
+</section>
+
+<section id="copy" role="dialog" aria-label="Your notes as text" hidden>
+	<label for="copy-text">Your notes are selected. Press Ctrl+C to copy them.</label>
+	<textarea id="copy-text" rows="10" readonly></textarea>
+	<div class="buttons"><button id="copy-close" type="button">Close</button></div>
+</section>
+
+<aside id="panel" aria-label="Notes, checks, layers and legend">
+	<header id="panel-head">
+		<h1>Jagoff Simulator's Pittsburgh</h1>
+		<p id="when">{{when}}</p>
+		<p id="how">Click two places to see the drive between them. Shift-click a spot, or use Add a note, to say what is wrong there.</p>
+		<button id="panel-fold" type="button" aria-expanded="true" aria-controls="panel-body">Hide the panel</button>
+	</header>
+	<div id="panel-body">
+		<section>
+			<h2>Your notes</h2>
+			<p id="notes-none">None yet. Your notes are listed here.</p>
+			<ol id="notes-list"></ol>
+			<button id="notes-copy" class="main-button" type="button" disabled>Copy all notes</button>
+			<p id="notes-said" role="status"></p>
+		</section>
+
+		<section>
+			<h2>Things to check</h2>
+			<p id="checks-sum"></p>
+			<div id="checks"></div>
+		</section>
+
+		<section>
+			<h2>Show on the map</h2>
+			<div id="layers">
+				<label><input type="checkbox" id="layer-areas" checked> Neighborhoods and suburbs</label>
+				<label><input type="checkbox" id="layer-roads" checked> Roads, bridges, tunnels, inclines</label>
+				<label><input type="checkbox" id="layer-rivers" checked> Rivers</label>
+				<label><input type="checkbox" id="layer-places" checked> Places</label>
+				<label><input type="checkbox" id="layer-heights" checked> Hills, shaded</label>
+				<label><input type="checkbox" id="layer-contours" checked> Contour lines</label>
+				<label><input type="checkbox" id="layer-grid" checked> Grid</label>
+				<label><input type="checkbox" id="layer-notes" checked> Notes</label>
+			</div>
+		</section>
+
+		<section>
+			<h2>What the marks mean</h2>
+			<ul id="legend">
+				<li data-kind="parkway"><svg viewBox="0 0 44 18"><path class="k-parkway-edge" d="M1 9H43"/><path class="k-parkway" d="M1 9H43"/><path class="k-parkway-mid" d="M1 9H43"/></svg>Parkway</li>
+				<li data-kind="ramp"><svg viewBox="0 0 44 18"><path class="k-ramp" d="M1 9H43"/></svg>Ramp</li>
+				<li data-kind="boulevard"><svg viewBox="0 0 44 18"><path class="k-boulevard-edge" d="M1 9H43"/><path class="k-boulevard" d="M1 9H43"/></svg>Boulevard or big through road</li>
+				<li data-kind="main"><svg viewBox="0 0 44 18"><path class="k-main-edge" d="M1 9H43"/><path class="k-main" d="M1 9H43"/></svg>Main street</li>
+				<li data-kind="local"><svg viewBox="0 0 44 18"><path class="k-local-edge" d="M1 9H43"/><path class="k-local" d="M1 9H43"/></svg>Local street</li>
+				<li data-kind="steep"><svg viewBox="0 0 44 18"><path class="k-steep-edge" d="M1 9H43"/><path class="k-local" d="M1 9H43"/></svg>Famously steep street</li>
+				<li data-kind="bridge"><svg viewBox="0 0 44 18"><path class="k-bridge-edge" d="M4 9H40"/><path class="k-bridge" d="M4 9H40"/></svg>Bridge</li>
+				<li data-kind="tunnel"><svg viewBox="0 0 44 18"><path class="k-tunnel" d="M5 9H39"/><path class="k-portal" d="M5 3V15M39 3V15"/></svg>Tunnel</li>
+				<li data-kind="incline"><svg viewBox="0 0 44 18"><path class="k-incline" d="M3 9H41"/><path class="k-incline-ties" d="M7 5V13M14 5V13M21 5V13M28 5V13M35 5V13"/></svg>Incline</li>
+				<li data-kind="full"><svg viewBox="0 0 44 18"><path class="k-full" d="M2 2H42V16H2Z"/></svg>Neighborhood built in full</li>
+				<li data-kind="recognizable"><svg viewBox="0 0 44 18"><path class="k-recognizable" d="M2 2H42V16H2Z"/></svg>Neighborhood with less detail, still easy to recognize</li>
+				<li data-kind="suburb"><svg viewBox="0 0 44 18"><path class="k-suburb" d="M2 2H42V16H2Z"/></svg>Suburb</li>
+				<li data-kind="stop"><svg viewBox="0 0 44 18"><circle class="k-stop" cx="22" cy="9" r="4.5"/></svg>Place a drive can start or end at. A click picks the nearest.</li>
+				<li data-kind="stranded"><svg viewBox="0 0 44 18"><circle class="k-stranded" cx="22" cy="9" r="4.5"/></svg>The same, but no road reaches it yet</li>
+				<li data-kind="landmark"><svg viewBox="0 0 44 18"><path class="k-landmark" d="M22 4L27 9L22 14L17 9Z"/></svg>Other landmark</li>
+				<li><svg viewBox="0 0 44 18"><path class="k-route-edge" d="M1 9H43"/><path class="k-route" d="M1 9H43"/></svg>The drive you picked</li>
+				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m of height, with a thicker one every 50 m</li>
+			</ul>
+			<p>Hills are half their real height. Each grid square is 500 m across in the game.</p>
+			<p>Normal driving time is at the usual speed of each road. Flat out is the same way at the car's top speed, with no slowing down.</p>
+		</section>
+	</div>
+</aside>
+
+<noscript>This map needs JavaScript, which is turned off in this browser.</noscript>
+<script type="application/json" id="map-data">{{data}}</script>
+<script>
+{{script}}
+</script>
+</body>
+</html>

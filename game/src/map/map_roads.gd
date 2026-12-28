@@ -247,7 +247,7 @@ func drive_time(from: StringName, to: StringName, kinds: Array[StringName] = [])
 ## there is no route. Where a road stops short of the one it joins, the line steps across the gap.
 func route(from: StringName, to: StringName, kinds: Array[StringName] = []) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	for leg in _legs(from, to, kinds):
+	for leg in legs(from, to, kinds):
 		for p in leg.road.piece(leg.from_m, leg.to_m):
 			if out.is_empty() or out[out.size() - 1].distance_to(p) > 0.01:
 				out.append(p)
@@ -255,13 +255,14 @@ func route(from: StringName, to: StringName, kinds: Array[StringName] = []) -> P
 
 ## Metres of road on that route, gaps not counted. INF when there is no route.
 func route_length(from: StringName, to: StringName, kinds: Array[StringName] = []) -> float:
-	var legs := _legs(from, to, kinds)
+	var driven := legs(from, to, kinds)
 	var total := 0.0
-	for leg in legs:
+	for leg in driven:
 		total += absf(leg.to_m - leg.from_m)
-	return INF if legs.is_empty() else total
+	return INF if driven.is_empty() else total
 
-func _legs(from: StringName, to: StringName, kinds: Array[StringName]) -> Array[MapGraph.Leg]:
+## The same route as the pieces of road it goes along, in order. Empty when there is no route.
+func legs(from: StringName, to: StringName, kinds: Array[StringName] = []) -> Array[MapGraph.Leg]:
 	var start := _place(from, kinds)
 	var end := _place(to, kinds)
 	if start == null or end == null:

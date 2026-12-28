@@ -1,0 +1,240 @@
+/* The colors of the map are here and nowhere else: the script reads them for the canvas, and the legend uses
+   them as they are. */
+:root {
+	color-scheme: light;
+	--table: #cfd6d6;
+	--land: #e6e9d8;
+	--water: #a3cde2;
+	--shore: #3f82a8;
+	--water-ink: #1c5a80;
+	--parkway: #b3202a;
+	--parkway-edge: #5e0f15;
+	--boulevard: #e0785a;
+	--boulevard-edge: #8c3a24;
+	--main: #ffffff;
+	--main-edge: #59656b;
+	--local-edge: #98a2a6;
+	--steep-edge: #8a5a2b;
+	--bridge: #ffc72e;
+	--bridge-edge: #1f1a08;
+	--incline: #1d2730;
+	--route: #c2188b;
+	--full: #ffe39b;
+	--recognizable: #fff5d6;
+	--border: #6d4a80;
+	--contour: #a0774a;
+	--ink: #1d2730;
+	--quiet: #52606a;
+	--paper: #fbfcfa;
+	--line: #c9d0d0;
+	/* The lettering of road signs, where the computer has it. */
+	--letters: Bahnschrift, "DIN Alternate", "Roboto Condensed", system-ui, sans-serif;
+	--text: system-ui, "Segoe UI", Roboto, sans-serif;
+	--small: 13px;
+	--body: 15px;
+	--large: 18px;
+	--title: 23px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+	background: var(--table);
+	color: var(--ink);
+	font: var(--body)/1.45 var(--text);
+}
+
+h1, h2, p, dl, dd, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1 { font: 600 var(--title)/1.15 var(--letters); }
+h2 { font: 600 var(--large)/1.25 var(--letters); }
+
+#map {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	display: block;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+#map.is-dragged { cursor: grabbing; }
+#map.is-for-notes { cursor: crosshair; }
+
+button, textarea { font: inherit; color: inherit; }
+button {
+	min-height: 36px;
+	padding: 5px 12px;
+	border: 1px solid var(--main-edge);
+	border-radius: 4px;
+	background: var(--paper);
+	cursor: pointer;
+}
+button:hover { background: #e9eeee; }
+button:disabled { color: var(--quiet); border-color: var(--line); cursor: default; background: none; }
+.main-button, button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.main-button:hover, button[aria-pressed="true"]:hover { background: #35434e; }
+.main-button:disabled { background: none; border-color: var(--line); color: var(--quiet); }
+:focus-visible { outline: 3px solid var(--route); outline-offset: 2px; }
+#map:focus-visible { outline-offset: -3px; }
+
+textarea {
+	display: block;
+	width: 100%;
+	padding: 8px;
+	border: 1px solid var(--main-edge);
+	border-radius: 4px;
+	background: #fff;
+	font-size: 16px;    /* a phone zooms the whole page in on anything smaller */
+	resize: vertical;
+}
+.buttons { display: flex; gap: 8px; margin-top: 10px; }
+
+#drive, #note, #copy, #panel { position: fixed; background: var(--paper); border: 1px solid var(--main-edge); }
+
+#drive {
+	left: 40px;
+	top: 36px;
+	width: 300px;
+	padding: 10px 14px 12px;
+	border-left: 6px solid var(--route);
+}
+#drive-say { font: 600 var(--large)/1.25 var(--letters); }
+#drive-why { margin-top: 4px; }
+#drive-times div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 6px; }
+#drive-times dd { font: 600 var(--large)/1.2 var(--letters); white-space: nowrap; }
+#drive-clear { margin-top: 10px; }
+
+#tools {
+	position: fixed;
+	left: 40px;
+	bottom: 62px;
+	display: flex;
+	gap: 6px;
+}
+#adding { position: absolute; left: 0; bottom: calc(100% + 6px); width: max-content; padding: 4px 10px; background: var(--ink); color: #fff; }
+#zoom-in, #zoom-out { width: 40px; padding: 0; font-size: 22px; line-height: 1; }
+
+#note { width: 300px; padding: 12px 14px; z-index: 3; }
+#note label { display: block; margin: 4px 0 6px; }
+
+#copy {
+	left: 50%;
+	top: 50%;
+	width: min(560px, calc(100vw - 24px));
+	transform: translate(-50%, -50%);
+	padding: 16px;
+	z-index: 5;
+}
+#copy label { display: block; margin-bottom: 8px; }
+
+#panel {
+	top: 0;
+	right: 0;
+	width: 340px;
+	max-height: 100%;
+	border-width: 0 0 1px 1px;
+	display: flex;
+	flex-direction: column;
+	z-index: 4;
+}
+#panel.is-open { height: 100%; }
+#panel header { padding: 14px 18px; }
+#when { color: var(--quiet); }
+#how { margin: 8px 0 10px; }
+#panel-body { overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+#panel-body > section { padding: 16px 18px; }
+#panel-body > section + section { border-top: 1px solid var(--line); }
+#panel-body h2 { margin-bottom: 6px; }
+
+#notes-list { margin-bottom: 8px; }
+#notes-none { margin-bottom: 10px; color: var(--quiet); }
+#notes-list button {
+	display: grid;
+	grid-template-columns: 28px 1fr;
+	gap: 0 8px;
+	width: 100%;
+	padding: 7px 4px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	text-align: left;
+}
+#notes-list button:hover { background: #e9eeee; }
+.number {
+	width: 24px;
+	height: 24px;
+	border-radius: 12px;
+	background: var(--ink);
+	color: #fff;
+	font: 600 var(--small)/24px var(--letters);
+	text-align: center;
+}
+.words { overflow-wrap: anywhere; white-space: pre-wrap; }
+.where { grid-column: 2; color: var(--quiet); font-size: var(--small); }
+#notes-said:not(:empty) { margin-top: 8px; }
+
+#checks h3 { margin: 14px 0 2px; font: 600 var(--body)/1.3 var(--letters); }
+#checks details { margin-top: 6px; }
+#checks summary { cursor: pointer; }
+#checks li { padding: 6px 0 6px 14px; overflow-wrap: anywhere; }
+#checks li + li { border-top: 1px solid var(--line); }
+#checks li p { color: var(--quiet); }
+#checks li button { min-height: 28px; margin-top: 4px; padding: 1px 9px; font-size: var(--small); }
+
+#layers label { display: flex; align-items: center; gap: 9px; min-height: 32px; cursor: pointer; }
+#layers input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+
+#legend { margin-bottom: 10px; }
+#legend li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; padding: 3px 0; line-height: 1.3; }
+#legend svg { width: 44px; height: 18px; fill: none; }
+#legend + p { margin-bottom: 8px; }
+.k-parkway-edge { stroke: var(--parkway-edge); stroke-width: 9; }
+.k-parkway { stroke: var(--parkway); stroke-width: 7; }
+.k-parkway-mid { stroke: #fff; stroke-width: 1.2; }
+.k-ramp { stroke: var(--parkway); stroke-width: 3; }
+.k-boulevard-edge { stroke: var(--boulevard-edge); stroke-width: 7; }
+.k-boulevard { stroke: var(--boulevard); stroke-width: 5; }
+.k-main-edge { stroke: var(--main-edge); stroke-width: 6; }
+.k-main { stroke: var(--main); stroke-width: 4; }
+.k-local-edge { stroke: var(--local-edge); stroke-width: 4; }
+.k-steep-edge { stroke: var(--steep-edge); stroke-width: 5; }
+.k-local { stroke: #fff; stroke-width: 2; }
+.k-bridge-edge { stroke: var(--bridge-edge); stroke-width: 11; }
+.k-bridge { stroke: var(--bridge); stroke-width: 7; }
+.k-tunnel { stroke: var(--parkway); stroke-width: 5; stroke-dasharray: 6 4; }
+.k-portal { stroke: var(--ink); stroke-width: 2.5; }
+.k-incline { stroke: var(--incline); stroke-width: 2; }
+.k-incline-ties { stroke: var(--incline); stroke-width: 1.5; }
+li[data-kind="full"] svg, li[data-kind="recognizable"] svg { background: var(--land); }
+.k-full, .k-recognizable { fill-opacity: 0.5; }
+.k-full { fill: var(--full); stroke: var(--border); stroke-width: 2.4; }
+.k-recognizable { fill: var(--recognizable); stroke: var(--border); stroke-width: 1.2; }
+.k-suburb { fill: var(--land); stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 5 3; }
+.k-stop { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
+.k-stranded { fill: #fff; stroke: var(--quiet); stroke-width: 1.8; }
+.k-landmark { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }
+.k-route-edge { stroke: #fff; stroke-width: 9; }
+.k-route { stroke: var(--route); stroke-width: 5; }
+.k-contour { stroke: var(--contour); stroke-width: 1.4; }
+
+/* A phone: the panel comes up from the bottom, and starts folded. */
+@media (max-width: 760px) {
+	:root { --title: 19px; --large: 16px; }
+	#drive { left: 34px; right: 8px; top: 30px; width: auto; padding: 8px 12px 10px; }
+	#tools { left: auto; right: 8px; top: auto; bottom: calc(var(--panel-height, 150px) + 12px); flex-direction: column; align-items: flex-end; }
+	button { min-height: 44px; }
+	#zoom-in, #zoom-out { width: 44px; }
+	#adding { left: auto; right: 0; }
+	#panel { top: auto; bottom: 0; left: 0; width: auto; max-height: 78%; border-width: 1px 0 0; }
+	#panel.is-open { height: auto; }
+	#panel header { padding: 10px 14px; }
+	#how { margin: 4px 0 8px; font-size: var(--small); }
+	#note { left: 8px !important; right: 8px; top: 30px !important; width: auto; }
+}

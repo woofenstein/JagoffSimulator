@@ -1,0 +1,426 @@
+extends GutTest
+## The page the owner marks up, read back as text. No browser runs here.
+
+const SMALL := "res://test/fixtures/map_small"
+const DIR := "user://map_drawing_test"
+const LAYERS: Array[String] = ["heights", "contours", "rivers", "roads", "areas", "places", "grid", "notes"]
+const HOSTILE := "</script><b>\"x\"</b><!-- '&amp;' {{data}} \u2028 end"
+const DATE := "December 28, 2026"
+
+var _small: BuiltMap
+var _page: String    # of the small map, as it is
+var _data: Dictionary
+var _files: Dictionary    # the small map's file, to be changed
+var _tables: Dictionary
+
+func before_all() -> void:
+	_small = MapBuild.build(SMALL)
+	_page = _write(_small, MapChecks.run(_small, 7), "small.html", 7)
+	_data = _data_of(_page)
+
+func after_all() -> void:
+	for dir in [DIR + "/deep/er", DIR + "/deep", DIR]:
+		if DirAccess.dir_exists_absolute(dir):
+			for file in DirAccess.get_files_at(dir):
+				DirAccess.remove_absolute(dir + "/" + file)
+			DirAccess.remove_absolute(dir)
+
+func before_each() -> void:
+	_files = {}
+	for file in MapData.FILES:
+		_files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
+	_tables = {}
+	for file: String in MapReference.FILES + (["heights"] as Array[String]):
+		_tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/reference/%s.json" % [SMALL, file]))
+
+## The changed map, without heights.
+func _built() -> BuiltMap:
+	var ref := MapReference.from_tables(_tables, FileAccess.get_file_as_bytes(SMALL + "/reference/heights.bin"))
+	var built := MapBuild.build_from(MapData.from_tables(_files, ref), ref, false)
+	assert_eq(built.data.errors, PackedStringArray())
+	return built
+
+func _write(built: BuiltMap, checks: Array[Dictionary], file: String, round_number: int = 1) -> String:
+	assert_eq(MapDrawing.write_html(built, checks, DIR + "/" + file, round_number, DATE), OK)
+	return FileAccess.get_file_as_string(DIR + "/" + file)
+
+func _data_of(page: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(_data_text(page))
+	assert_true(parsed is Dictionary, "the page's data can be read")
+	return parsed if parsed is Dictionary else {}
+
+func _data_text(page: String) -> String:
+	return page.get_slice("<script type=\"application/json\" id=\"map-data\">", 1).get_slice("</script>", 0)
+
+func _result(id: StringName, state: String, entries: Array, notes: Array = []) -> Dictionary:
+	return {"id": id, "state": state, "entries": PackedStringArray(entries), "notes": PackedStringArray(notes), "message": "a message"}
+
+func _named(list: Array, name: String) -> Dictionary:
+	for entry: Dictionary in list:
+		if entry["name"] == name:
+			return entry
+	fail_test("the page has no %s" % name)
+	return {}
+
+## A line of the page, back in metres.
+func _line(packed: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var at := Vector2.ZERO
+	for i in range(0, packed.size(), 2):
+		at += Vector2(packed[i], packed[i + 1])
+		out.append(at * 0.1)
+	return out
+
+func _farthest_off(points: PackedVector2Array, line: PackedVector2Array) -> float:
+	var most := 0.0
+	for p in points:
+		most = maxf(most, MapGeo.distance_to_polyline(p, line))
+	return most
+
+## What the page holds of the drive between two places, by their names: [seconds, least, piece, piece ...], or null.
+func _drive(data: Dictionary, from: String, to: String) -> Variant:
+	var stops: Array = data["places"].filter(func(place: Dictionary) -> bool: return place["is_stop"])
+	var i := stops.find(_named(stops, from))
+	var j := stops.find(_named(stops, to))
+	var low := mini(i, j)
+	assert_eq(data["drives"].size(), stops.size() * (stops.size() - 1) / 2)
+	return data["drives"][low * stops.size() - low * (low + 1) / 2 + maxi(i, j) - low - 1]
+
+## The line the page draws for a drive.
+func _drawn_route(data: Dictionary, drive: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for k: int in drive.slice(2):
+		var piece: Array = data["pieces"][-1 - k if k < 0 else k]
+		var road := MapRoads.Road.new()
+		var entry: Dictionary = data["roads"][piece[0]]
+		road.line = _line(entry["line"])
+		var walked := 0.0
+		for step: float in entry["steps"]:
+			walked += step * 0.1
+			road.along.append(walked)
+		out.append_array(road.piece(piece[2 if k < 0 else 1] * 0.1, piece[1 if k < 0 else 2] * 0.1))
+	return out
+
+# --- The file ---
+
+func test_the_page_loads_nothing_from_outside() -> void:
+	var loads := RegEx.create_from_string("(?i)(src|href|action|data)\\s*=\\s*[\"']?\\s*(https?:|//)")
+	assert_null(loads.search(_page))
+	for word: String in ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "import(", "@import", "url(", "http://", "https://"]:
+		assert_false(_page.contains(word), word)
+	assert_string_contains(_page, "default-src 'none'")
+
+func test_nothing_is_left_of_the_template() -> void:
+	assert_false(_page.contains("{{"))
+	assert_true(_page.begins_with("<!DOCTYPE html>"))
+	assert_true(_page.strip_edges().ends_with("</html>"))
+	assert_eq(_page.count("</script>"), 2, "the data and the script")
+
+func test_writing_twice_gives_the_same_bytes() -> void:
+	_write(_small, MapChecks.run(_small, 7), "again.html", 7)
+	assert_eq(FileAccess.get_file_as_bytes(DIR + "/again.html"), FileAccess.get_file_as_bytes(DIR + "/small.html"))
+
+func test_the_folder_is_made_when_there_is_none() -> void:
+	assert_ne(_write(_small, [], "deep/er/map.html"), "")
+
+func test_a_map_that_did_not_load_gives_an_error_and_no_page() -> void:
+	_files["roads"][0]["kind"] = "canal"
+	var ref := MapReference.from_tables(_tables)
+	var built := MapBuild.build_from(MapData.from_tables(_files, ref), ref, false)
+	assert_eq(MapDrawing.write_html(built, [], DIR + "/none.html", 1, DATE), ERR_INVALID_DATA)
+	assert_false(FileAccess.file_exists(DIR + "/none.html"))
+
+func test_a_place_that_cannot_be_written_to_gives_an_error() -> void:
+	assert_ne(MapDrawing.write_html(_small, [], DIR + "/small.html/map.html", 1, DATE), OK)
+
+func test_a_map_without_heights_can_be_drawn() -> void:
+	var data := _data_of(_write(_built(), [], "flat.html"))
+	assert_null(data["shade"])
+	assert_eq(data["contours"], [])
+
+# --- What is on it ---
+
+func test_every_layer_has_a_switch() -> void:
+	for layer in LAYERS:
+		assert_eq(_page.count("id=\"layer-%s\"" % layer), 1, layer)
+
+func test_the_round_and_date_are_shown() -> void:
+	assert_string_contains(_page, "Round 7, " + DATE)
+	assert_eq(int(_data["round"]), 7)
+
+func test_every_area_and_road_name_is_in_the_page() -> void:
+	assert_eq(_data["areas"].map(func(a: Dictionary) -> String: return a["name"]), _small.data.areas.map(func(a: Dictionary) -> String: return a["name"]))
+	assert_eq(_data["roads"].map(func(r: Dictionary) -> String: return r["name"]), _small.data.roads.map(func(r: Dictionary) -> String: return r["name"]))
+	assert_eq(_data["places"].map(func(p: Dictionary) -> String: return p["name"]),
+		_small.data.anchors.values().map(func(a: Dictionary) -> String: return a["name"]))
+	assert_eq(_data["rivers"].map(func(r: Dictionary) -> String: return r["name"]), ["North River", "South River"])
+
+func test_nothing_from_the_reference_table_is_in_the_page() -> void:
+	for id: String in ["nb:", "mu:", "wd:", "lm:", "road:", "river:"]:
+		assert_false(_page.contains(id), id)
+	for name: String in ["North Riv\"", "South Riv\"", "Lower Hill", "Upper Hill"]:
+		assert_false(_page.contains(name), name)
+
+func test_the_shore_is_the_banks_and_islands_of_the_map() -> void:
+	assert_eq(_data["banks"].size(), 1)
+	assert_eq(_data["islands"].size(), 1)
+	assert_lt(_farthest_off(_small.banks_game[0], _line(_data["banks"][0])), 1.0)
+	assert_lt(_farthest_off(_small.islands_game[0], _line(_data["islands"][0])), 1.0)
+
+func test_a_river_is_named_in_its_own_water_and_on_the_map() -> void:
+	for i in _data["rivers"].size():
+		var river: Dictionary = _data["rivers"][i]
+		assert_gt(river["labels"].size(), 0, river["name"])
+		var rings: Array[PackedVector2Array] = _small.ref.water_rings_real(_small.data.rivers[i]["ref"])
+		for label: Array in river["labels"]:
+			var at := Vector2(label[0], label[1])
+			assert_true(_small.extent.has_point(at), "%s at %s" % [river["name"], at])
+			assert_true(rings.any(func(ring: PackedVector2Array) -> bool:
+				return MapGeo.point_in_polygon(at, _small.warp.line_to_game(ring))), "%s at %s" % [river["name"], at])
+			assert_between(float(label[2]), -90.0, 90.0)
+
+func test_an_area_of_two_members_is_drawn_as_one() -> void:
+	var hill := _named(_data["areas"], "The Hill")
+	assert_eq(hill["level"], "recognizable")
+	assert_eq(hill["rings"].size(), 2)
+	assert_eq(Vector2(hill["at"][0], hill["at"][1]), _small.anchors_game[&"the_hill_centre"].round())
+	# The border the two share is inside the area, and every other edge is on the outside.
+	var rings: Array[PackedVector2Array] = _small.areas_game[&"the_hill"]
+	assert_gt(hill["inner"].size(), 0)
+	for packed: Array in hill["inner"]:
+		for p in _line(packed):
+			assert_lt(maxf(MapGeo.distance_to_polyline(p, rings[0]), MapGeo.distance_to_polyline(p, rings[1])), 30.0, str(p))
+	var outer := 0.0
+	var inner := 0.0
+	for packed: Array in hill["outer"]:
+		outer += MapGeo.polyline_length(_line(packed))
+	for packed: Array in hill["inner"]:
+		inner += MapGeo.polyline_length(_line(packed))
+	assert_almost_eq(outer + inner, MapGeo.polyline_length(rings[0]) + MapGeo.polyline_length(rings[1]), 5.0)
+	assert_gt(outer, inner)
+	assert_eq(_named(_data["areas"], "Downtown")["inner"], [], "an area of one member has no border inside it")
+
+func test_the_two_members_of_an_area_run_the_same_way_round() -> void:
+	# So that the page can fill them in one go, also where they overlap.
+	for area: Dictionary in _data["areas"]:
+		for packed: Array in area["rings"]:
+			assert_true(Geometry2D.is_polygon_clockwise(_line(packed)), area["name"])
+
+func test_bridges_and_tunnels_are_marked_with_their_names() -> void:
+	for wanted: Array in [["Bridge Street", "bridge", "South Bridge", &"bridge_st"], ["Tunnel Road", "tunnel", "Southview Tunnel", &"tunnel_rd"]]:
+		var spans: Array = _named(_data["roads"], wanted[0])["spans"]
+		assert_eq(spans.size(), 1)
+		assert_eq([spans[0]["kind"], spans[0]["name"]], [wanted[1], wanted[2]])
+		var road: MapRoads.Road = _small.roads.roads.filter(func(r: MapRoads.Road) -> bool: return r.id == wanted[3])[0]
+		assert_almost_eq(spans[0]["from"] * 0.1, road.spans[0][0], 0.1)
+		assert_almost_eq(spans[0]["to"] * 0.1, road.spans[0][1], 0.1)
+
+func test_an_incline_is_drawn_between_its_two_ends() -> void:
+	_files["map"]["links"].append({"id": "old_incline", "name": "Old Incline", "kind": "incline", "anchors": ["southview_centre", "the_overlook"]})
+	var built := _built()
+	var data := _data_of(_write(built, [], "incline.html"))
+	assert_eq(data["links"].size(), 1)
+	assert_eq([data["links"][0]["name"], data["links"][0]["kind"]], ["Old Incline", "incline"])
+	var line := _line(data["links"][0]["line"])
+	assert_almost_eq(line[0], built.anchors_game[&"southview_centre"], Vector2(0.1, 0.1))
+	assert_almost_eq(line[1], built.anchors_game[&"the_overlook"], Vector2(0.1, 0.1))
+
+func test_a_road_is_no_more_than_a_metre_from_its_line() -> void:
+	for i in _data["roads"].size():
+		var road := _small.roads.roads[i]
+		var line := _line(_data["roads"][i]["line"])
+		assert_eq(_data["roads"][i]["kind"], str(road.kind))
+		assert_lt(_farthest_off(road.line, line), 1.0, str(road.id))
+		assert_lt(line.size(), road.line.size())
+		assert_eq(line.size(), _data["roads"][i]["steps"].size())
+
+# --- Heights ---
+
+func test_the_shading_is_an_image_of_the_height_grid_with_a_node_at_the_middle_of_each_pixel() -> void:
+	var shade: Dictionary = _data["shade"]
+	assert_true(shade["image"].begins_with("data:image/png;base64,"))
+	var image := Image.new()
+	assert_eq(image.load_png_from_buffer(Marshalls.base64_to_raw(shade["image"].get_slice(",", 1))), OK)
+	assert_eq(image.get_size(), Vector2i(_small.heights.cols, _small.heights.rows))
+	assert_almost_eq(float(shade["x"]), _small.extent.position.x - 10.0, 0.1)
+	assert_almost_eq(float(shade["y"]), _small.extent.position.y - 10.0, 0.1)
+	assert_eq([shade["width"], shade["height"]], [image.get_width() * 20.0, image.get_height() * 20.0])
+
+func test_contours_run_every_10_m_at_their_height() -> void:
+	var levels: Array = _data["contours"].map(func(c: Dictionary) -> float: return c["height"])
+	assert_gt(levels.size(), 3)
+	for i in levels.size():
+		assert_eq(levels[i], 10.0 * (i + 1))
+	var looked_at := 0
+	for contour: Dictionary in _data["contours"]:
+		for packed: Array in contour["lines"]:
+			for p in _line(packed):
+				if _is_far_from_water(p):
+					assert_almost_eq(_small.heights.height_at(p), float(contour["height"]), 0.5, str(p))
+					looked_at += 1
+	assert_gt(looked_at, 100)
+
+## Whether no node within two cells is flattened for the water, so that the drawn ground is the true one.
+func _is_far_from_water(p: Vector2) -> bool:
+	for x: float in [-60.0, 0.0, 60.0]:
+		for y: float in [-60.0, 0.0, 60.0]:
+			if _small.heights.height_at(p + Vector2(x, y)) < 0.5:
+				return false
+	return true
+
+func test_contours_of_a_cone_are_closed_rings_and_of_a_saddle_do_not_cross() -> void:
+	var cone := PackedFloat32Array()
+	for row in 21:
+		for col in 21:
+			cone.append(35.0 - 4.0 * Vector2(col - 10, row - 10).length())
+	var contours := MapRelief.contours(cone, 21, 21, 10.0, Vector2(100.0, 200.0))
+	assert_eq(contours.keys(), [10.0, 20.0, 30.0])
+	for height: float in contours:
+		assert_eq(contours[height].size(), 1)
+		var ring: PackedVector2Array = contours[height][0]
+		assert_eq(ring[0], ring[ring.size() - 1])
+		for p in ring:
+			assert_almost_eq(p.distance_to(Vector2(300.0, 400.0)), (35.0 - height) * 5.0, 2.0)
+	# Two high corners across from each other. With a high middle the lines cut off the low corners, and with a
+	# low middle the high ones.
+	for case: Array in [[19.0, Vector2(20.0, 0.0)], [15.0, Vector2.ZERO]]:
+		var saddle := MapRelief.contours(PackedFloat32Array([case[0], 4.0, 4.0, case[0]]), 2, 2, 10.0, Vector2.ZERO)
+		assert_eq(saddle.keys(), [10.0])
+		assert_eq(saddle[10.0].size(), 2)
+		var cut_off: Array = saddle[10.0].map(func(line: PackedVector2Array) -> bool:
+			return maxf(line[0].distance_to(case[1]), line[1].distance_to(case[1])) < 20.0)
+		assert_eq(cut_off.count(true), 1, str(saddle))
+
+func test_the_drawn_ground_runs_on_to_the_shore() -> void:
+	# The height field reads 0 up to a cell inland, which would draw a cliff along every bank.
+	var ground := MapRelief.ground_to_draw(PackedFloat32Array([30.0, 30.0, 0.0, 0.0, 0.0, 0.0]), 6, 1)
+	assert_eq(ground, PackedFloat32Array([30.0, 30.0, 30.0, 30.0, 0.0, 0.0]))
+
+# --- Drives ---
+
+func test_the_embedded_time_between_two_places_equals_the_road_graph_s() -> void:
+	for pair: Array in [["downtown_centre", "highland_park_entrance"], ["southview_centre", "downtown_centre"], ["the_hill_centre", "southview_centre"]]:
+		var names := pair.map(func(id: String) -> String: return _small.data.anchors[StringName(id)]["name"])
+		var drive: Array = _drive(_data, names[0], names[1])
+		assert_almost_eq(float(drive[0]), _small.roads.drive_time(pair[0], pair[1]), 0.1)
+		assert_almost_eq(float(drive[1]), _small.roads.route_length(pair[0], pair[1]) / 58.34, 0.1)
+
+func test_a_drive_takes_as_long_either_way() -> void:
+	# The page holds each pair once.
+	var stops := _small.data.anchors.keys().filter(func(id: StringName) -> bool: return _small.data.anchors[id]["routable"])
+	for a: StringName in stops:
+		for b: StringName in stops:
+			var there := _small.roads.drive_time(a, b)
+			assert_true(there == _small.roads.drive_time(b, a) or absf(there - _small.roads.drive_time(b, a)) < 0.01, "%s %s" % [a, b])
+
+func test_the_drawn_route_is_the_road_graph_s() -> void:
+	for pair: Array in [["downtown_centre", "highland_park_entrance"], ["downtown_centre", "southview_centre"], ["the_hill_centre", "southview_centre"]]:
+		var names := pair.map(func(id: String) -> String: return _small.data.anchors[StringName(id)]["name"])
+		var drawn := _drawn_route(_data, _drive(_data, names[0], names[1]))
+		var route := _small.roads.route(pair[0], pair[1])
+		assert_lt(_farthest_off(route, drawn), 1.1)
+		assert_lt(_farthest_off(drawn, route), 1.1)
+		assert_almost_eq(drawn[0], route[0], Vector2(1.1, 1.1))
+		assert_almost_eq(drawn[drawn.size() - 1], route[route.size() - 1], Vector2(1.1, 1.1))
+
+func test_a_pair_with_no_route_is_embedded_as_no_route() -> void:
+	assert_null(_drive(_data, "Downtown", "The Overlook"))
+	assert_false(_named(_data["places"], "The Overlook")["is_by_road"], "no road is near it")
+	assert_true(_named(_data["places"], "Downtown")["is_by_road"])
+
+# --- Text from the map file ---
+
+func test_text_from_the_map_file_cannot_end_the_script_or_become_markup() -> void:
+	_files["areas"][0]["name"] = HOSTILE
+	_files["roads"][0]["name"] = HOSTILE
+	_files["rivers"][0]["name"] = HOSTILE
+	_files["map"]["links"][0]["name"] = HOSTILE
+	_files["map"]["anchors"][1]["name"] = HOSTILE
+	var built := _built()
+	var checks: Array[Dictionary] = [_result(&"slopes", "fail", ["main_st: " + HOSTILE, "x: a. Listed as an exception: " + HOSTILE], ["main_st: " + HOSTILE])]
+	var page := _write(built, checks, "hostile.html")
+	assert_eq(page.count("</script>"), 2)
+	for word: String in ["<b>", "</b>", "\u2028", "{{style}}"]:
+		assert_false(page.contains(word), word)
+	assert_eq(page.count("<!--"), 0)
+	var text := _data_text(page)
+	for sign: String in ["<", ">", "&"]:
+		assert_false(text.contains(sign), sign)
+	var data := _data_of(page)
+	assert_eq(data["areas"][0]["name"], HOSTILE, "and it reads as it was written")
+	assert_eq(data["roads"][0]["name"], HOSTILE)
+	assert_eq(data["checks"]["wrong"][0]["entries"][0]["text"], HOSTILE)
+
+func test_a_date_is_text_too() -> void:
+	assert_eq(MapDrawing.write_html(_small, [], DIR + "/date.html", 1, "<b>today</b>"), OK)
+	assert_false(FileAccess.get_file_as_string(DIR + "/date.html").contains("<b>"))
+
+func test_notes_are_written_as_text_not_markup() -> void:
+	for word: String in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment", "eval("]:
+		assert_false(_page.contains(word), word)
+	assert_string_contains(_page, "textContent = note.text")
+
+# --- The checks, in words ---
+
+func test_failed_checks_are_listed_in_words() -> void:
+	var checks: Array[Dictionary] = [
+		_result(&"slopes", "fail", ["bridge_st: Bridge Street climbs at 12.0 % at (1328, -1113), near Highland Park, and may climb at 10 %",
+			"main_st cut: Main Street is 7.0 m below the ground at (10, 20), and may be 6 m. Listed as an exception: the hill is steep there"],
+			["main_st: Main Street stands on a bank by the river, 9.0 m above the ground at (10, 20)"]),
+		_result(&"targets", "excepted", ["a > b: Downtown to The Hill takes 230.0 s, and must take about 180 s. Listed as an exception: room"]),
+		_result(&"dry", "pass", []),
+		_result(&"local_streets", "later", []),
+	]
+	var said: Dictionary = _data_of(_write(_small, checks, "checks.html"))["checks"]
+	assert_eq(said["wrong"].size(), 1)
+	assert_eq(said["wrong"][0]["title"], MapChecks.TITLES[&"slopes"])
+	assert_eq(said["wrong"][0]["entries"].size(), 1)
+	var wrong: Dictionary = said["wrong"][0]["entries"][0]
+	assert_eq(wrong["text"], "Bridge Street climbs at 12.0 % in square S14, near Highland Park, and may climb at 10 %")
+	assert_eq(wrong["at"], [1328.0, -1113.0])
+	assert_eq(said["accepted"].size(), 2)
+	assert_eq(said["accepted"][0]["entries"][0]["text"], "Main Street is 7.0 m below the ground in square Q17, and may be 6 m")
+	assert_eq(said["accepted"][0]["entries"][0]["reason"], "the hill is steep there")
+	assert_eq(said["accepted"][1]["entries"][0]["reason"], "room")
+	assert_null(said["accepted"][1]["entries"][0]["at"])
+	assert_eq(said["notes"].size(), 1)
+	assert_string_starts_with(said["notes"][0]["text"], "Main Street stands on")
+	assert_eq(said["passed"], [MapChecks.TITLES[&"dry"]])
+	assert_eq(said["later"], [MapChecks.TITLES[&"local_streets"]])
+
+func test_every_finding_of_a_real_run_is_on_the_page() -> void:
+	_files["roads"][3]["spans"] = []
+	_files["map"]["required_places"].append({"name": "Nowhere", "level": "full"})
+	_files["areas"][1]["members"] = ["nb:Upper Hill"]
+	_files["map"]["exceptions"].append({"check": "dry", "entry": "main_st", "reason": "made up"})
+	var built := _built()
+	var checks := MapChecks.run(built, 1)
+	var page := _write(built, checks, "wrong.html")
+	var said: Dictionary = _data_of(page)["checks"]
+	var texts: Array = []
+	for group: Dictionary in said["wrong"]:
+		for entry: Dictionary in group["entries"]:
+			texts.append(entry["text"])
+	var expected := 0
+	for check in checks:
+		expected += check["entries"].size()
+	assert_eq(texts.size(), expected)
+	assert_has(texts, "Nowhere: there is no area of that name, and there must be one marked full")
+	for text: String in texts:
+		assert_eq(text.left(1), text.left(1).to_upper(), text)
+		for word: String in [" at (", "nb:", "downtown_centre", "bridge_st"]:
+			assert_false(text.contains(word), text)
+	assert_false(page.contains("Lower Hill"), "a name of the reference table alone")
+	assert_true(texts.any(func(text: String) -> bool: return text.begins_with("A city neighborhood is in no area")), str(texts))
+	assert_true(texts.any(func(text: String) -> bool: return text.begins_with("An exception listed under \"" + MapChecks.TITLES[&"dry"])), str(texts))
+
+func test_grid_squares_are_lettered_across_and_numbered_down() -> void:
+	assert_eq(MapPageData.square(Vector2(-8000.0, -8000.0)), "A1")
+	assert_eq(MapPageData.square(Vector2(-7500.0, -7501.0)), "B1")
+	assert_eq(MapPageData.square(Vector2(0.0, 0.0)), "Q17")
+	assert_eq(MapPageData.square(Vector2(4999.0, 7999.0)), "Z32")
+	assert_eq(MapPageData.square(Vector2(5000.0, 0.0)), "AA17")
+	assert_eq(MapPageData.square(Vector2(7999.0, 0.0)), "AF17")
+	assert_eq(MapPageData.square(Vector2(8000.0, 0.0)), "")
+	assert_eq(MapPageData.square(Vector2(0.0, -8001.0)), "")
+	assert_eq(_data["grid"], {"from": -8000.0, "step": 500.0, "count": 32.0})
