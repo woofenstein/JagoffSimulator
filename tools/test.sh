@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Imports the project, then runs the GUT suite headless. Extra args go to GUT.
-# Exit code is GUT's exit code, or 1 if GUT skipped a script, ran nothing or hung.
+# Exit code is GUT's exit code, or 1 if GUT skipped a script, ran nothing or hung,
+# or if a test asserts nothing.
 # TEST_TIMEOUT is how many seconds GUT may run before it is killed (default 900).
 set -u
 
@@ -52,6 +53,12 @@ fi
 # GUT exits 0 when it skips a script that does not compile, so check for that.
 if [ "$status" -eq 0 ] && grep -qE 'Ignoring script|Nothing was run' "$log"; then
 	echo "error: GUT skipped a test script or ran nothing (see output above)" >&2
+	exit 1
+fi
+
+# GUT also exits 0 when a test makes no assertion; it only marks the test "[Risky]".
+if [ "$status" -eq 0 ] && grep -qE '\[Risky\].*[Dd]id not assert' "$log"; then
+	echo "error: a test asserts nothing (see output above)" >&2
 	exit 1
 fi
 exit "$status"
