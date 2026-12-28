@@ -20,9 +20,9 @@ What the map looks like, and the names on it, is in [changes.md](map/round-01/ch
 5. **Bridges, exits and streets known to be missing wait for round 2**, so that your notes can change the same places.
 6. **Roads that pass over each other are at nearly the same height.** You cannot see this on the flat page. 22 of the 23
    places need fixing before the 3D map, and that waits until your notes have settled where the roads go.
-7. **Names get small while a drive is shown on a laptop-sized window**, and a few disappear: Bloomfield and Deutschtown,
-   and for the Highland Park drive also Sharpsburg and Aspinwall. Clear the drive or zoom in and they come back. It is
-   the first thing to fix in round 2.
+7. **The Highland Park drive hides a few names on a laptop-sized window**: Deutschtown and Aspinwall, and on the smallest
+   also Bloomfield and Sharpsburg. Clear the drive or zoom in and they come back. The other eleven drives hide none. It
+   is the first thing to fix in round 2. (Part 2 words this fault more broadly, from a test without a browser.)
 8. **The map's shrinking code was built and reviewed by Opus**, not by Fable as you had chosen for the hardest work,
    because Fable was unavailable then. The Pittsburgh map itself and the last review of everything were done by Fable.
 

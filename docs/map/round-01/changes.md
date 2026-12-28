@@ -113,6 +113,6 @@ No need to note these; they go into round 2.
   Allies with Second and Forbes. They are separate roads and will be pulled apart in 3D.
 - Some roads by the rivers stand on high banks. The ground there gets its shape in the 3D stage.
 - Some parkway curves have sharp corners.
-- In a laptop-sized window, names get small while a drive is shown on the whole map, and a few disappear. Zoom in, or
-  press Clear this drive, and they come back.
+- In a laptop-sized window, showing the Highland Park drive on the whole map makes the names small and hides two to
+  four of them, Deutschtown among them. Zoom in, or press Clear this drive, and they come back.
 - Which roads have ramps between them, and which only pass over or under, is from memory.
