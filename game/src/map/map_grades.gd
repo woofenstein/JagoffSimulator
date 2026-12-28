@@ -84,7 +84,8 @@ func profile(road: MapRoads.Road) -> PackedFloat32Array:
 	return out
 
 ## The greatest slope between neighbouring places of the profile, in percent. What is left over at the end
-## is measured with the road before it, over a whole step if the road has one.
+## is measured with the road before it, over a whole step if the road has one. Where given heights clash, the
+## road can be over its cap for less than a step, which the profile may not show: the slope there counts too.
 func steepest_pct(road: MapRoads.Road) -> float:
 	var places := _profile_places(road)
 	var steepest := 0.0
@@ -92,20 +93,39 @@ func steepest_pct(road: MapRoads.Road) -> float:
 		var from := maxf(0.0, minf(places[i - 1], places[i] - PROFILE_STEP_M))
 		if places[i] > from:
 			steepest = maxf(steepest, absf(height_at(road, places[i]) - height_at(road, from)) / (places[i] - from) * 100.0)
+	var along := _along[road.index]
+	for i in range(1, along.size()):
+		var place := _first[road.index] + i
+		var climb := absf(_height[place] - _height[place - 1])
+		if climb > _allowed[place] + SLACK_M and along[i] > along[i - 1]:
+			steepest = maxf(steepest, climb / (along[i] - along[i - 1]) * 100.0)
 	return steepest
 
 ## Where the road is farthest from the ground, of its places where that counts.
 func deepest_cut(road: MapRoads.Road) -> Dictionary:
+	return _farthest_from_ground(road, func(place: int, _at: Vector2) -> bool: return _counts[place] == 1)
+
+## Where the road is farthest from the ground as it is drawn, of its places by the water where that does not
+## count, but for those over the water itself.
+func deepest_by_water(road: MapRoads.Road, banks: Array[PackedVector2Array], islands: Array[PackedVector2Array]) -> Dictionary:
+	return _farthest_from_ground(road, func(place: int, at: Vector2) -> bool:
+		return _counts[place] == 0 and (not _is_in_any(at, banks) or _is_in_any(at, islands)))
+
+## Of the places off bridges and tunnels that `allowed` lets through, given each one's number and where it is.
+func _farthest_from_ground(road: MapRoads.Road, allowed: Callable) -> Dictionary:
 	var along := _along[road.index]
 	var deepest := 0.0
 	var at_m := 0.0
 	for i in along.size() if _has_heights else 0:
 		var place := _first[road.index] + i
 		var over := _height[place] - _ground[place]
-		if absf(over) > absf(deepest) + SAME_DEPTH_M and _counts[place] == 1 and not road.in_span(along[i]):
+		if absf(over) > absf(deepest) + SAME_DEPTH_M and not road.in_span(along[i]) and allowed.call(place, road.at(along[i])):
 			deepest = over
 			at_m = along[i]
 	return {"depth_m": absf(deepest), "at": road.at(at_m), "is_fill": deepest > 0.0}
+
+static func _is_in_any(p: Vector2, loops: Array[PackedVector2Array]) -> bool:
+	return loops.any(func(loop: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(p, loop))
 
 ## Those of `junctions` where the two roads have different heights, interchanges left out.
 func uneven_junctions(junctions: Array[MapRoads.Junction]) -> Array[Dictionary]:
@@ -211,6 +231,7 @@ func _set_height(place: int, height: float) -> void:
 ## Where two set heights are too far apart for the caps, the roads between them climb evenly, each by the
 ## same share of its cap. The steepest such way is set first, and the rest looked at again with it in place.
 ## The other way about, a road could get steeper than it has to be.
+## Many heights that clash are slow: 80 given at random on the real roads take 1 s, and 234 take 21.
 func _straighten_between_set() -> void:
 	if not _is_set.has(1):
 		return

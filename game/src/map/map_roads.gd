@@ -120,10 +120,12 @@ var _anchor_at: Dictionary = {}    # id of each routable anchor -> Vector2
 var _places: Dictionary = {}    # kinds, as bits -> {anchor id: MapGraph.Place, or null when no road is near}
 var _graph: MapGraph
 var _grades: MapGrades
+var _warp: MapWarp
 
 ## `data` must have loaded without errors, and `warp` be made from it. Without heights the ground is level, at 0.
 static func make(data: MapData, warp: MapWarp, heights: MapHeights) -> MapRoads:
 	var out := MapRoads.new()
+	out._warp = warp
 	for entry in data.roads:
 		out._add_road(entry, warp)
 	for road in out.roads:
@@ -151,7 +153,8 @@ func profile(road_id: StringName) -> PackedFloat32Array:
 	return PackedFloat32Array() if road == null else _grades.profile(road)
 
 ## The steepest slope between neighbouring heights of the profile, in percent. A last piece shorter than
-## 25 m is measured over the road's last 25 m, and a road shorter than that from end to end.
+## 25 m is measured over the road's last 25 m, and a road shorter than that from end to end. A slope over the
+## cap counts however short it is.
 func steepest_pct(road_id: StringName) -> float:
 	var road := _road(road_id, "steepest_pct")
 	return INF if road == null else _grades.steepest_pct(road)
@@ -161,6 +164,13 @@ func steepest_pct(road_id: StringName) -> float:
 func deepest_cut(road_id: StringName) -> Dictionary:
 	var road := _road(road_id, "deepest_cut")
 	return {"depth_m": INF, "at": Vector2.ZERO, "is_fill": false} if road == null else _grades.deepest_cut(road)
+
+## The same for the places that deepest_cut() leaves out for being by the water, against the ground as it is
+## drawn there. Bridges, tunnels and places over the water itself are left out. 0 for a road with no such place.
+func deepest_by_water(road_id: StringName) -> Dictionary:
+	var road := _road(road_id, "deepest_by_water")
+	return {"depth_m": INF, "at": Vector2.ZERO, "is_fill": false} if road == null \
+		else _grades.deepest_by_water(road, _warp.banks_game(), _warp.islands_game())
 
 ## The junctions, interchanges left out, where the two roads are not level with each other, as
 ## {a, b, at, step_m}: the map file gives them different heights there.

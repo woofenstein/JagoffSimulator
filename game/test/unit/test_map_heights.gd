@@ -250,23 +250,30 @@ func test_an_island_stands_out_of_the_water() -> void:
 	assert_almost_eq(field.height_at(Vector2.ZERO), 50.0, 0.5)
 
 func test_a_place_is_by_water_when_a_corner_of_its_cell_was_flattened() -> void:
-	# On level ground at 50 m a corner at 0 is one that was flattened. A river aslant to the grid.
-	var along := Vector2.from_angle(0.4) * 1900.0
-	var across := along.orthogonal().normalized() * 200.0
-	var field := _on_level([], [PackedVector2Array([-along - across, along - across, along + across, -along + across])])
-	var grid := field.grid()
-	var counts := [0, 0]
-	var wrong := 0
-	for row in field.rows - 1:
-		for col in field.cols - 1:
-			var i := row * field.cols + col
-			var expected := [grid[i], grid[i + 1], grid[i + field.cols], grid[i + field.cols + 1]].has(0.0)
-			counts[int(expected)] += 1
-			for within: Vector2 in [Vector2(0.5, 0.5), Vector2(0.03, 0.03), Vector2(0.97, 0.97), Vector2(0.03, 0.97)]:
-				wrong += int(field.is_by_water(Vector2(-400.0, -400.0) + (Vector2(col, row) + within) * field.cell) != expected)
-	assert_gt(counts[0], 100)
-	assert_gt(counts[1], 100)
-	assert_eq(wrong, 0)
+	# On level ground at 50 m a corner at 0 is one that was flattened. A river aslant to the grid, one way and
+	# the other, so that each corner of a cell is somewhere the only one.
+	var alone := [0, 0, 0, 0]
+	for slant: float in [0.4, -0.4]:
+		var along := Vector2.from_angle(slant) * 1900.0
+		var across := along.orthogonal().normalized() * 200.0
+		var field := _on_level([], [PackedVector2Array([-along - across, along - across, along + across, -along + across])])
+		var grid := field.grid()
+		var counts := [0, 0]
+		var wrong := 0
+		for row in field.rows - 1:
+			for col in field.cols - 1:
+				var i := row * field.cols + col
+				var corners := [grid[i], grid[i + 1], grid[i + field.cols], grid[i + field.cols + 1]]
+				var expected := corners.has(0.0)
+				counts[int(expected)] += 1
+				if corners.count(0.0) == 1:
+					alone[corners.find(0.0)] += 1
+				for within: Vector2 in [Vector2(0.5, 0.5), Vector2(0.03, 0.03), Vector2(0.97, 0.97), Vector2(0.03, 0.97)]:
+					wrong += int(field.is_by_water(Vector2(-400.0, -400.0) + (Vector2(col, row) + within) * field.cell) != expected)
+		assert_gt(counts[0], 100)
+		assert_gt(counts[1], 100)
+		assert_eq(wrong, 0, str(slant))
+	assert_gt(alone.min(), 0, str(alone))
 
 func test_past_the_edge_a_place_is_by_water_when_the_nearest_cell_is() -> void:
 	# Water in the south of the field only.
