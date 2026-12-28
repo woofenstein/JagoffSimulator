@@ -555,12 +555,13 @@ function labelsNow() {
 	for (const place of [trip.start, trip.end]) {
 		if (place) putBeside(make(inLines(place.name), "700 SIZE " + LETTERS, 15, "route"), place.at, 12);
 	}
-	// The places that a drive of the list runs to are named first, so that each has its name on the
-	// whole map: a centre by its area's name, any other place by its own.
+	// After the full neighborhoods, the places that a drive of the list runs to are named before
+	// anything else, so that each has its name on the whole map: a centre by its area's name, any
+	// other place by its own.
 	const ends = data.places.filter((place) => place.ends_drive);
+	if (layers.areas) areas.filter((area) => area.level === "full").forEach(putArea);
 	if (layers.areas) areas.filter((area) => driveEnds.has(area.name)).forEach(putArea);
 	if (layers.places) ends.forEach(putPlace);
-	if (layers.areas) areas.filter((area) => area.level === "full").forEach(putArea);
 	if (layers.rivers) {
 		for (const river of data.rivers) {
 			const label = make([river.name], "italic 600 SIZE " + WATER_LETTERS, view.scale < 0.05 ? 13 : view.scale < 0.09 ? 15 : 18, "water-ink", { halo: colors.water });

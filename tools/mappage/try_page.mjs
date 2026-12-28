@@ -209,6 +209,18 @@ const checks = {
 			}
 		}
 	},
+	"every place a listed drive runs to has its name on the whole map": () => {
+		for (const options of [{ width: 1500, height: 1000 }, {}, { width: 1920, height: 1080 }, { width: 390, height: 844, isTouch: true }]) {
+			const page = openPage(file, options);
+			const ends = page.data.places.filter((place) => place.ends_drive).map((place) => place.name);
+			if (!ends.length) return "the map lists no drive";
+			const named = new Set(page.run("labelsNow().map((label) => label.lines.join(' '))"));
+			// A place named after an area, as a park's entrance is, stands in it and may go without.
+			const areas = page.run("areas.map((area) => area.name)");
+			const missing = ends.filter((name) => !named.has(name) && !areas.some((area) => name.startsWith(area + " ")));
+			assert.deepEqual(missing, [], `at ${page.run("size.width")} by ${page.run("size.height")}`);
+		}
+	},
 	...noteChecks(file),
 };
 
