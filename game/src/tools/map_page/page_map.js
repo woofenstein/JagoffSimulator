@@ -484,6 +484,7 @@ function labelsNow() {
 	const labels = [];
 	const taken = [];
 	const isCentre = new Set(areas.map((area) => area.name));
+	const driveEnds = new Set(data.places.filter((place) => place.ends_drive && place.is_centre).map((place) => place.name));
 
 	const tryAt = (label, x, y, angle) => {
 		const tall = label.lines.length * label.size * 1.12;
@@ -507,13 +508,20 @@ function labelsNow() {
 		return spots.some((spot) => tryAt(label, ...spot, 0));
 	};
 	const isTripEnd = (at) => [trip.start, trip.end].some((place) => place && place.at[0] === at[0] && place.at[1] === at[1]);
+	const named = new Set();
 	const putArea = (area) => {
-		if (isTripEnd(area.at)) return;
+		if (isTripEnd(area.at) || named.has(area.name)) return;
 		const { size, weight, ink } = LEVELS[area.level];
 		const label = make(inLines(area.name), weight + " SIZE " + LETTERS, size, ink);
-		// A name much wider than its area would seem to belong to the next one.
-		if (area.level !== "full" && label.width > area.width * view.scale * 1.5 + 14) return;
-		putBeside(label, area.at, layers.places ? dotSize() + 2 : -label.size / 2);
+		// A name much wider than its area would seem to belong to the next one. A place that a drive
+		// of the list runs to keeps its name all the same.
+		if (area.level !== "full" && !driveEnds.has(area.name) && label.width > area.width * view.scale * 1.5 + 14) return;
+		if (putBeside(label, area.at, layers.places ? dotSize() + 2 : -label.size / 2)) named.add(area.name);
+	};
+	const putPlace = (place) => {
+		if (isTripEnd(place.at) || spanNames.has(place.name) || named.has(place.name)) return;
+		if (layers.areas && place.is_centre && isCentre.has(place.name)) return;
+		if (putBeside(make(inLines(place.name), "400 SIZE " + LETTERS, 13, "ink"), place.at, dotSize() + 3)) named.add(place.name);
 	};
 	// A bridge or an incline has its name to its side, not on it.
 	const putAcross = (name, line, middle) => {
@@ -547,6 +555,11 @@ function labelsNow() {
 	for (const place of [trip.start, trip.end]) {
 		if (place) putBeside(make(inLines(place.name), "700 SIZE " + LETTERS, 15, "route"), place.at, 12);
 	}
+	// The places that a drive of the list runs to are named first, so that each has its name on the
+	// whole map: a centre by its area's name, any other place by its own.
+	const ends = data.places.filter((place) => place.ends_drive);
+	if (layers.areas) areas.filter((area) => driveEnds.has(area.name)).forEach(putArea);
+	if (layers.places) ends.forEach(putPlace);
 	if (layers.areas) areas.filter((area) => area.level === "full").forEach(putArea);
 	if (layers.rivers) {
 		for (const river of data.rivers) {
@@ -573,14 +586,7 @@ function labelsNow() {
 		const others = roadsByKind.filter((road) => road.kind !== "parkway").reverse();
 		others.forEach((road) => putRoad(road, 13, 400, "ink"));
 	}
-	if (layers.places) {
-		// Zoomed out, only the places that a drive of the list runs to: each has its name on the whole map.
-		const named = view.scale > 0.15 ? data.places : data.places.filter((place) => place.ends_drive);
-		for (const place of named) {
-			if (isTripEnd(place.at) || spanNames.has(place.name) || (layers.areas && place.is_centre && isCentre.has(place.name))) continue;
-			putBeside(make(inLines(place.name), "400 SIZE " + LETTERS, 13, "ink"), place.at, dotSize() + 3);
-		}
-	}
+	if (layers.places && view.scale > 0.15) data.places.forEach(putPlace);
 	laid = { key, labels };
 	return labels;
 }

@@ -374,7 +374,10 @@ func test_a_place_a_target_runs_between_is_marked_and_named_at_every_zoom() -> v
 		assert_eq(data["places"][i].get("ends_drive"), is_end, str(ids[i]))
 		marked += int(is_end)
 	assert_eq(marked, 5)
-	assert_string_contains(_page, "const named = view.scale > 0.15 ? data.places : data.places.filter((place) => place.ends_drive);")
+	# They are laid before every other name, at any zoom; the rest of the places only close in.
+	var first := _page.find("const ends = data.places.filter((place) => place.ends_drive);")
+	assert_gt(first, 0, "the page picks them out")
+	assert_between(_page.find("if (layers.places) ends.forEach(putPlace);"), first, _page.find("area.level === \"full\").forEach(putArea)"), "and names them first")
 
 func test_a_target_with_no_way_is_embedded_as_no_way() -> void:
 	assert_null(_data_of(_write(_with_targets(), [], "targets.html"))["targets"][2]["drive"])
