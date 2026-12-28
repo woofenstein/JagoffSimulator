@@ -253,14 +253,19 @@ static func _links(built: BuiltMap) -> Array[Dictionary]:
 	return out
 
 ## Every anchor. A drive can start and end at a stop, and a stop is `is_by_road` when a road is near enough.
+## A place that a drive of the list runs from or to `ends_drive`: the page names it at every zoom.
 static func _places(built: BuiltMap) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var centres := built.data.areas.map(func(area: Dictionary) -> StringName: return area["centre"])
+	var ends := {}
+	for target in built.data.targets:
+		ends[target["from"]] = true
+		ends[target["to"]] = true
 	for id: StringName in built.data.anchors:
 		var anchor: Dictionary = built.data.anchors[id]
 		var at: Vector2 = built.anchors_game[id].round()
 		out.append({"name": anchor["name"], "at": [int(at.x), int(at.y)], "is_stop": anchor["routable"],
-			"is_by_road": is_finite(built.roads.drive_time(id, id)), "is_centre": centres.has(id)})
+			"is_by_road": is_finite(built.roads.drive_time(id, id)), "is_centre": centres.has(id), "ends_drive": ends.has(id)})
 	return out
 
 ## The drive between each two stops, once for each pair: 0 with 1, 0 with 2 ... 1 with 2 and so on.

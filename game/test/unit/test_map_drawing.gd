@@ -362,6 +362,20 @@ func test_a_target_is_embedded_with_its_own_way_and_time() -> void:
 	var quickest: Array = _drive(data, "Downtown", "Highland Park entrance")
 	assert_gt(data["targets"][0]["drive"][0], quickest[0] + 60.0, "main streets only is the slower way")
 
+## A place that a drive of the list runs from or to is marked, and the page names every such place
+## however far out the map is zoomed: the airport is a dot without a name otherwise.
+func test_a_place_a_target_runs_between_is_marked_and_named_at_every_zoom() -> void:
+	var built := _with_targets()
+	var data := _data_of(_write(built, [], "targets.html"))
+	var ids := built.data.anchors.keys()
+	var marked := 0
+	for i in ids.size():
+		var is_end: bool = built.data.targets.any(func(t: Dictionary) -> bool: return ids[i] in [t["from"], t["to"]])
+		assert_eq(data["places"][i].get("ends_drive"), is_end, str(ids[i]))
+		marked += int(is_end)
+	assert_eq(marked, 5)
+	assert_string_contains(_page, "const named = view.scale > 0.15 ? data.places : data.places.filter((place) => place.ends_drive);")
+
 func test_a_target_with_no_way_is_embedded_as_no_way() -> void:
 	assert_null(_data_of(_write(_with_targets(), [], "targets.html"))["targets"][2]["drive"])
 

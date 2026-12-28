@@ -573,8 +573,10 @@ function labelsNow() {
 		const others = roadsByKind.filter((road) => road.kind !== "parkway").reverse();
 		others.forEach((road) => putRoad(road, 13, 400, "ink"));
 	}
-	if (layers.places && view.scale > 0.15) {
-		for (const place of data.places) {
+	if (layers.places) {
+		// Zoomed out, only the places that a drive of the list runs to: each has its name on the whole map.
+		const named = view.scale > 0.15 ? data.places : data.places.filter((place) => place.ends_drive);
+		for (const place of named) {
 			if (isTripEnd(place.at) || spanNames.has(place.name) || (layers.areas && place.is_centre && isCentre.has(place.name))) continue;
 			putBeside(make(inLines(place.name), "400 SIZE " + LETTERS, 13, "ink"), place.at, dotSize() + 3);
 		}
