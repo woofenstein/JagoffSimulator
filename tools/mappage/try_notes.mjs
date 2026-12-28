@@ -75,6 +75,27 @@ export function noteChecks(file) {
 			assert.equal(a.elements["note-text"].selectionStart, 4);
 			assert.deepEqual(listed(a), ["1 half a sen", "2 other"]);
 		},
+		"an opened note has the cursor at the end of its words": () => {
+			const [a, , store] = twoTabs();
+			add(a, "a long first note");
+			add(a, "second");
+			const cursor = (page) => [page.elements["note-text"].selectionStart, page.elements["note-text"].selectionEnd];
+			a.elements["note-text"].setSelectionRange(2, 2);
+			openFromList(a, 0);
+			assert.deepEqual(cursor(a), [17, 17]);
+			a.elements["note-text"].setSelectionRange(2, 5);
+			a.press("note-done");
+			openFromList(a, 0);
+			assert.deepEqual(cursor(a), [17, 17], "also when the box had its words already");
+			const again = openPage(file, { store });
+			openFromList(again, 1);
+			assert.deepEqual(cursor(again), [6, 6]);
+			again.elements["note-text"].setSelectionRange(3, 3);
+			openFromList(a, 1);
+			a.type("note-text", "second, longer");
+			assert.equal(again.elements["note-text"].value, "second, longer");
+			assert.deepEqual(cursor(again), [3, 3], "it stays while the same note is open");
+		},
 		"a note open in both tabs shows what was typed in the other": () => {
 			const [a, b, store] = twoTabs();
 			add(a, "first");
@@ -95,6 +116,43 @@ export function noteChecks(file) {
 			assert.deepEqual(listed(openPage(file, { store })), ["2 next"]);
 			b.press("notes-undo-do");
 			for (const page of [a, b]) assert.deepEqual(listed(page), ["1 typed here", "2 next"]);
+		},
+		"bringing a note back is no longer offered once another tab has done it": () => {
+			for (const hasHeard of [true, false]) {
+				const [a, b, store] = twoTabs();
+				add(b, "first");
+				deleteFromList(a, 0);
+				assert.equal(undoLine(b), "Note 1 was deleted in another tab.");
+				b.tab.isAsleep = !hasHeard;
+				a.press("notes-undo-do");
+				openFromList(a, 0);
+				a.type("note-text", "reworded");
+				if (!hasHeard) b.press("notes-undo-do");
+				assert.equal(undoLine(b), "");
+				for (const page of [a, b, openPage(file, { store })]) assert.deepEqual(listed(page), ["1 reworded"]);
+			}
+		},
+		"a note brought back in one tab has the words that only the other had": () => {
+			for (const isBackInA of [true, false]) {
+				const [a, b, store] = twoTabs();
+				add(b, "typed");
+				openFromList(a, 0);
+				b.tab.isAsleep = true;
+				if (isBackInA) {
+					deleteFromList(a, 0);
+					b.type("note-text", "typed on");
+				} else {
+					a.type("note-text", "typed on");
+					deleteFromList(a, 0);
+					b.fire("window", "focus");
+				}
+				(isBackInA ? a : b).press("notes-undo-do");
+				b.fire("window", "focus");
+				for (const page of [a, b, openPage(file, { store })]) {
+					assert.deepEqual(listed(page), ["1 typed on"]);
+					assert.equal(undoLine(page), "");
+				}
+			}
 		},
 		"a note deleted elsewhere does not come back when a tab that has not heard types in it": () => {
 			const [a, b, store] = twoTabs();
@@ -214,6 +272,35 @@ export function noteChecks(file) {
 			assert.equal(warning(page), WILL_NOT_KEEP);
 			assert.equal(warning(openPage(file)), "", "and nothing where it is not");
 		},
+		"that notes are not kept is said on the note's card too, clear of its place on a phone": () => {
+			const cardLine = (page) => (page.elements["note-warning"]?.hidden === false ? page.elements["note-warning"].textContent : "");
+			for (const options of [{}, { width: 390, height: 844, isTouch: true }]) {
+				made = 0;
+				const store = new Store();
+				const page = openPage(file, { store, ...options });
+				page.run("centerOn((LEFT + RIGHT) / 2, (TOP + BOTTOM) / 2, 1000 / (BOTTOM - TOP))");
+				page.press("add-note");
+				page.click(200 + (options.width ? 0 : 300), 250);
+				assert(isOpen(page));
+				assert.equal(cardLine(page), "");
+				store.failures = 1;
+				page.type("note-text", "one");
+				assert.equal(cardLine(page), WILL_NOT_KEEP);
+				if (options.width) {
+					const card = page.elements.note;
+					assert(page.run("toScreen(openNote.x, openNote.y)")[1] > card.offsetTop + card.offsetHeight + 12);
+				}
+				page.type("note-text", "one more");
+				assert.equal(cardLine(page), "");
+				const refused = new Store();
+				refused.isRefused = true;
+				const other = openPage(file, { store: refused, ...options });
+				other.run("centerOn((LEFT + RIGHT) / 2, (TOP + BOTTOM) / 2, 1000 / (BOTTOM - TOP))");
+				other.press("add-note");
+				other.click(200 + (options.width ? 0 : 300), 250);
+				assert.equal(cardLine(other), WILL_NOT_KEEP);
+			}
+		},
 		"a write that fails once shows the line, and the next one keeps every note": () => {
 			const [a, b, store] = twoTabs();
 			add(a, "one");
@@ -248,6 +335,7 @@ export function noteChecks(file) {
 				assert.deepEqual(before, bad.includes("ok") ? ["7 ok"] : []);
 				add(page, "new");
 				assert.equal(store.get(key + "-unread"), bad, "the old text is as it was");
+				assert.match(warning(openPage(file, { store })), /^Older notes /, "said for as long as it is there");
 				assert.deepEqual(listed(openPage(file, { store })), [...before, before.length ? "8 new" : "1 new"]);
 				store.tabs[0].values.set(key, "{again");
 				const later = openPage(file, { store: new Store(Object.fromEntries(store.tabs[0].values)) });

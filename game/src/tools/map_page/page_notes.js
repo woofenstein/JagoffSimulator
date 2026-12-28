@@ -4,12 +4,13 @@
 const KEPT_AS = "jagoff-simulator-map-notes-round-" + data.round;
 const UNREAD_AS = KEPT_AS + "-unread";
 const TAB = newId();
+const WILL_NOT_KEEP = "This browser will not keep your notes. Copy them before you close the page.";
 let notebook = { next: 1, notes: [] };
 let openNote = null;
-let deleted = null;    // the last note deleted, as {id, number, text}, while it can be brought back
+let deleted = null;    // the id of the last note deleted, while it can be brought back
 let isAdding = false;
 let isKept = true;    // whether the browser has all the notes
-let hasUnread = false;    // whether it had some that could not be read
+let hasUnread = false;    // whether it has some that could not be read
 
 const notesNow = () => notebook.notes.filter((note) => !note.isGone);
 
@@ -23,7 +24,7 @@ function shareNotes() {
 		const store = window.localStorage;
 		const text = store.getItem(KEPT_AS);
 		const kept = readNotebook(text);
-		if (kept.isDamaged) hasUnread = true;
+		hasUnread = kept.isDamaged || store.getItem(UNREAD_AS) !== null;
 		notebook = joinNotebooks(notebook, kept);
 		if (kept.isDamaged) putAside(store, text);
 		if (notebook.notes.length && notebookText(notebook) !== text) store.setItem(KEPT_AS, notebookText(notebook));
@@ -49,11 +50,18 @@ function putAside(store, text) {
 
 function sayHowKept() {
 	const lines = [];
-	if (!isKept) lines.push("This browser will not keep your notes. Copy them before you close the page.");
+	if (!isKept) lines.push(WILL_NOT_KEEP);
 	if (hasUnread) lines.push("Older notes in this browser could not be read. They were not deleted: ask the builder to look at them.");
 	const line = byId("notes-warning");
 	if (line.textContent !== lines.join(" ")) line.textContent = lines.join(" ");
 	line.hidden = lines.length === 0;
+	// On the card too, as the panel may be folded.
+	const onCard = byId("note-warning");
+	if (onCard.hidden === isKept) return;
+	onCard.hidden = isKept;
+	onCard.textContent = isKept ? "" : WILL_NOT_KEEP;
+	if (openNote && isNarrow()) moveOutOfCard(openNote);    // the card has grown
+	redraw();
 }
 
 // --- Changing them ---
@@ -83,23 +91,25 @@ function deleteNote({ id }) {
 	const note = notebook.notes.find((other) => other.id === id);
 	if (note.isGone) return;
 	editNote(null);
-	keepForUndo(note, "");
-	writeNote(note, { text: "", isGone: true });
+	offerUndo(note, "");
+	writeNote(note, { isGone: true });
 }
 
-function keepForUndo(note, where) {
-	deleted = note.text.trim() === "" ? null : { id: note.id, number: note.number, text: note.text };
+function offerUndo(note, where) {
+	deleted = note.text.trim() === "" ? null : note.id;
 	byId("notes-undo").hidden = !deleted;
 	byId("notes-undo-say").textContent = deleted ? "Note " + note.number + " was deleted" + where + "." : "";
 }
 
-function undoDelete() {
-	const { id, text } = deleted;
+function endUndo() {
 	deleted = null;
 	byId("notes-undo").hidden = true;
+}
+
+function undoDelete() {
 	shareNotes();
-	const note = notebook.notes.find((other) => other.id === id);
-	writeNote(note, { text: joinTexts(note.text, text), isGone: false });    // another tab may have brought it back
+	if (!deleted) return;    // another tab has brought it back
+	writeNote(notebook.notes.find((note) => note.id === deleted), { isGone: false });
 }
 
 // --- Showing them ---
@@ -109,13 +119,14 @@ function showNotes() {
 	if (openNote) {
 		const now = notebook.notes.find((note) => note.id === openNote.id);
 		if (now.isGone) {
-			keepForUndo(openNote, " in another tab");
+			offerUndo(now, " in another tab");
 			editNote(null);
 		} else {
 			openNote = now;
 			fillCard();
 		}
 	}
+	if (deleted && notesNow().some((note) => note.id === deleted)) endUndo();
 	listNotes();
 	redraw();
 }
@@ -158,12 +169,14 @@ function editNote(note) {
 		fillCard();
 		placeNoteCard();
 		if (isNarrow()) moveOutOfCard(note);
-		byId("note-text").focus({ preventScroll: true });
+		const box = byId("note-text");
+		box.focus({ preventScroll: true });
+		box.setSelectionRange(box.value.length, box.value.length);
 	}
 	redraw();
 }
 
-// Leaves the box alone when it has the note's words already, as setting them would move the cursor.
+// Keeps the cursor where it is, as the note may be open and being typed in.
 function fillCard() {
 	byId("note-title").textContent = "Note " + openNote.number;
 	const box = byId("note-text");

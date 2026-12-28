@@ -4,7 +4,8 @@
 //
 // A notebook is {next, notes}. A note is {id, number, x, y, text, isGone, turns}. `turns` says how many changes of
 // each tab are in it, so that of two copies it is known whether one follows from the other or both were changed
-// apart. A deleted note stays in the notebook as one that `isGone`, so that no other tab brings it back.
+// apart. A deleted note stays in the notebook as one that `isGone`, so that no other tab brings it back by itself,
+// and with its words, so that whichever tab is asked to bring it back has them all.
 
 function newId() {
 	// In the order they were made, as far as a clock can say.
@@ -56,8 +57,7 @@ function joinNotes(one, other) {
 	const number = Math.max(one.number, other.number);
 	if (isAhead(one, other) !== isAhead(other, one)) return { ...(isAhead(one, other) ? one : other), number, turns };
 	// Changed apart. No words are dropped, but a deleted note stays deleted.
-	const isGone = one.isGone || other.isGone;
-	return { ...one, number, turns, isGone, text: isGone ? "" : joinTexts(one.text, other.text) };
+	return { ...one, number, turns, isGone: one.isGone || other.isGone, text: joinTexts(one.text, other.text) };
 }
 
 function joinTexts(one, other) {

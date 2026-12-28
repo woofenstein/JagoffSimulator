@@ -66,7 +66,7 @@ export class Store {
 class Element {
 	constructor(tag, id = "") {
 		Object.assign(this, { tagName: tag, id, className: "", children: [], listeners: {}, attributes: {}, dataset: {}, hidden: false,
-			value: "", checked: true, disabled: false, selectionStart: 0, selectionEnd: 0, words: "", style: { setProperty() {} } });
+			checked: true, disabled: false, selectionStart: 0, selectionEnd: 0, words: "", written: "", style: { setProperty() {} } });
 		const names = new Set();
 		this.classList = {
 			add: (name) => names.add(name),
@@ -82,6 +82,15 @@ class Element {
 	set textContent(text) {
 		this.words = String(text);
 		this.children = [];
+	}
+	// As in a browser, new words in a box put the cursor at their end.
+	get value() {
+		return this.written;
+	}
+	set value(text) {
+		if (text === this.written) return;
+		this.written = text;
+		this.setSelectionRange(text.length, text.length);
 	}
 	append(...added) {
 		this.children.push(...added.map((child) => (typeof child === "string" ? Object.assign(new Element("#text"), { words: child }) : child)));
@@ -133,7 +142,7 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 	const boxes = {
 		panel: () => [0, 0, isNarrow() ? window.innerWidth : 340, isNarrow() ? 150 : window.innerHeight],
 		"panel-head": () => [0, 0, window.innerWidth, 170],
-		note: () => [8, 30, isNarrow() ? window.innerWidth - 16 : 300, 260],
+		note: () => [8, 30, isNarrow() ? window.innerWidth - 16 : 300, elements["note-warning"]?.hidden === false ? 330 : 260],
 		drive: () => [40, 36, isNarrow() ? window.innerWidth - 42 : 300, 120],
 	};
 	const document = {
@@ -230,7 +239,7 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 			return done;
 		},
 		type(id, text) {
-			Object.assign(elements[id], { value: text, selectionStart: text.length, selectionEnd: text.length });
+			elements[id].value = text;
 			elements[id].fire("input");
 			page.draw();
 		},
