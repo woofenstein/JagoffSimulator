@@ -1,0 +1,612 @@
+extends GutTest
+## The checks of the map, each on a copy of the small map changed in one way.
+
+const SMALL := "res://test/fixtures/map_small"
+const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
+	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry"]
+const LATER: Array[StringName] = [&"local_streets", &"landmarks_dry"]
+
+var _small: BuiltMap    # as it is, with heights
+var _files: Dictionary    # the map file, to be changed
+var _tables: Dictionary    # the reference table, likewise
+
+func before_all() -> void:
+	_small = MapBuild.build(SMALL)
+
+func before_each() -> void:
+	_files = {}
+	for file in MapData.FILES:
+		_files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
+	_tables = {}
+	for file: String in MapReference.FILES + (["heights"] as Array[String]):
+		_tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/reference/%s.json" % [SMALL, file]))
+
+func _build(with_heights: bool = false) -> BuiltMap:
+	var ref := MapReference.from_tables(_tables, FileAccess.get_file_as_bytes(SMALL + "/reference/heights.bin"))
+	return MapBuild.build_from(MapData.from_tables(_files, ref), ref, with_heights)
+
+func _built(with_heights: bool = false) -> BuiltMap:
+	var built := _build(with_heights)
+	assert_eq(built.data.errors, PackedStringArray())
+	return built
+
+func _result(built: BuiltMap, check: StringName, round_number: int = 1) -> Dictionary:
+	for result in MapChecks.run(built, round_number):
+		if result["id"] == check:
+			return result
+	fail_test("there is no result for %s" % check)
+	return {}
+
+## The changed map's result for one check.
+func _check(check: StringName, with_heights: bool = false) -> Dictionary:
+	return _result(_built(with_heights), check)
+
+## Asserts that a check fails on just these entries, in this order, each given as [key, words it must have ...].
+func _assert_fails(result: Dictionary, entries: Array) -> void:
+	assert_eq(result["state"], "fail", str(result))
+	_assert_entries(result, entries)
+
+func _assert_entries(result: Dictionary, entries: Array) -> void:
+	assert_eq(result["entries"].size(), entries.size(), str(result["entries"]))
+	for i in mini(result["entries"].size(), entries.size()):
+		assert_string_starts_with(result["entries"][i], entries[i][0] + ": ")
+		for words: String in entries[i].slice(1):
+			assert_string_contains(result["entries"][i], words)
+
+func _assert_passes(result: Dictionary) -> void:
+	assert_eq(result["state"], "pass", str(result))
+	assert_eq(result["entries"], PackedStringArray())
+
+func _of(list: Array, id: String) -> Dictionary:
+	for entry: Dictionary in list:
+		if entry["id"] == id:
+			return entry
+	fail_test("the small map has no %s" % id)
+	return {}
+
+func _road(id: String) -> Dictionary:
+	return _of(_files["roads"], id)
+
+func _area(id: String) -> Dictionary:
+	return _of(_files["areas"], id)
+
+func _anchor(id: String) -> Dictionary:
+	return _of(_files["map"]["anchors"], id)
+
+func _row(table: String, id: String) -> Dictionary:
+	return _of(_tables[table]["items"], id)
+
+## [latitude, longitude] of a place given in real metres from the origin.
+func _ll(real: Vector2) -> Array:
+	return [40.0 - rad_to_deg(real.y / MapGeo.EARTH_RADIUS_M), -80.0 + rad_to_deg(real.x / (MapGeo.EARTH_RADIUS_M * cos(deg_to_rad(40.0))))]
+
+func _add_anchor(id: String, real: Vector2, move: Vector2 = Vector2.ZERO) -> void:
+	var anchor := {"id": id, "name": id.capitalize(), "kind": "landmark", "ref": "hand", "real": _ll(real), "height_real_m": 200.0,
+		"source": "hand: made up for the test"}
+	if move != Vector2.ZERO:
+		anchor["move"] = {"dx": move.x, "dz": move.y, "reason": "made up for the test"}
+	_files["map"]["anchors"].append(anchor)
+
+func _except(check: String, entry: String, reason: String = "made up for the test") -> void:
+	_files["map"]["exceptions"].append({"check": check, "entry": entry, "reason": reason})
+
+# --- The whole ---
+
+func test_the_small_map_passes_every_live_check() -> void:
+	var results := MapChecks.run(_small, 1)
+	assert_eq(results.map(func(r: Dictionary) -> StringName: return r["id"]), LIVE + LATER)
+	for result in results:
+		assert_eq(result["state"], "later" if LATER.has(result["id"]) else "pass", str(result))
+		assert_eq(result["entries"], PackedStringArray(), str(result["id"]))
+		assert_eq(result["notes"], PackedStringArray(), str(result["id"]))
+		assert_ne(result["message"], "")
+	assert_eq(_small.data.exceptions.size(), 0)
+
+func test_round_1_reports_local_streets_as_later() -> void:
+	assert_eq(_result(_small, &"local_streets")["state"], "later")
+	assert_eq(_result(_small, &"landmarks_dry")["state"], "later")
+
+func test_from_round_2_a_check_that_is_not_written_fails_and_does_not_pass() -> void:
+	_assert_fails(_result(_small, &"local_streets", 2), [["check", "not written"]])
+	_assert_fails(_result(_small, &"landmarks_dry", 2), [["check", "not written"]])
+
+func test_every_entry_has_a_key_of_its_own() -> void:
+	for road: Dictionary in _files["roads"]:
+		road.erase("joins")
+		road.erase("passes")
+		road.erase("spans")
+	_road("main_st")["points_real"][5] = [40.4, -79.5]    # far away, across much of the map
+	for area: Dictionary in _files["areas"]:
+		area["main_street"] = "no_road"
+		area.erase("outline_real")
+		area["members"] = ["nb:Downtown"]
+	var faults := 0
+	for result in MapChecks.run(_built(true), 1):
+		var keys := {}
+		for entry: String in result["entries"]:
+			assert_string_contains(entry, ": ")
+			keys[entry.get_slice(": ", 0)] = true
+		assert_eq(keys.size(), result["entries"].size(), str(result["entries"]))
+		faults += int(result["state"] == "fail")
+	assert_gt(faults, 6)
+
+# --- well_formed and exceptions ---
+
+func test_a_map_file_that_does_not_load_fails_every_live_check() -> void:
+	_road("bridge_st")["kind"] = "canal"
+	var built := _build()
+	for result in MapChecks.run(built, 1):
+		if result["id"] == &"well_formed":
+			assert_eq(result["state"], "fail")
+			assert_eq(result["entries"], built.data.errors)
+			assert_string_contains(result["entries"][0], "bridge_st")
+		elif LATER.has(result["id"]):
+			assert_eq(result["state"], "later")
+		else:
+			_assert_fails(result, [["map file", "did not load"]])
+
+func test_a_fault_in_the_reference_table_is_a_fault_of_the_map() -> void:
+	_row("neighborhoods", "nb:Downtown")["touches"] = ["nb:Nowhere"]
+	var result := _result(_build(), &"well_formed")
+	assert_eq(result["state"], "fail")
+	assert_eq(result["entries"].size(), 1)
+	assert_string_contains(result["entries"][0], "nb:Nowhere")
+
+func test_nothing_can_be_excepted_on_a_map_that_does_not_load() -> void:
+	_road("bridge_st")["kind"] = "canal"
+	_except("dry", "map file")
+	var built := _build()
+	assert_eq(_result(built, &"dry")["state"], "fail")
+	assert_eq(_result(built, &"well_formed")["entries"], built.data.errors, "nor is an exception blamed for matching nothing")
+
+func test_an_exception_turns_a_failure_into_excepted_and_is_listed() -> void:
+	_road("bridge_st").erase("passes")
+	_except("crossings", "main_st x bridge_st", "the bridge is drawn next week")
+	var built := _built()
+	var result := _result(built, &"crossings")
+	assert_eq(result["state"], "excepted")
+	_assert_entries(result, [["main_st x bridge_st", "Main Street and Bridge Street meet", "exception: the bridge is drawn next week"]])
+	_assert_passes(_result(built, &"well_formed"))
+
+func test_a_failure_without_an_exception_still_fails_beside_one_that_has_one() -> void:
+	_area("the_hill")["main_street"] = "no_road"
+	_area("southview")["main_street"] = "no_road"
+	_except("room", "the_hill", "not drawn yet")
+	var result := _check(&"room")
+	_assert_fails(result, [["the_hill", "exception: not drawn yet"], ["southview"]])
+	assert_false(result["entries"][1].contains("exception"))
+	assert_string_contains(result["message"], "1 wrong, 1 listed as an exception")
+
+func test_an_exception_that_matches_nothing_fails() -> void:
+	_except("room", "the_hill")
+	_except("reach", "the_hill")
+	_except("rooom", "the_hill")
+	_area("the_hill")["main_street"] = "no_road"
+	var built := _built()
+	assert_eq(_result(built, &"room")["state"], "excepted")
+	_assert_fails(_result(built, &"well_formed"), [["exception reach / the_hill", "matches nothing"],
+		["exception rooom / the_hill", "no check called rooom"]])
+
+func test_an_exception_must_have_the_whole_key() -> void:
+	_road("bridge_st").erase("passes")
+	_except("crossings", "main_st")
+	var built := _built()
+	assert_eq(_result(built, &"crossings")["state"], "fail")
+	_assert_fails(_result(built, &"well_formed"), [["exception crossings / main_st"]])
+
+# --- places_present ---
+
+func test_a_place_that_is_missing_or_at_another_level_is_named() -> void:
+	_files["map"]["required_places"].append({"name": "Oakland", "level": "full"})
+	_area("southview")["level"] = "recognizable"
+	_assert_fails(_check(&"places_present"), [["Southview", "marked recognizable", "must be suburb"], ["Oakland", "no area", "full"]])
+
+func test_a_neighborhood_in_no_area_or_in_two_is_named() -> void:
+	_area("the_hill")["members"] = ["nb:Lower Hill", "nb:Downtown"]
+	_assert_fails(_check(&"places_present"), [["nb:Downtown", "2 times", "Downtown and The Hill"], ["nb:Upper Hill", "in no area"]])
+
+# --- links_present ---
+
+func test_a_link_that_no_span_carries_is_named() -> void:
+	_road("bridge_st").erase("spans")
+	_assert_fails(_check(&"links_present"), [["south_bridge", "South Bridge", "no bridge or tunnel on Bridge Street"]])
+
+func test_a_link_whose_span_is_of_another_kind_is_named() -> void:
+	_road("tunnel_rd")["spans"][0]["kind"] = "bridge"
+	_assert_fails(_check(&"links_present"), [["southview_tunnel", "it is a tunnel", "Tunnel Road as a bridge"]])
+
+func test_a_link_must_lead_somewhere_at_both_ends() -> void:
+	_road("bridge_st")["spans"][0]["to"] = 3    # the road's end, where Tunnel Road is joined
+	_assert_passes(_check(&"links_present"))
+	_road("tunnel_rd").erase("joins")
+	_assert_fails(_check(&"links_present"), [["south_bridge", "leads nowhere at its end at (", "Bridge Street stops there"]])
+	_road("bridge_st")["spans"][0]["from"] = 0    # where North Parkway is joined
+	_assert_fails(_check(&"links_present"), [["south_bridge", "leads nowhere at its end at ("]])
+	_road("bridge_st").erase("joins")
+	_assert_fails(_check(&"links_present"), [["south_bridge", "leads nowhere at either end"]])
+
+func test_a_link_between_two_anchors_needs_both() -> void:
+	_files["map"]["links"].append({"id": "incline", "name": "The Incline", "kind": "incline", "anchors": ["the_point", "the_overlook"]})
+	_assert_passes(_check(&"links_present"))
+	_files["map"]["links"][2]["anchors"] = ["the_point"]
+	_assert_fails(_check(&"links_present"), [["incline", "1 of its two ends"]])
+
+# --- reachable ---
+
+func test_an_area_with_no_way_from_downtown_is_named_and_why() -> void:
+	_road("tunnel_rd").erase("joins")
+	_assert_fails(_check(&"reachable"), [["southview", "not joined to each other"]])
+	_anchor("southview_centre")["routable"] = false
+	_area("the_hill")["centre"] = "the_overlook"
+	_assert_fails(_check(&"reachable"), [["the_hill", "no road is within 150 m of the anchor the_overlook (The Overlook)"],
+		["southview", "southview_centre (Southview) is not marked routable"]])
+
+func test_when_no_drive_can_start_downtown_that_is_said_once() -> void:
+	_anchor("downtown_centre")["routable"] = false
+	_assert_fails(_check(&"reachable"), [["downtown_centre", "not marked routable"]])
+	_anchor("downtown_centre")["id"] = "town"
+	_area("downtown")["centre"] = "town"
+	_files["map"]["targets"] = []
+	_assert_fails(_check(&"reachable"), [["downtown_centre", "no anchor downtown_centre"]])
+
+# --- slopes ---
+
+func test_a_road_over_its_cap_is_named_with_the_place() -> void:
+	_road("main_st")["y_overrides"] = {"1": 0.0, "2": 90.0}
+	var result := _check(&"slopes", true)
+	assert_eq(result["state"], "fail")
+	assert_string_starts_with(result["entries"][0], "main_st: Main Street climbs at ")
+	assert_string_contains(result["entries"][0], "% at (")
+	assert_string_contains(result["entries"][0], "may climb at 15 %")
+	_except("slopes", "main_st", "the slope alone")
+	assert_eq(_check(&"slopes", true)["state"], "fail", "how deep it is filled has a key of its own")
+	_except("slopes", "main_st cut", "and the fill")
+	assert_eq(_check(&"slopes", true)["state"], "excepted")
+
+func test_a_steep_piece_too_short_for_the_profile_is_said_to_be_one() -> void:
+	# Two heights a metre and a half apart along the road, which a profile every 25 m passes over.
+	var points: Array = _road("southview_rd")["points_real"]
+	points.insert(1, _ll(MapGeo.to_real(points[0][0], points[0][1], 40.0, -80.0) + Vector2(100.0, 0.0)))
+	points.insert(2, _ll(MapGeo.to_real(points[0][0], points[0][1], 40.0, -80.0) + Vector2(104.0, 0.0)))
+	_road("southview_rd")["y_overrides"] = {"1": 5.0, "2": 6.0}
+	_assert_fails(_check(&"slopes", true), [["southview_rd", "Southview Road climbs at ", "two heights given too near each other"]])
+
+func test_a_road_cut_or_filled_past_its_limit_is_named_with_the_place() -> void:
+	_road("southview_rd")["y_overrides"] = {"1": 25.0}
+	_road("southview_rd").erase("joins")
+	_assert_fails(_check(&"slopes", true), [["southview_rd cut", "Southview Road", "above the ground at (", "near Southview", "may be 6 m"]])
+
+func test_a_junction_that_is_not_level_is_named_with_the_step() -> void:
+	_road("highland_ave")["y_overrides"] = {"0": 32.0}
+	_road("main_st")["y_overrides"] = {"4": 30.0}
+	_assert_fails(_check(&"slopes", true), [["main_st x highland_ave", "Main Street and Highland Avenue join at (", "2.0 m higher"]])
+
+func test_a_road_high_over_the_bank_of_a_river_is_a_note_and_no_failure() -> void:
+	_road("main_st")["y_overrides"] = {"0": 10.2}
+	var result := _check(&"slopes", true)
+	_assert_passes(result)
+	assert_eq(result["notes"].size(), 1, str(result["notes"]))
+	if result["notes"].size() == 1:
+		assert_string_starts_with(result["notes"][0], "main_st: Main Street stands on a bank by the river, 10.0 m above the ground at (")
+		assert_string_contains(result["notes"][0], "near The Point")
+		assert_string_contains(result["notes"][0], "shaped in the next stage")
+
+func test_without_heights_the_slopes_fail_and_say_why() -> void:
+	_except("slopes", "main_st")
+	var built := _built(false)
+	_assert_fails(_result(built, &"slopes"), [["heights", "without heights"]])
+	_assert_passes(_result(built, &"well_formed"))
+
+# --- targets ---
+
+func test_what_a_drive_may_take() -> void:
+	var about := {"about_s": 180.0, "max_s": 240.0}
+	var window := {"min_s": 60.0, "max_s": 240.0}
+	var any := MapFindings.Takes.ANY
+	var room := MapFindings.Takes.ROOM
+	var none := MapFindings.Takes.NONE
+	for case: Array in [
+		[about, 143.9, any], [about, 144.0, null], [about, 180.0, null], [about, 216.0, null], [about, 216.1, room],
+		[about, 240.0, room], [about, 240.1, none], [about, INF, none],
+		[window, 59.9, any], [window, 60.0, null], [window, 240.0, null], [window, 240.1, any], [window, INF, any],
+		[{"about_s": 100.0}, 79.9, any], [{"about_s": 100.0}, 120.0, null], [{"about_s": 100.0}, 120.1, any],
+		[{"about_s": 100.0, "min_s": 90.0}, 85.0, any], [{"about_s": 100.0, "max_s": 110.0}, 110.0, null],
+		[{"about_s": 100.0, "max_s": 110.0}, 115.0, none],
+		[{"min_s": 60.0}, 59.0, any], [{"min_s": 60.0}, 6000.0, null], [{"min_s": 60.0}, INF, any],
+		[{"max_s": 60.0}, 1.0, null], [{"max_s": 60.0}, 61.0, any]]:
+		var verdict := MapRoadChecks.judge_time(case[1], case[0])
+		assert_eq(verdict.get("takes"), case[2], str(case))
+
+func test_a_target_with_no_route_fails_and_names_both_places() -> void:
+	_files["map"]["targets"].append({"from": "downtown_centre", "to": "the_overlook", "max_s": 100.0})
+	_road("highland_ave").erase("joins")
+	_road("north_parkway").erase("joins")
+	_assert_fails(_check(&"targets"), [
+		["downtown_centre > highland_park_entrance", "Downtown to Highland Park entrance by main streets only has no way by road", "not joined"],
+		["downtown_centre > the_overlook", "Downtown to The Overlook has no way by road", "no road is within 150 m"]])
+
+func test_two_targets_with_the_same_ends_have_keys_of_their_own() -> void:
+	_files["map"]["targets"].append({"from": "downtown_centre", "to": "highland_park_entrance", "max_s": 10.0})
+	_files["map"]["targets"][0]["about_s"] = 100.0
+	_assert_fails(_check(&"targets"), [["downtown_centre > highland_park_entrance by main", "about 100 s (80 to 120 s)"],
+		["downtown_centre > highland_park_entrance by any", "10 s or less"]])
+
+const HIGHLAND := "downtown_centre > highland_park_entrance"
+
+## The small map with a city so large that the drive to Highland Park takes about this long.
+func _take(city_factor: float, seconds: float) -> void:
+	_files["map"]["condense"]["city_factor"] = city_factor
+	assert_almost_eq(_built().roads.drive_time(&"downtown_centre", &"highland_park_entrance", [&"main"]), seconds, 2.0)
+
+func test_highland_park_at_230_s_passes_only_with_a_room_exception() -> void:
+	_take(0.561, 230.0)
+	_assert_fails(_check(&"targets"), [[HIGHLAND, "Downtown to Highland Park entrance", "about 180 s (144 to 216 s)", "up to 240 s"]])
+	_except("targets", HIGHLAND, "the mushroom farm")
+	var built := _built()
+	assert_eq(_result(built, &"targets")["state"], "fail", "a reason that is not room")
+	assert_false(_result(built, &"targets")["entries"][0].contains("mushroom"))
+	_assert_passes(_result(built, &"well_formed"))
+	_files["map"]["exceptions"][0]["reason"] = "Room: Bloomfield needs its four blocks"
+	var result := _check(&"targets")
+	assert_eq(result["state"], "excepted")
+	_assert_entries(result, [[HIGHLAND, "exception: Room: Bloomfield needs its four blocks"]])
+
+func test_highland_park_at_250_s_fails_even_with_one() -> void:
+	_take(0.631, 250.0)
+	_except("targets", HIGHLAND, "room")
+	var built := _built()
+	_assert_fails(_result(built, &"targets"), [[HIGHLAND, "never take more than 240 s"]])
+	_assert_passes(_result(built, &"well_formed"))
+
+func test_a_range_that_is_missed_takes_any_exception() -> void:
+	_files["map"]["targets"] = [{"from": "downtown_centre", "to": "southview_centre", "min_s": 1000.0, "max_s": 2000.0}]
+	_assert_fails(_check(&"targets"), [["downtown_centre > southview_centre", "1000 to 2000 s"]])
+	_except("targets", "downtown_centre > southview_centre", "it keeps its place")
+	assert_eq(_check(&"targets")["state"], "excepted")
+
+# --- reach ---
+
+func test_an_anchor_a_road_and_an_outline_past_7000_m_are_named() -> void:
+	_add_anchor("far_off", Vector2(0.0, -30000.0))
+	_road("main_st")["points_real"][5] = [40.011, -79.6]
+	_area("southview")["outline_real"][2] = _ll(Vector2(0.0, 30000.0))
+	_assert_fails(_check(&"reach"), [["anchor far_off", "Far Off is ", "7000 m"], ["area southview", "outline of Southview", "points are past"],
+		["road main_st", "Main Street is ", "points are past"]])
+
+func test_a_place_just_within_7000_m_is_near_enough() -> void:
+	var warp := _built().warp
+	var real := 7000.0
+	while warp.to_game(Vector2(0.0, -real)).length() < 6999.0:
+		real += 1.0
+	_add_anchor("near_enough", Vector2(0.0, -real))
+	_assert_passes(_check(&"reach"))
+	_files["map"]["anchors"].back()["real"] = _ll(Vector2(0.0, -real - 10.0))
+	_assert_fails(_check(&"reach"), [["anchor near_enough"]])
+
+# --- river_floor ---
+
+func test_a_river_that_a_hand_move_narrows_is_named_by_the_nearest_anchor() -> void:
+	_add_anchor("south_shore", Vector2(3400.0, 1570.0), Vector2(0.0, 60.0))
+	var result := _check(&"river_floor")
+	_assert_fails(result, [["south_shore", "m wide at (", "near South Shore", "must be 150 m", "the worst of "]])
+	var least := INF
+	for width in _built().warp.channel_widths():
+		least = minf(least, width["width_game"])
+	assert_string_contains(result["entries"][0], "%.1f m wide" % least)
+
+func test_a_narrow_river_past_the_edge_of_the_city_does_not_count() -> void:
+	for sector: Dictionary in _files["map"]["condense"]["sectors"]:
+		sector["city_radius_real_m"] = 3000.0
+	_files["map"]["condense"]["sectors"].reverse()    # their order in the file makes no difference
+	_add_anchor("bend", Vector2(4259.0, 2030.0), Vector2(0.0, 60.0))
+	var built := _built()
+	assert_true(built.warp.channel_widths().any(func(w: Dictionary) -> bool: return w["width_game"] < 140.0))
+	_assert_passes(_result(built, &"river_floor"))
+	for sector: Dictionary in _files["map"]["condense"]["sectors"]:
+		sector["city_radius_real_m"] = 7000.0
+	assert_eq(_check(&"river_floor")["state"], "fail")
+
+func test_a_move_that_carries_the_point_off_is_named() -> void:
+	_anchor("the_point")["move"] = {"dx": 0.4, "dz": 0.0, "reason": "made up for the test"}
+	_assert_passes(_check(&"river_floor"))
+	_anchor("the_point")["move"]["dx"] = 2.0
+	_assert_fails(_check(&"river_floor"), [["the Point", "2.0 m", "0.5 m"]])
+
+# --- bearings ---
+
+func test_an_anchor_swung_more_than_15_degrees_is_named() -> void:
+	_add_anchor("swung", Vector2(0.0, -1600.0), Vector2(290.0, 0.0))
+	_assert_fails(_check(&"bearings"), [["swung", "Swung", "20 degrees", "really at 0 degrees", "15 is the limit"]])
+	_files["map"]["anchors"].back()["move"]["dx"] = -290.0
+	_assert_fails(_check(&"bearings"), [["swung", "340 degrees"]])
+	_files["map"]["anchors"].back()["move"]["dx"] = -190.0
+	_assert_passes(_check(&"bearings"))
+
+func test_an_anchor_800_m_from_the_point_is_not_held_to_the_bearing_limit() -> void:
+	_add_anchor("near_by", Vector2(0.0, -800.0), Vector2(290.0, 0.0))
+	var built := _built()
+	assert_gt(MapGeo.bearing_deg(built.anchors_game[&"near_by"]), 30.0)
+	_assert_passes(_result(built, &"bearings"))
+
+# --- touching ---
+
+func _shift_area(built: BuiltMap, area: StringName, by: Vector2) -> void:
+	var moved: Array[PackedVector2Array] = []
+	for ring: PackedVector2Array in built.areas_game[area]:
+		moved.append(Transform2D(0.0, by) * ring)
+	built.areas_game[area] = moved
+
+func test_areas_that_touch_in_the_table_must_come_within_5_m() -> void:
+	var built := _built()
+	_shift_area(built, &"highland_park", Vector2(4.5, 0.0))
+	_assert_passes(_result(built, &"touching"))
+	_shift_area(built, &"highland_park", Vector2(16.0, 0.0))
+	_assert_fails(_result(built, &"touching"), [["the_hill x highland_park", "The Hill and Highland Park touch in reality", "m apart", "5 m is the limit"]])
+
+func test_the_members_of_one_area_need_not_touch_on_the_map() -> void:
+	var built := _built()
+	var rings: Array[PackedVector2Array] = built.areas_game[&"the_hill"]
+	assert_eq(rings.size(), 2)
+	# Lower Hill still touches Downtown, and Upper Hill Highland Park, with 20 m between the two of them.
+	rings[0] = Transform2D(0.0, Vector2(-20.0, 0.0)) * rings[0]
+	_assert_passes(_result(built, &"touching"))
+
+func test_a_neighborhood_in_no_area_touches_nothing() -> void:
+	_files["areas"].remove_at(2)    # Highland Park
+	_assert_passes(_check(&"touching"))
+
+## Southview as a suburb of the table, moved to `gap` real metres east of Downtown.
+func _put_southview_by_downtown(gap: float) -> void:
+	var downtown: Array = _row("neighborhoods", "nb:Downtown")["outline"]
+	var east := -INF
+	for p: Array in downtown:
+		east = maxf(east, MapGeo.to_real(p[0], p[1], 40.0, -80.0).x)
+	_row("neighborhoods", "nb:Lower Hill")["touches"] = []
+	_row("neighborhoods", "nb:Downtown")["touches"] = []
+	_row("neighborhoods", "nb:Upper Hill")["touches"] = []
+	var x := east + gap
+	_row("municipalities", "mu:Southview")["outline"] = [_ll(Vector2(x, -400.0)), _ll(Vector2(x + 500.0, -400.0)), _ll(Vector2(x + 500.0, 300.0)),
+		_ll(Vector2(x, 300.0)), _ll(Vector2(x, -400.0))]
+	_area("southview").erase("outline_real")
+	_area("southview")["members"] = ["mu:Southview"]
+	_files["areas"].remove_at(1)    # The Hill, on whose ground Southview now is
+
+func test_a_suburb_that_borders_the_city_must_come_within_12_m() -> void:
+	_put_southview_by_downtown(20.0)
+	var built := _built()
+	_assert_passes(_result(built, &"touching"))
+	_shift_area(built, &"southview", Vector2(30.0, 0.0))
+	_assert_fails(_result(built, &"touching"), [["downtown x southview", "Downtown and Southview touch in reality", "12 m is the limit"]])
+
+func test_a_suburb_more_than_30_m_from_the_city_does_not_border_it() -> void:
+	_put_southview_by_downtown(35.0)
+	var built := _built()
+	_shift_area(built, &"southview", Vector2(30.0, 0.0))
+	_assert_passes(_result(built, &"touching"))
+
+# --- no_folds ---
+
+func test_ground_that_a_hand_move_folds_is_named_by_the_nearest_anchor() -> void:
+	_add_anchor("pushed", Vector2(3000.0, -4500.0), Vector2(300.0, 0.0))
+	_add_anchor("held", Vector2(3300.0, -4500.0))
+	var built := _built()
+	assert_gt(built.warp.folds(100.0).size(), 0)
+	var result := _result(built, &"no_folds")
+	assert_eq(result["state"], "fail")
+	for entry: String in result["entries"]:
+		assert_string_contains(entry, "folded over at (")
+		assert_true(entry.begins_with("pushed: ") or entry.begins_with("held: "), entry)
+
+# --- room ---
+
+func test_a_full_neighborhood_needs_400_m_of_its_main_street() -> void:
+	_area("downtown")["main_street"] = "highland_ave"
+	_area("highland_park")["level"] = "full"
+	_assert_fails(_check(&"room"), [["downtown", "Highland Avenue runs 0 m inside Downtown", "must run 400 m"]])
+
+func test_the_main_street_of_any_area_must_be_a_road() -> void:
+	_area("southview")["main_street"] = "south_st"
+	_assert_fails(_check(&"room"), [["southview", "Southview", "south_st", "no such road"]])
+
+func test_a_recognizable_area_may_have_a_short_main_street() -> void:
+	_area("the_hill")["main_street"] = "southview_rd"
+	_assert_passes(_check(&"room"))
+
+func test_downtown_must_go_500_m_inland() -> void:
+	_area("downtown").erase("members")
+	_area("downtown")["outline_real"] = [_ll(Vector2(0.0, 0.0)), _ll(Vector2(900.0, -300.0)), _ll(Vector2(900.0, 0.0))]
+	_assert_fails(_check(&"room"), [["downtown depth", "Downtown goes 474 m inland", "must go 500 m"]])
+	_area("downtown")["id"] = "town"
+	_assert_fails(_check(&"room"), [["downtown depth", "there is no area with the id downtown"]])
+
+func test_a_line_is_measured_inside_several_rings_and_only_once() -> void:
+	var square := func(x: float, wide: float) -> PackedVector2Array:
+		return PackedVector2Array([Vector2(x, -10.0), Vector2(x + wide, -10.0), Vector2(x + wide, 10.0), Vector2(x, 10.0), Vector2(x, -10.0)])
+	var line := PackedVector2Array([Vector2(-50.0, 0.0), Vector2(30.0, 0.0), Vector2(200.0, 0.0), Vector2(200.0, 50.0)])
+	for case: Array in [[[], 0.0], [[[0.0, 20.0]], 20.0], [[[0.0, 20.0], [40.0, 60.0]], 80.0], [[[0.0, 20.0], [10.0, 20.0]], 30.0],
+		[[[0.0, 20.0], [20.0, 20.0]], 40.0], [[[190.0, 20.0]], 20.0], [[[-100.0, 400.0]], 260.0], [[[500.0, 20.0]], 0.0]]:
+		var rings: Array[PackedVector2Array] = []
+		for ring: Array in case[0]:
+			rings.append(square.call(ring[0], ring[1]))
+		assert_almost_eq(MapOutlines.length_inside(line, rings), case[1], 0.01, str(case))
+
+func test_how_far_two_lines_are_apart() -> void:
+	var a: Array[PackedVector2Array] = [PackedVector2Array([Vector2(0.0, 0.0), Vector2(100.0, 0.0)])]
+	for case: Array in [[Vector2(50.0, 7.0), Vector2(50.0, 90.0), 7.0], [Vector2(50.0, -20.0), Vector2(50.0, 20.0), 0.0],
+		[Vector2(103.0, 4.0), Vector2(200.0, 4.0), 5.0], [Vector2(-50.0, 30.0), Vector2(150.0, 30.0), 30.0]]:
+		var b: Array[PackedVector2Array] = [PackedVector2Array([case[0], case[1]])]
+		assert_almost_eq(MapOutlines.gap(a, b), case[2], 0.001, str(case))
+		assert_true(MapOutlines.any_within(a, b, case[2] + 0.01), str(case))
+		if case[2] > 0.0:
+			assert_false(MapOutlines.any_within(a, b, case[2] - 0.01), str(case))
+
+# --- crossings ---
+
+func test_an_undeclared_crossing_is_named_with_the_place() -> void:
+	_road("bridge_st").erase("passes")
+	_assert_fails(_check(&"crossings"), [["main_st x bridge_st", "Main Street and Bridge Street meet at (", "declare a join or a pass"]])
+
+func test_a_join_that_makes_no_junction_is_named() -> void:
+	_road("southview_rd")["joins"].append({"with": "main_st"})
+	_assert_fails(_check(&"crossings"), [["main_st x southview_rd", "declared joined, and never meet"]])
+
+func test_a_road_that_meets_itself_is_named() -> void:
+	_road("southview_rd")["points_real"].append_array([[39.960, -79.976], [39.960, -79.985], [39.970, -79.985]])
+	_assert_fails(_check(&"crossings"), [["southview_rd x southview_rd", "Southview Road meets itself at (", "split it in two"]])
+
+func test_two_roads_that_meet_twice_make_one_entry_with_the_count() -> void:
+	_road("southview_rd")["points_real"].append_array([[39.960, -79.976], [39.972, -79.99]])
+	_road("tunnel_rd").erase("spans")
+	_road("southview_rd").erase("joins")
+	_assert_fails(_check(&"crossings"), [["tunnel_rd x southview_rd", "one of 2 such places"], ["southview_rd x southview_rd"]])
+
+# --- build_time ---
+
+func test_a_build_of_more_than_120_s_fails() -> void:
+	var built := _built()
+	built.build_seconds = 120.0
+	_assert_passes(_result(built, &"build_time"))
+	built.build_seconds = 131.0
+	_assert_fails(_result(built, &"build_time"), [["build", "131 s", "120 s"]])
+
+# --- dry ---
+
+func test_a_road_through_the_river_without_a_bridge_is_named() -> void:
+	_road("bridge_st").erase("spans")
+	_assert_fails(_check(&"dry"), [["bridge_st", "Bridge Street is in the river at (", "near South Bridge", "m from the shore"]])
+
+func test_a_bridge_must_reach_the_shore() -> void:
+	_road("bridge_st")["points_real"][1] = [39.9905, -79.98]    # out over the water
+	_assert_fails(_check(&"dry"), [["bridge_st", "Bridge Street is in the river"]])
+
+func test_a_road_may_stray_a_metre_over_the_shore_and_no_more() -> void:
+	var built := _built()
+	var road := built.roads.roads[0]
+	var at := road.at(300.0)
+	var on := (road.at(301.0) - at).normalized()
+	var off := on.orthogonal()
+	for case: Array in [[0.8, "pass"], [1.3, "fail"]]:
+		# Water along 80 m of the road, whose shore is this far past it.
+		var over: float = case[0]
+		var shore := PackedVector2Array([at - on * 40.0 + off * over, at + on * 40.0 + off * over, at + on * 40.0 - off * 100.0,
+			at - on * 40.0 - off * 100.0, at - on * 40.0 + off * over])
+		built.banks_game = [shore]
+		built.islands_game = []
+		assert_eq(_result(built, &"dry")["state"], case[1], str(case))
+	built.islands_game = [built.banks_game[0]]
+	_assert_passes(_result(built, &"dry"))
+
+func test_water_between_two_points_of_a_road_is_found_and_each_stretch_counted() -> void:
+	var built := _built()
+	var road := built.roads.roads[0]
+	var shores: Array[PackedVector2Array] = []
+	for i: int in [5, 9]:
+		assert_gt(road.along[i] - road.along[i - 1], MapRoadChecks.DRY_STEP_M)
+		var middle := (road.line[i - 1] + road.line[i]) / 2.0
+		var on := (road.line[i] - road.line[i - 1]).normalized()
+		var off := on.orthogonal() * 50.0
+		var half := on * (2.0 if i == 5 else 3.0)
+		shores.append(PackedVector2Array([middle - half - off, middle + half - off, middle + half + off, middle - half + off, middle - half - off]))
+	built.banks_game = shores
+	built.islands_game = []
+	_assert_fails(_result(built, &"dry"), [["main_st", "3 m from the shore", "the worst of 2 such places"]])

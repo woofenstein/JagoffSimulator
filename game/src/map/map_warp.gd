@@ -67,23 +67,28 @@ static func make(data: MapData, ref: MapReference) -> MapWarp:
 func radial(d_real: float, bearing_deg: float) -> float:
 	if d_real <= _centre_radius:
 		return _centre_factor * d_real
-	var edge := _sector_edge[0]
-	var outer := _sector_outer[0]
-	var count := _sector_bearing.size()
-	if count > 1:
-		var bearing := fposmod(bearing_deg, 360.0)
-		var next := 0
-		while next < count and _sector_bearing[next] <= bearing:
-			next += 1
-		var last := (next + count - 1) % count
-		next %= count
-		var along := fposmod(bearing - _sector_bearing[last], 360.0) / fposmod(_sector_bearing[next] - _sector_bearing[last], 360.0)
-		edge = lerpf(_sector_edge[last], _sector_edge[next], along)
-		outer = lerpf(_sector_outer[last], _sector_outer[next], along)
-	edge = maxf(edge, _centre_radius)
+	var edge := city_radius(bearing_deg)
 	if d_real <= edge:
 		return _centre_factor * _centre_radius + _city_factor * (d_real - _centre_radius)
-	return _centre_factor * _centre_radius + _city_factor * (edge - _centre_radius) + outer * (d_real - edge)
+	return _centre_factor * _centre_radius + _city_factor * (edge - _centre_radius) + _by_bearing(_sector_outer, bearing_deg) * (d_real - edge)
+
+## Real metres from the origin to the edge of the city on a compass bearing. The river floor holds up to there.
+func city_radius(bearing_deg: float) -> float:
+	return maxf(_by_bearing(_sector_edge, bearing_deg), _centre_radius)
+
+## A figure of the sectors on a bearing: between two of them it goes evenly from the one's to the other's.
+func _by_bearing(of_sectors: PackedFloat64Array, bearing_deg: float) -> float:
+	var count := _sector_bearing.size()
+	if count == 1:
+		return of_sectors[0]
+	var bearing := fposmod(bearing_deg, 360.0)
+	var next := 0
+	while next < count and _sector_bearing[next] <= bearing:
+		next += 1
+	var last := (next + count - 1) % count
+	next %= count
+	var along := fposmod(bearing - _sector_bearing[last], 360.0) / fposmod(_sector_bearing[next] - _sector_bearing[last], 360.0)
+	return lerpf(of_sectors[last], of_sectors[next], along)
 
 ## Where a real place is in the game.
 func to_game(real: Vector2) -> Vector2:

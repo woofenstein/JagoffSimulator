@@ -68,6 +68,21 @@ func test_build_without_heights_has_all_the_rest() -> void:
 	assert_gt(bare.build_seconds, 0.0)
 	assert_gt(_map.build_seconds, 0.0)
 
+func test_build_from_a_loaded_map_takes_a_change_made_after_it_was_read() -> void:
+	var ref := MapReference.load_from(SMALL + "/reference")
+	var data := MapData.load_from(SMALL, ref)
+	var same := MapBuild.build_from(data, ref)
+	assert_eq(same.anchors_game, _map.anchors_game)
+	assert_eq(same.heights.grid(), _map.heights.grid())
+	assert_eq(same.roads.line(&"main_st"), _map.roads.line(&"main_st"))
+	assert_gt(same.build_seconds, 0.0)
+	data.condense["city_factor"] = 0.5
+	var larger := MapBuild.build_from(data, ref, false)
+	assert_null(larger.heights)
+	# Past the centre's 2000 m the city is a quarter larger than at 0.4.
+	var real := data.real_of(&"highland_park_centre").length()
+	assert_almost_eq(larger.anchors_game[&"highland_park_centre"].length(), 1000.0 + 0.5 * (real - 2000.0), 1.0)
+
 ## The small map copied to a folder of its own, with one bit of one file changed.
 func _changed_copy(file: String, from: String, to: String) -> String:
 	_remove(COPY)

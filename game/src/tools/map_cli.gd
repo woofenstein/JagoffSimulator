@@ -1,0 +1,155 @@
+extends SceneTree
+## The map's command line, run by tools/map.sh:
+##   check    says of every check whether the map passes it
+##   fit      finds the city factor that gives the drive to Highland Park its time; changes no file
+##   report   prints what there is to measure on the map
+
+const USAGE := "usage: bash tools/map.sh check|fit|report [--dir <map folder, from the top of the repository>] [--round N]"
+
+## Stays 1 until a command is through, as a script error does not stop the engine.
+var _exit_code := 1
+
+func _initialize() -> void:
+	_run(OS.get_cmdline_user_args())
+	quit(_exit_code)
+
+func _run(args: PackedStringArray) -> void:
+	var dir := "res://data/map"
+	var round_number := 1
+	var command := args[0] if args.size() > 0 else ""
+	var is_known := command in ["check", "fit", "report"] and args.size() % 2 == 1
+	for i in range(1, args.size() - 1, 2):
+		if args[i] == "--dir":
+			dir = args[i + 1]
+		elif args[i] == "--round" and args[i + 1].is_valid_int() and int(args[i + 1]) >= 0:
+			round_number = int(args[i + 1])
+		else:
+			is_known = false
+	if not is_known:
+		print(USAGE)
+		return
+	if not dir.is_absolute_path():
+		dir = ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join(dir)
+	if not DirAccess.dir_exists_absolute(dir):
+		print("There is no folder %s" % dir)
+		return
+	match command:
+		"check":
+			_check(dir, round_number)
+		"fit":
+			_fit(dir)
+		"report":
+			_report(dir)
+
+func _check(dir: String, round_number: int) -> void:
+	var built := MapBuild.build(dir)
+	var counts := {}
+	for result in MapChecks.run(built, round_number):
+		counts[result["state"]] = counts.get(result["state"], 0) + 1
+		print("%-9s%-16s%s" % [result["state"].to_upper() if result["state"] == "fail" else result["state"], result["id"], result["message"]])
+		for entry: String in result["entries"]:
+			print("           - ", entry)
+		for note: String in result["notes"]:
+			print("           note: ", note)
+	print("%d pass, %d fail, %d excepted, %d later. The map took %.1f s to build." % [
+		counts.get("pass", 0), counts.get("fail", 0), counts.get("excepted", 0), counts.get("later", 0), built.build_seconds])
+	_exit_code = 1 if counts.has("fail") else 0
+
+## Whether the map file loaded. Says what is wrong with it otherwise.
+func _is_loaded(data: MapData) -> bool:
+	if not data.errors.is_empty():
+		print("The map file did not load:")
+		for error in data.errors:
+			print("  - ", error)
+	return data.errors.is_empty()
+
+# --- fit ---
+
+func _fit(dir: String) -> void:
+	var now := MapBuild.build(dir, false)
+	if not _is_loaded(now.data):
+		return
+	var index := now.data.targets.find_custom(func(target: Dictionary) -> bool: return target.has("about_s"))
+	if index < 0:
+		print("No target has an about_s, so there is no drive to fit the city to")
+		return
+	var target := now.data.targets[index]
+	var current: float = now.data.condense["city_factor"]
+	print("%s, at the city factor %.3f of the map file: %s" % [_drive(now, target), current, _time(now, target)])
+	var fit := MapFit.make(func(factor: float) -> float:
+		now.data.condense["city_factor"] = factor
+		return MapBuild.build_from(now.data, now.ref, false).roads.drive_time(target["from"], target["to"], target["kinds"]))
+	var is_all_found := true
+	for wanted: float in [target["about_s"], target["max_s"]] if target.has("max_s") else [target["about_s"]]:
+		var found := fit.factor_for(wanted)
+		is_all_found = is_all_found and found.has("factor")
+		print("  %.0f s: %s" % [wanted, "city factor %.3f" % found["factor"] if found.has("factor") else "no factor can be given, as " + found["why"]])
+	if not is_all_found:
+		print("  tried: ", ", ".join(range(fit.factors.size()).map(func(i: int) -> String:
+			return "%.2f %s" % [fit.factors[i], _seconds(fit.seconds[i])])))
+	if now.data.targets.size() > 1:
+		print("The other targets at the city factor %.3f:" % current)
+	for i in now.data.targets.size():
+		if i != index:
+			print("  %s: %s, asked %s" % [_drive(now, now.data.targets[i]), _time(now, now.data.targets[i]), MapRoadChecks.time_asked(now.data.targets[i])])
+	_exit_code = 0
+
+# --- report ---
+
+func _report(dir: String) -> void:
+	var built := MapBuild.build(dir)
+	if not _is_loaded(built.data):
+		return
+	var roads := built.roads
+	var words := MapFindings.new(built)
+	print("The map took %.1f s to build." % built.build_seconds)
+	var things := MapPlaceChecks.farthest(built)
+	things.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["far_m"] > b["far_m"])
+	print("\nReach")
+	print("  the farthest thing from the Point is %s, %.0f m off %s" % [things[0]["name"], things[0]["far_m"], MapFindings.spot(things[0]["at"])] \
+		if not things.is_empty() else "  there is nothing on the map")
+
+	print("\nRoads by kind")
+	var lengths := roads.length_by_kind()
+	for kind: StringName in lengths:
+		var of_kind := roads.roads.filter(func(road: MapRoads.Road) -> bool: return road.kind == kind)
+		if of_kind.is_empty():
+			print("  %-10s none" % kind)
+			continue
+		var steepest: MapRoads.Road = of_kind[0]
+		var tightest: MapRoads.Road = of_kind[0]
+		for road: MapRoads.Road in of_kind:
+			if roads.steepest_pct(road.id) > roads.steepest_pct(steepest.id):
+				steepest = road
+			if roads.tightest_radius(road.id) < roads.tightest_radius(tightest.id):
+				tightest = road
+		var radius := roads.tightest_radius(tightest.id)
+		print("  %-10s %6.2f km, steepest %.1f %% (%s), tightest curve %s" % [kind, lengths[kind] / 1000.0, roads.steepest_pct(steepest.id),
+			words.road_name(steepest.id), "%.0f m radius (%s)" % [radius, words.road_name(tightest.id)] if is_finite(radius) else "none"])
+
+	print("\nDeepest cut or fill of each road, and by the water")
+	for road in roads.roads:
+		print("  %-28s %-32s by the water %s" % [words.road_name(road.id), _depth(roads.deepest_cut(road.id)), _depth(roads.deepest_by_water(road.id))])
+
+	print("\nDrives: cruising, and the least possible time (the same way at top speed)")
+	for target in built.data.targets:
+		var least := roads.route_length(target["from"], target["to"], target["kinds"]) / MapRoads.TOP_SPEED
+		print("  %s: cruising %s, least %s, asked %s" % [_drive(built, target), _time(built, target), _seconds(least), MapRoadChecks.time_asked(target)])
+	_exit_code = 0
+
+func _depth(deepest: Dictionary) -> String:
+	if deepest["depth_m"] < 0.05:
+		return "none"
+	return "%.1f m %s %s" % [deepest["depth_m"], "fill" if deepest["is_fill"] else "cut", MapFindings.spot(deepest["at"])]
+
+# --- Words ---
+
+func _drive(built: BuiltMap, target: Dictionary) -> String:
+	var words := MapFindings.new(built)
+	return "%s to %s%s" % [words.anchor_name(target["from"]), words.anchor_name(target["to"]), MapRoadChecks.by_kinds(target["kinds"])]
+
+func _time(built: BuiltMap, target: Dictionary) -> String:
+	return _seconds(built.roads.drive_time(target["from"], target["to"], target["kinds"]))
+
+func _seconds(seconds: float) -> String:
+	return "%.1f s" % seconds if is_finite(seconds) else "no route"

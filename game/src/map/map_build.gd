@@ -10,10 +10,18 @@ const REACH_M := 8000.0
 ## A map whose `data.errors` is not empty has nothing more in it. Without heights the rest is the same.
 static func build(dir: String, with_heights: bool = true) -> BuiltMap:
 	var started := Time.get_ticks_usec()
+	var ref := MapReference.load_from(dir + "/reference")
+	var map := build_from(MapData.load_from(dir, ref), ref, with_heights)
+	map.build_seconds = (Time.get_ticks_usec() - started) / 1000000.0
+	return map
+
+## The same from a map file already loaded, for one that was changed after it was read. `data` is loaded with `ref`.
+static func build_from(data: MapData, ref: MapReference, with_heights: bool = true) -> BuiltMap:
+	var started := Time.get_ticks_usec()
 	var map := BuiltMap.new()
-	map.ref = MapReference.load_from(dir + "/reference")
-	map.data = MapData.load_from(dir, map.ref)
-	if map.data.errors.is_empty():
+	map.ref = ref
+	map.data = data
+	if data.errors.is_empty():
 		_build(map, with_heights)
 	map.build_seconds = (Time.get_ticks_usec() - started) / 1000000.0
 	return map

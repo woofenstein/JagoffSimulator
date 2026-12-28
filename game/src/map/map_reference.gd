@@ -76,6 +76,14 @@ static func is_latlon(v: Variant) -> bool:
 func has(id: StringName) -> bool:
 	return _ids.has(id)
 
+## The ids that begin with `prefix`, such as "nb:" for the neighborhoods, in the order of the table.
+func ids(prefix: String) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for id: StringName in _ids:
+		if str(id).begins_with(prefix):
+			out.append(id)
+	return out
+
 ## Works out every position in metres from this origin.
 func project(origin_lat: float, origin_lon: float) -> void:
 	_origin_lat = origin_lat

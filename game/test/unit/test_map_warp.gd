@@ -111,6 +111,13 @@ func test_sectors_are_interpolated_by_angle() -> void:
 	assert_almost_eq(warp.radial(9500.0, 90.0), 3375.0, 0.01)
 	assert_almost_eq(warp.radial(9500.0, 270.0), 3375.0, 0.01)
 
+func test_the_edge_of_the_city_goes_evenly_from_sector_to_sector_and_is_never_inside_the_centre() -> void:
+	var warp := _make([], [], [{"bearing_deg": 270.0, "city_radius_real_m": 1000.0, "outer_factor": 0.2},
+		{"bearing_deg": 90.0, "city_radius_real_m": 5000.0, "outer_factor": 0.2}])
+	for case: Array in [[90.0, 5000.0], [180.0, 3000.0], [0.0, 3000.0], [360.0, 3000.0], [45.0, 4000.0], [270.0, 2000.0], [-90.0, 2000.0]]:
+		assert_almost_eq(warp.city_radius(case[0]), case[1], 0.001, str(case))
+	assert_eq(_make().city_radius(123.0), 9000.0)
+
 func test_sectors_may_be_listed_in_any_order_and_wrap_past_north() -> void:
 	var warp := _make([], [], [{"bearing_deg": 350.0, "city_radius_real_m": 8000.0, "outer_factor": 0.4},
 		{"bearing_deg": 30.0, "city_radius_real_m": 4000.0, "outer_factor": 0.2},

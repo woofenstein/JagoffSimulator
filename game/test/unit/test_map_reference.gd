@@ -263,3 +263,9 @@ func test_a_real_road_whose_source_names_end_in_a_sentence_loads() -> void:
 	var ref := MapReference.load_from(REAL)
 	ref.project(40.441559, -80.013367)
 	assert_gt(MapGeo.polyline_length(ref.line_real(with_a_note)), 100.0)
+
+func test_ids_lists_those_that_begin_with_a_prefix_in_the_order_of_the_table() -> void:
+	var ref := MapReference.load_from(SMALL)
+	assert_eq(ref.ids("nb:"), [&"nb:Downtown", &"nb:Lower Hill", &"nb:Upper Hill", &"nb:Highland Park"] as Array[StringName])
+	assert_eq(ref.ids("mu:"), [&"mu:Southview"] as Array[StringName])
+	assert_eq(ref.ids("no:"), [] as Array[StringName])
