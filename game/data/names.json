@@ -1,0 +1,19 @@
+[
+	{"id": "baseball_team", "real_kind": "Baseball team", "name": "Pittsburgh Pyrites", "status": "candidate"},
+	{"id": "ballpark", "real_kind": "Ballpark", "name": "Pay-N-See Park", "status": "candidate"},
+	{"id": "sandwich_shop", "real_kind": "Sandwich shop with fries on it", "name": "Frymanti Bros.", "status": "candidate"},
+	{"id": "football_team", "real_kind": "Football team", "name": "The Stillers", "status": "candidate"},
+	{"id": "towel", "real_kind": "The towel", "name": "The Dreadful Dishrag", "status": "candidate"},
+	{"id": "hockey_team", "real_kind": "Hockey team", "name": "Pittsburgh Puffins", "status": "candidate"},
+	{"id": "local_beer", "real_kind": "Local beer", "name": "Arn City", "status": "candidate"},
+	{"id": "grocery_chain", "real_kind": "Grocery chain", "name": "Gigantic Iggle", "status": "candidate"},
+	{"id": "amusement_park", "real_kind": "Amusement park", "name": "Kennywouldn't", "status": "candidate"},
+	{"id": "hospital_system", "real_kind": "Hospital system", "name": "UPayMC", "status": "candidate"},
+	{"id": "university_oakland", "real_kind": "University (Oakland, the tall one)", "name": "University of Picksburg", "status": "owner"},
+	{"id": "university_tech", "real_kind": "University (the tech one)", "name": "Carnegie Melon", "status": "candidate"},
+	{"id": "bank_tower", "real_kind": "Bank tower on the skyline", "name": "Bony Melon", "status": "owner"},
+	{"id": "transit_agency", "real_kind": "Transit agency", "name": "Port Atrocity", "status": "candidate"},
+	{"id": "diner_chain", "real_kind": "Diner chain", "name": "Eat'n Dash", "status": "candidate"},
+	{"id": "convenience_chain", "real_kind": "Convenience chain", "name": "Sheesh", "status": "candidate"},
+	{"id": "tv_news", "real_kind": "TV news", "name": "KDOA-TV", "status": "candidate"}
+]

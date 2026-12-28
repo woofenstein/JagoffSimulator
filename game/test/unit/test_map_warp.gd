@@ -558,14 +558,17 @@ func test_the_real_rivers_come_out_wide_enough_and_unfolded() -> void:
 
 ## The settings the map may use are the ones listed here, not all that lies between them: what holds
 ## a bank back turns on small shapes in the real shore, and does not ease evenly with the settings.
-## The map's own values are to be checked again when they are chosen.
-## The checks on the shore every 2 real metres are made with a city factor of 0.18 and 0.20 and with
-## three sectors only, to keep the time down. The rest are made at every setting.
+## The map's own settings are read from the map file, so the sweep follows them when they are fitted
+## again: they are tried as they stand, with the city factor a step or two to either side, and with
+## the other centre the map may have. Round them is a grid with one sector, trimmed to the half of
+## the allowed settings the map lies in.
+## The checks on the shore every 2 real metres are made with the map's own sectors and the two other
+## sets of three, to keep the time down. The rest are made at every setting.
 func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 	var cases: Array[Array] = []    # centre factor, centre radius, city factor, sectors
-	for city: float in [0.18, 0.20, 0.22, 0.25, 0.28]:
+	for city: float in [0.22, 0.25, 0.28]:
 		for centre: float in [0.5, 0.6]:
-			for radius: float in [1500.0, 2000.0, 2500.0]:
+			for radius: float in [2000.0, 2500.0]:
 				cases.append([centre, radius, city, ONE_SECTOR])
 	cases.append([0.6, 2500.0, 0.20, [{"bearing_deg": 45.0, "city_radius_real_m": 10000.0, "outer_factor": 0.3},
 		{"bearing_deg": 180.0, "city_radius_real_m": 7000.0, "outer_factor": 0.15},
@@ -573,6 +576,20 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 	cases.append([0.5, 2000.0, 0.25, [{"bearing_deg": 0.0, "city_radius_real_m": 8000.0, "outer_factor": 0.25},
 		{"bearing_deg": 120.0, "city_radius_real_m": 10000.0, "outer_factor": 0.15},
 		{"bearing_deg": 240.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3}]])
+	var own: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/map/map.json"))["condense"]
+	var own_sectors: Array = own["sectors"]
+	assert_gt(own_sectors.size(), 1, "the map has a sector for each direction")
+	for i in own_sectors.size() - 1:
+		assert_lt(own_sectors[i]["bearing_deg"], own_sectors[i + 1]["bearing_deg"], "the map's sectors are in order of bearing")
+	var own_city: float = own["city_factor"]
+	assert_between(own_city, 0.18, 0.28, "the map's city factor is one it may use")
+	assert_between(float(own["centre_factor"]), 0.5, 0.6, "the map's centre factor is one it may use")
+	assert_between(float(own["centre_radius_real_m"]), 1500.0, 2500.0, "the map's centre radius is one it may use")
+	for step: float in [0.0, -0.02, -0.01, 0.01, 0.02]:
+		if own_city + step > 0.1799 and own_city + step < 0.2801:
+			cases.append([own["centre_factor"], own["centre_radius_real_m"], own_city + step, own_sectors])
+	cases.append([1.1 - float(own["centre_factor"]), own["centre_radius_real_m"], own_city, own_sectors])
+	cases.append([own["centre_factor"], 4500.0 - float(own["centre_radius_real_m"]), own_city, own_sectors])
 	var ref := MapReference.load_from(REAL)
 	var started := Time.get_ticks_msec()
 	for case in cases:
@@ -607,14 +624,14 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 		# alone leave about 0.05 of each square metre there at the least.
 		var ground := _least_area(warp, Rect2(-3350.0, -3850.0, 700.0, 600.0), 6.0)
 		assert_gt(ground.x, 0.01, "%s: the ground at (%.0f, %.0f) is folded, or nearly" % [settings, ground.y, ground.z])
-		if case[2] > 0.20 and sectors.size() == 1:
-			continue    # what follows takes a second a case, and is closest where the city shrinks most
+		if sectors.size() == 1:
+			continue    # what follows takes a second a case
 		var shore := _dense_shore(warp, ref, 2.0)
 		var gap := _narrowest(shore, sectors, 3)
 		assert_gte(gap.x, 148.0, "%s: bank to bank between the samples too, at %s" % [settings, _between(shore, gap)])
 		assert_gte(_width_at_the_tip(shore), 148.0, "%s: off the tip of the Point" % settings)
 		assert_eq(_crossings(shore, sectors), [] as Array[Vector2], "%s: the shore crosses itself" % settings)
-	assert_lt((Time.get_ticks_msec() - started) / 1000.0, 120.0, "the sweep, in seconds")
+	assert_lt((Time.get_ticks_msec() - started) / 1000.0, 100.0, "the sweep, in seconds")
 
 # --- Measuring the real shore closely ---
 

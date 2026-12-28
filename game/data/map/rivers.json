@@ -1,0 +1,5 @@
+[
+	{"id": "allegheny", "name": "Allegheny River", "ref": "river:allegheny"},
+	{"id": "monongahela", "name": "Monongahela River", "ref": "river:monongahela"},
+	{"id": "ohio", "name": "Ohio River", "ref": "river:ohio"}
+]
