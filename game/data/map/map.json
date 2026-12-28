@@ -225,7 +225,7 @@
 		{"id": "monongahela_incline", "name": "Monongahela Incline", "kind": "incline", "anchors": ["monongahela_incline_lower", "monongahela_incline_upper"]}
 	],
 	"exceptions": [
-		{"check": "room", "entry": "highland_park", "reason": "North Highland Avenue is the street a local means by Highland Park's main street, and only its last blocks before the park lie in the neighborhood; Stanton Avenue close by is longer but runs along the neighborhood's edge.", "limit": 325.9},
+		{"check": "room", "entry": "highland_park", "reason": "North Highland Avenue is the street a local means by Highland Park's main street, and the part of it inside the neighborhood, about three quarters of a mile in reality, comes out shorter than 400 m on this map; Stanton Avenue close by is longer but runs along the neighborhood's edge.", "limit": 325.9},
 		{"check": "targets", "entry": "downtown_centre > highland_park_entrance", "reason": "The East End is drawn large enough to give Shadyside and East Liberty room for their main streets, which makes the drive out to Highland Park longer than three minutes.", "limit": 231.6}
 	]
 }

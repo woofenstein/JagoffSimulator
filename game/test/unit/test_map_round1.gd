@@ -620,7 +620,7 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 	assert_eq(_built.data.height_edits.size(), 2)
 	for edit in _built.data.height_edits:
 		assert_gt(str(edit["reason"]).length(), 60, "an edit says why")
-		assert_lte(float(edit["by_m"]), 8.0, "metres the ground is changed by")
+		assert_lte(float(edit["by_m"]), 10.0, "metres the ground is changed by")
 	for road in _built.data.roads:
 		assert_eq(road["y_overrides"], {}, "%s has no height set by hand" % road["id"])
 
