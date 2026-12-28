@@ -79,6 +79,7 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     pieces = _counted_once([piece for name in names for piece in pieces_by_name.get(name, [])])
     for fork in forks:
         pieces = _split_at(pieces, fork, label)
+    pieces, other_sides = _one_side_of_each_island(pieces)
 
     def enters_box(chain) -> bool:
         return any(south <= lat <= north and west <= lon <= east for lon, lat in chain)
@@ -120,7 +121,7 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     for point in left_out:
         if not any(_same_place(end, point) for chain in loose for end in (chain[0], chain[-1])):
             raise ValueError(f"{label}: nothing to leave out ends at ({point[1]:.6f}, {point[0]:.6f})")
-    return kept, sum(_length_m(chain) for chain in others + cut_off if beside.runs_along(chain))
+    return kept, sum(_length_m(chain) for chain in others + cut_off + other_sides if beside.runs_along(chain))
 
 
 def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float, float]:
@@ -194,6 +195,24 @@ def _counted_once(pieces: list) -> list:
         if len(run) > 1:
             result.append(run)
     return result
+
+
+def _one_side_of_each_island(pieces: list) -> tuple[list, list]:
+    """(pieces, other sides): of two records that run side by side between the same two points, the longer.
+
+    A street that parts round an island for a few dozen metres is filed as one record a side.
+    The sides are too short for a turn to be seen in them (TURN_APART_M), and joined as they
+    stand the line would go up one and back down the other.
+    """
+    kept, other_sides = [], []
+    for piece in sorted(pieces, key=_length_m, reverse=True):
+        twin = next((other for other in kept if {other[0], other[-1]} == {piece[0], piece[-1]}), None)
+        if (twin is not None and piece[0] != piece[-1] and _length_m(twin) < TURN_APART_M
+                and _Beside(twin).runs_along(piece)):
+            other_sides.append(piece)
+        else:
+            kept.append(piece)
+    return [piece for piece in pieces if not any(piece is other for other in other_sides)], other_sides
 
 
 def _without_turns(pieces: list, matters) -> tuple[list, list]:

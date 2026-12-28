@@ -189,6 +189,30 @@ class SelectRoadTest(unittest.TestCase):
         self.assertEqual(chosen[-1], at(*turn))
         self.assertFalse(ends_in_a_hook([(lat, lon) for lon, lat in chosen]))
 
+    def test_a_short_divided_stretch_filed_as_two_records_comes_out_as_one_of_them(self):
+        # Near its north end the street parts round an island for 70 m, each side a record of its
+        # own, and the sides close at a wide angle before a last short record. Joined as they
+        # stand, the line goes up one side and back down the other, and the last record is left over.
+        south = line((-360, -710), (-57, -112), (-28, -55), (0, 0))
+        one_side = line((0, 0), (7, 3), (30, 49), (32, 63))
+        other_side = line((0, 0), (0, 12), (9, 30), (22, 54), (26, 58), (32, 63))
+        north = line((32, 63), (44, 81), (50, 89), (53, 93))
+        pieces = {"Grant St": [north, one_side, other_side, south]}
+        chosen, dropped = extract.select_road(pieces, ["Grant St"], BOX)
+        self.assertEqual((chosen[0], chosen[-1]), (south[0], north[-1]))
+        self.assertEqual(len(set(chosen)), len(chosen))
+        self.assertIn(chosen, (south + one_side[1:] + north[1:], south + other_side[1:] + north[1:]))
+        self.assertAlmostEqual(dropped, 72, delta=3)
+
+    def test_two_records_between_the_same_ends_that_run_apart_are_both_kept(self):
+        # A crescent leaves the street and comes back to it 400 m on: not its other carriageway.
+        street = line((0, 0), (0, 400))
+        crescent = line((0, 0), (150, 100), (150, 300), (0, 400))
+        with self.assertRaises(ValueError) as caught:
+            extract.select_road({"Main St": [line((0, -400), (0, 0)), street, crescent, line((0, 400), (0, 800))]},
+                                ["Main St"], BOX)
+        self.assertNotIn("comes back beside itself", str(caught.exception))
+
     def test_a_line_that_ends_in_a_hook_fails(self):
         # Too short a way back to count as a second carriageway, and no way to tell which
         # part is the road.
@@ -453,7 +477,7 @@ class TableTest(unittest.TestCase):
     def test_every_bridge_is_over_water_from_bank_to_bank(self):
         # A dam's pool is filed apart from its river, and three rivers meet at the Point: a
         # bridge must still see one unbroken stretch of water, with its Wikidata point over
-        # the middle of it.
+        # the middle of it. A bridge over a ravine says so in the list ("over": "valley").
         rivers = load("water.json")["items"]
         points = by_id("points.json")
 
@@ -475,6 +499,11 @@ class TableTest(unittest.TestCase):
                     if math.dist(flat, centre) < 400:
                         near.append((flat, wet(place)))
             over = [i for i, (_, is_wet) in enumerate(near) if is_wet]
+            if crossing.get("over") == "valley":
+                # Listed as a bridge over a ravine: its road is dry all the way past it.
+                self.assertTrue(near, point["name"])
+                self.assertFalse(over, point["name"])
+                continue
             self.assertTrue(over, point["name"])
             self.assertEqual(len(over), over[-1] - over[0] + 1, f"{point['name']}: land in mid-river")
             middle = near[(over[0] + over[-1]) // 2][0]
