@@ -5,6 +5,8 @@ extends RefCounted
 
 ## Two stretches of a line that are no farther apart than this meet: rounding is less.
 const SAME_PLACE_M := 0.01
+## How closely the end of a stretch near an edge is found.
+const END_WITHIN_M := 0.001
 
 ## Whether two lines come within `limit` of each other anywhere.
 static func is_within(a: PackedVector2Array, b: PackedVector2Array, limit: float) -> bool:
@@ -94,18 +96,19 @@ static func _stretches_near(line: PackedVector2Array, rings: Array[PackedVector2
 
 ## How far one can go from `start`, which is within `reach` of the segment from a to b, towards `end` and still be so.
 static func _still_near(start: Vector2, end: Vector2, a: Vector2, b: Vector2, reach: float) -> float:
+	var length := start.distance_to(end)
 	var near := 0.0
 	var far := 1.0
 	if end.distance_to(Geometry2D.get_closest_point_to_segment(end, a, b)) <= reach:
 		near = 1.0
-	while far - near > 0.0001:
+	while (far - near) * length > END_WITHIN_M:
 		var middle := (near + far) / 2.0
 		var at := start.lerp(end, middle)
 		if at.distance_to(Geometry2D.get_closest_point_to_segment(at, a, b)) <= reach:
 			near = middle
 		else:
 			far = middle
-	return start.distance_to(end) * near
+	return length * near
 
 ## The same stretches in order, with those that meet or overlap made one.
 static func _joined(stretches: Array[PackedFloat64Array]) -> Array[PackedFloat64Array]:
