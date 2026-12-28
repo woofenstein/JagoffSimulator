@@ -400,6 +400,25 @@ Each is the designer's call and was told to the owner with the plan.
   put on a bridge or in a tunnel, or listed as an exception. Shaping the ground beside a
   graded road belongs to 2b.
 
+### Calls made for round 2 (2026-12-28)
+
+From the owner's eight notes on the round 1 drawing (`docs/stage2a-markup.md`). Told to the owner with the plan.
+
+- **Section 10's round 2 is drawn in two rounds. [Call]** Round 2 puts in the owner's notes and the known gaps. Round 3
+  fills in the side streets, city steps and a landmark for every neighborhood. The owner sees the notes answered sooner,
+  and the side streets are filled in around main roads the owner has already seen.
+- **Bike trails are a kind of way of their own. [Call]** The owner named two. They are for bikes and people on foot.
+  Cars cannot use them, and they never count in a drive time. Their slope cap is 10 %.
+- **Trails follow the river bank. [Call]** The Census file has the Great Allegheny Passage only from McKeesport on. The
+  rest is laid along the real bank, where the owner says it runs, and corrected by the owner's eye.
+- **The Passage runs to the edge of the map, not to Cumberland. [Call]**
+- **Parks, cemeteries, the zoo and the reservoir are grounds: an outline with a name. [Call]** The reservoir is water on
+  a hill, and has nothing to do with the rivers' level.
+- **The cemetery gets a few of its real lanes. [Call]** A way through from gate to gate and two loops, out of 122 lanes.
+  This is a choice of lanes, as the main roads were, and not an imported street network.
+- **The zoo and the children's museum take parody names,** as the parent design's A7 asks. Candidates, first choice
+  first. Zoo: The Yinzoo; Picksburg Zoo N'at. Museum: Kids N'at Museum; The Li'l Jagoffs' Museum.
+
 ## 12. Left to the builder
 
 - The file's format and layout, and whether it is one file or several.
