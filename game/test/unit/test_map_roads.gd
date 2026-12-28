@@ -919,7 +919,8 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 				for k in mini(places.size(), expected.size()):
 					# At a narrow angle, a little sideways is a lot along.
 					assert_lt(warp.to_game(_along(line, expected[k])).distance_to(places[k]), 5.0, where)
-		assert_eq(total, 36)
+		# 36 among the 32 roads the table held at first, and 37 more with the 36 main streets added since.
+		assert_eq(total, 73)
 		assert_gt(near_misses, 5)
 
 func test_penn_avenue_is_as_long_as_the_condensing_makes_it() -> void:
