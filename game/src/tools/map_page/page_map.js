@@ -542,23 +542,23 @@ function labelsNow() {
 	};
 	const isTripEnd = (at) => [trip.start, trip.end].some((place) => place && place.at[0] === at[0] && place.at[1] === at[1]);
 	const named = new Set();
-	const areaLabel = (area, lines) => {
+	const areaLabel = (area, lines, sizes) => {
 		const { weight, ink } = LEVELS[area.level];
-		return make(lines, weight + " SIZE " + LETTERS, area.level === "full" ? layout.full : layout.other, ink);
+		return make(lines, weight + " SIZE " + LETTERS, area.level === "full" ? sizes.full : sizes.other, ink);
 	};
 	const areaGap = (label) => (layers.places ? dotSize() + 2 : -label.size / 2);
 	const putArea = (area) => {
 		if (isTripEnd(area.at) || named.has(area.name)) return;
-		const label = areaLabel(area, inLines(area.name));
+		const label = areaLabel(area, inLines(area.name), layout);
 		// A name much wider than its area would seem to belong to the next one.
 		if (label.width > area.width * view.scale * 1.5 + 14) return;
 		if (putBeside(label, area.at, areaGap(label))) named.add(area.name);
 	};
-	const placeLabel = (lines) => make(lines, "400 SIZE " + LETTERS, layout.other, "ink");
+	const placeLabel = (lines, sizes) => make(lines, "400 SIZE " + LETTERS, sizes.other, "ink");
 	const isForPlace = (place) => !isTripEnd(place.at) && !spanNames.has(place.name) && !(layers.areas && place.is_centre && isCentre.has(place.name));
 	const putPlace = (place) => {
 		if (!isForPlace(place) || named.has(place.name)) return;
-		if (putBeside(placeLabel(inLines(place.name)), place.at, dotSize() + 3)) named.add(place.name);
+		if (putBeside(placeLabel(inLines(place.name), layout), place.at, dotSize() + 3)) named.add(place.name);
 	};
 	// A bridge or an incline has its name to its side, not on it.
 	const putAcross = (name, line, middle) => {
@@ -600,7 +600,7 @@ function labelsNow() {
 	if (layers.areas) {
 		const isFull = (area) => area.level === "full";
 		for (const area of [...areas.filter(isFull), ...areas.filter((other) => !isFull(other) && driveEnds.has(other.name))]) {
-			if (!isTripEnd(area.at)) first.push({ name: area.name, at: area.at, isFull: isFull(area), gap: areaGap, label: (lines) => areaLabel(area, lines) });
+			if (!isTripEnd(area.at)) first.push({ name: area.name, at: area.at, isFull: isFull(area), gap: areaGap, label: (lines, sizes) => areaLabel(area, lines, sizes) });
 		}
 	}
 	if (layers.places) {
@@ -612,19 +612,29 @@ function labelsNow() {
 	}
 	const dot = 2 * dotSize() + 1;
 	const dots = layers.places ? first.map(({ at }) => textBoxes(at[0] * view.scale, at[1] * view.scale, dot, dot, 0)[0]) : [];
+	// For each layout, the spots of each of these names that are clear of the dots.
+	const spotsPerLayout = LAYOUTS.map((sizes) => first.map(({ name, at, isFull, gap, label }) => {
+		const lines = inLines(name);
+		const choices = (lines.length > 1 ? [lines, [name]] : [lines]).map((choice) => label(choice, sizes));
+		return spotsBy(choices, at, gap, isFull ? sizes.aside : 0.5).filter(({ box }) => !boxesMeet([box], dots));
+	}));
+	const isFree = ({ box }) => !boxesMeet([box], taken);
+	// A name that the drive's end labels leave none of its spots, in any layout, waits until the rest are laid. With
+	// it among them no layout would do, and all of them would get the smallest letters.
+	const isShutOut = (i) => {
+		const spots = spotsPerLayout.flatMap((perName) => perName[i]);
+		return spots.length > 0 && !spots.some(isFree);
+	};
+	const shutOut = new Set(first.filter((_, i) => isShutOut(i)).map(({ name }) => name));
 	let spots = [];
 	let found = null;
-	for (layout of LAYOUTS) {
-		spots = first.map(({ name, at, isFull, gap, label }) => {
-			const lines = inLines(name);
-			return spotsBy(lines.length > 1 ? [label(lines), label([name])] : [label(lines)], at, gap, isFull ? layout.aside : 0.5)
-				.filter(({ box }) => !boxesMeet([box], taken) && !boxesMeet([box], dots));
-		});
+	for (let i = 0; i < LAYOUTS.length && !found; i += 1) {
+		layout = LAYOUTS[i];
+		spots = spotsPerLayout[i].filter((_, k) => !shutOut.has(first[k].name)).map((some) => some.filter(isFree));
 		found = fitTogether(spots, MOST_TRIES);
-		if (found) break;
 	}
 	// Too far out for all of them, each has the first spot that those before it leave.
-	first.forEach(({ name }, i) => {
+	first.filter(({ name }) => !shutOut.has(name)).forEach(({ name }, i) => {
 		if ((found ? [found[i]] : spots[i]).some(({ label, x, y }) => tryAt(label, x, y, 0))) named.add(name);
 	});
 	if (layers.places) ends.forEach(putPlace);
@@ -640,6 +650,7 @@ function labelsNow() {
 	}
 	if (layers.roads) roads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
 	if (layers.areas) {
+		areas.filter((area) => area.level === "full" && shutOut.has(area.name)).forEach(putArea);
 		areas.filter((area) => area.level === "recognizable").forEach(putArea);
 		areas.filter((area) => area.level === "suburb").forEach(putArea);
 	}

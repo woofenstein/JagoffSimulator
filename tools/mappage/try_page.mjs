@@ -53,6 +53,38 @@ function labelsOf(page) {
 
 const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
+const WINDOWS = [[1280, 720], [1366, 768], [1500, 1000], [1920, 1080]];
+
+// Showing a drive may take no needed name that has room, and may make letters one size smaller. In these windows the
+// stand-in's letters, wider than a browser's, leave no room for that about Downtown, so there it may take as much as
+// is given here. In a browser, on round 1's map, no such name goes in any of them, and the letters are at most one
+// size smaller, or two at 1280 by 720 with the panel open.
+const MOST_LOST = { names: 0, sizes: 1 };
+const MOST_LOST_WHERE_TIGHT = {
+	"1280 by 720, the panel open": { names: 2, sizes: 2 },
+	"1280 by 720, the panel folded": { names: 0, sizes: 2 },
+	"1366 by 768, the panel open": { names: 2, sizes: 2 },
+};
+
+// What showing the drive on the map takes from its names, against the same view without it: the needed names that are
+// gone though no end label of the drive covers their place, and by how many of the sizes in LAYOUTS a name shrinks.
+function lossesToDrive(page) {
+	const shown = labelsOf(page);
+	const endBoxes = page.run("labelsNow().map((label) => label.ink)").flatMap((ink, i) => (ink === "route" ? shown[i].boxes : []));
+	const isCovered = (name) => {
+		const [x, y] = page.run(`toScreen(...[...areas, ...data.places].find((one) => one.name === ${JSON.stringify(name)}).at)`);
+		return endBoxes.some((box) => x > box[0] && x < box[2] && y > box[1] && y < box[3]);
+	};
+	page.press("drive-clear");
+	const sizeBefore = new Map(labelsOf(page).map(({ name, size }) => [name, size]));
+	const sizes = page.run("[...new Set(LAYOUTS.flatMap(({ full, other }) => [full, other]))].sort((a, b) => b - a)");
+	const lost = shown.filter(({ name }) => sizeBefore.has(name)).map(({ name, size }) => sizes.indexOf(size) - sizes.indexOf(sizeBefore.get(name)));
+	return {
+		names: neededNames(page).filter((name) => sizeBefore.has(name) && !shown.some((label) => label.name === name) && !isCovered(name)),
+		sizes: Math.max(0, ...lost),
+	};
+}
+
 const checks = {
 	"a drive is shown both ways, with its times": () => {
 		const page = openPage(file);
@@ -228,7 +260,7 @@ const checks = {
 		}
 	},
 	"every full neighborhood and every place a listed drive runs to has its name on the whole map, in full view": () => {
-		for (const [width, height] of [[1280, 720], [1366, 768], [1500, 1000], [1920, 1080]]) {
+		for (const [width, height] of WINDOWS) {
 			for (const isFolded of [false, true]) {
 				const page = openPage(file, { width, height });
 				if (isFolded) {
@@ -252,6 +284,26 @@ const checks = {
 				}
 			}
 		}
+	},
+	"a listed drive shown on the whole map takes no needed name that has room, and shrinks none by more than a size": () => {
+		const faults = [];
+		for (const [width, height] of WINDOWS) {
+			for (const isFolded of [false, true]) {
+				const where = `${width} by ${height}, the panel ${isFolded ? "folded" : "open"}`;
+				const most = MOST_LOST_WHERE_TIGHT[where] ?? MOST_LOST;
+				const page = openPage(file, { width, height });
+				if (isFolded) page.press("panel-fold");
+				page.elements["targets-list"].children.forEach((item) => {
+					page.press("zoom-all");
+					item.children[0].fire("click");
+					page.draw();
+					const drive = say(page);
+					const { names, sizes } = lossesToDrive(page);
+					if (names.length > most.names || sizes > most.sizes) faults.push(`${where}, ${drive}: ${sizes} sizes smaller, without ${names.join(", ") || "none"}`);
+				});
+			}
+		}
+		assert.deepEqual(faults, []);
 	},
 	"on a phone every place a listed drive runs to has its name": () => {
 		for (const [width, height] of [[375, 812], [390, 844]]) {
