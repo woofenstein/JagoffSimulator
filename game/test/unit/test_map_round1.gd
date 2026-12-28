@@ -425,7 +425,7 @@ func test_the_ends_of_bridges_tunnels_and_inclines_say_where_they_stand_and_stan
 		var how := found.get_string("how")
 		if how.contains("meets the river bank"):
 			var from_shore := INF
-			for shore: PackedVector2Array in _built.banks_game + _built.islands_game:
+			for shore: PackedVector2Array in _built.banks_game:
 				from_shore = minf(from_shore, MapGeo.distance_to_polyline(_built.anchors_game[id], shore))
 			assert_lt(from_shore, 1.0, "%s: metres from the shore" % id)
 		elif how.contains("nearest the row's point"):
@@ -579,6 +579,33 @@ func test_the_drives_are_the_park_then_the_near_suburbs_then_the_far() -> void:
 		if target["to"] != &"highland_park_entrance":
 			var is_far: bool = target["to"] in [&"monroeville_centre", &"mcknight_road_north_end", &"west_mifflin_centre", &"airport"]
 			assert_eq([target["min_s"], target["max_s"]], [240.0, 360.0] if is_far else [60.0, 240.0], str(target["to"]))
+
+## No drive of the list runs a stretch one way and comes back beside it, as a drive does when two roads
+## lie on one line and join only at its far end: two places on its way that are more than 100 m apart
+## along it are never within 15 m of each other.
+func test_no_listed_drive_doubles_back() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(_built.data.targets.size(), 12, "drives")
+	for target in _built.data.targets:
+		var way := _built.roads.route(target["from"], target["to"], target["kinds"])
+		var places := PackedVector2Array()    # every 10 m along it
+		var left := 0.0
+		for i in way.size() - 1:
+			var step := way[i].distance_to(way[i + 1])
+			while left <= step:
+				places.append(way[i].lerp(way[i + 1], left / maxf(step, 0.001)))
+				left += 10.0
+			left -= step
+		var nearest := INF
+		var where := Vector2.ZERO
+		for i in places.size():
+			for j in range(i + 11, places.size()):
+				var apart := places[i].distance_squared_to(places[j])
+				if apart < nearest:
+					nearest = apart
+					where = places[j]
+		assert_gt(sqrt(nearest), 15.0, "Downtown to %s comes back beside its own way at (%.0f, %.0f), metres apart" % [target["to"], where.x, where.y])
 
 ## Where McKnight Road leaves Ross Township on the north: on the road's line and on the township's outline.
 func test_the_north_end_of_mcknight_road_is_where_the_road_leaves_ross_township() -> void:
