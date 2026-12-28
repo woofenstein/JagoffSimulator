@@ -32,10 +32,23 @@ const KINDS = {
 	parkway: { least: 3.6, metres: 26, most: 20, fill: "parkway", edge: "parkway-edge" },
 };
 const LEVELS = {
-	full: { size: 15, weight: 700, ink: "ink", border: 2.2, dash: [] },
-	recognizable: { size: 13, weight: 600, ink: "ink", border: 1.1, dash: [] },
-	suburb: { size: 13, weight: 400, ink: "quiet", border: 1.1, dash: [6, 4] },
+	full: { weight: 700, ink: "ink", border: 2.2, dash: [] },
+	recognizable: { weight: 600, ink: "ink", border: 1.1, dash: [] },
+	suburb: { weight: 400, ink: "quiet", border: 1.1, dash: [6, 4] },
 };
+// How the names that have to be there may be laid: the size of a full neighborhood's and of every other name, in
+// pixels, and by what share of its width a full neighborhood's may stand to one side of its place. The first of
+// these is used that has room for them all. A name far from its place would make the place look wrong, so
+// somewhat smaller letters come before standing far to one side.
+const LAYOUTS = [
+	{ full: 15, other: 13, aside: 0.25 },
+	{ full: 14, other: 12, aside: 0.25 },
+	{ full: 13, other: 11, aside: 0.25 },
+	{ full: 13, other: 11, aside: 0.5 },
+	{ full: 12, other: 10, aside: 0.5 },
+	{ full: 11, other: 10, aside: 0.5 },
+];
+const MOST_TRIES = 400;    // to find that room, for each of them
 
 const colors = {};
 for (const name of ["table", "land", "water", "shore", "water-ink", "parkway", "parkway-edge", "boulevard", "boulevard-edge", "main",
@@ -483,12 +496,14 @@ function labelsNow() {
 	if (laid.key === key) return laid.labels;
 	const labels = [];
 	const taken = [];
+	let layout = LAYOUTS[0];
 	const isCentre = new Set(areas.map((area) => area.name));
 	const driveEnds = new Set(data.places.filter((place) => place.ends_drive && place.is_centre).map((place) => place.name));
 
+	const tallOf = (label) => label.lines.length * label.size * 1.12;
+	const boxesOf = (label, x, y, angle) => textBoxes(x, y, label.width + 6, tallOf(label) + 2, angle);
 	const tryAt = (label, x, y, angle) => {
-		const tall = label.lines.length * label.size * 1.12;
-		const boxes = textBoxes(x, y, label.width + 6, tall + 2, angle);
+		const boxes = boxesOf(label, x, y, angle);
 		if (boxesMeet(boxes, taken)) return false;
 		taken.push(...boxes);
 		labels.push({ ...label, x: x / view.scale, y: y / view.scale, angle });
@@ -501,31 +516,53 @@ function labelsNow() {
 	// Beside a mark, on the first side that is free.
 	const putBeside = (label, at, gap, isSideFirst = false) => {
 		const [x, y] = [at[0] * view.scale, at[1] * view.scale];
-		const up = (label.lines.length * label.size * 1.12) / 2 + gap;
+		const up = tallOf(label) / 2 + gap;
 		const over = label.width / 2 + gap + 2;
 		const spots = [[x, y - up], [x, y + up], [x + over, y], [x - over, y]];
 		if (isSideFirst) spots.reverse();
 		return spots.some((spot) => tryAt(label, ...spot, 0));
 	};
+	// Every place for one of these labels by a mark, the nearest first: over it, under it, and beside it when half
+	// the label's width to one side is not too far. None is where the label would run off the edge of the map.
+	const spotsBy = (choices, at, gapOf, most) => {
+		const [x, y] = [at[0] * view.scale, at[1] * view.scale];
+		const spots = choices.flatMap((label) => {
+			const gap = gapOf(label);
+			const up = tallOf(label) / 2 + gap;
+			const over = label.width / 2 + gap + 2;
+			const aside = [0, 0.25, -0.25, 0.5, -0.5].filter((share) => Math.abs(share) <= most).map((share) => share * label.width);
+			const beside = most < 0.5 ? [] : [[over, 0], [-over, 0]];
+			return [...aside.flatMap((by) => [[by, -up], [by, up]]), ...beside].map((off) => {
+				const [box] = boxesOf(label, x + off[0], y + off[1], 0);
+				return { label, x: x + off[0], y: y + off[1], box, far: Math.hypot(...off) };
+			});
+		});
+		const [left, top, right, bottom] = data.box.map((edge) => edge * view.scale);
+		return spots.filter(({ box }) => box[0] > left && box[1] > top && box[2] < right && box[3] < bottom).sort((a, b) => a.far - b.far);
+	};
 	const isTripEnd = (at) => [trip.start, trip.end].some((place) => place && place.at[0] === at[0] && place.at[1] === at[1]);
 	const named = new Set();
+	const areaLabel = (area, lines) => {
+		const { weight, ink } = LEVELS[area.level];
+		return make(lines, weight + " SIZE " + LETTERS, area.level === "full" ? layout.full : layout.other, ink);
+	};
+	const areaGap = (label) => (layers.places ? dotSize() + 2 : -label.size / 2);
 	const putArea = (area) => {
 		if (isTripEnd(area.at) || named.has(area.name)) return;
-		const { size, weight, ink } = LEVELS[area.level];
-		const label = make(inLines(area.name), weight + " SIZE " + LETTERS, size, ink);
-		// A name much wider than its area would seem to belong to the next one. A place that a drive
-		// of the list runs to keeps its name all the same.
-		if (area.level !== "full" && !driveEnds.has(area.name) && label.width > area.width * view.scale * 1.5 + 14) return;
-		if (putBeside(label, area.at, layers.places ? dotSize() + 2 : -label.size / 2)) named.add(area.name);
+		const label = areaLabel(area, inLines(area.name));
+		// A name much wider than its area would seem to belong to the next one.
+		if (label.width > area.width * view.scale * 1.5 + 14) return;
+		if (putBeside(label, area.at, areaGap(label))) named.add(area.name);
 	};
+	const placeLabel = (lines) => make(lines, "400 SIZE " + LETTERS, layout.other, "ink");
+	const isForPlace = (place) => !isTripEnd(place.at) && !spanNames.has(place.name) && !(layers.areas && place.is_centre && isCentre.has(place.name));
 	const putPlace = (place) => {
-		if (isTripEnd(place.at) || spanNames.has(place.name) || named.has(place.name)) return;
-		if (layers.areas && place.is_centre && isCentre.has(place.name)) return;
-		if (putBeside(make(inLines(place.name), "400 SIZE " + LETTERS, 13, "ink"), place.at, dotSize() + 3)) named.add(place.name);
+		if (!isForPlace(place) || named.has(place.name)) return;
+		if (putBeside(placeLabel(inLines(place.name)), place.at, dotSize() + 3)) named.add(place.name);
 	};
 	// A bridge or an incline has its name to its side, not on it.
 	const putAcross = (name, line, middle) => {
-		const label = make(inLines(name), "600 SIZE " + LETTERS, 13, "bridge-edge");
+		const label = make(inLines(name), "600 SIZE " + LETTERS, layout.other, "bridge-edge");
 		const isUpright = Math.abs(line[line.length - 1] - line[1]) > Math.abs(line[line.length - 2] - line[0]);
 		putBeside(label, middle, 9, isUpright);
 	};
@@ -555,16 +592,45 @@ function labelsNow() {
 	for (const place of [trip.start, trip.end]) {
 		if (place) putBeside(make(inLines(place.name), "700 SIZE " + LETTERS, 15, "route"), place.at, 12);
 	}
-	// After the full neighborhoods, the places that a drive of the list runs to are named before
-	// anything else, so that each has its name on the whole map: a centre by its area's name, any
-	// other place by its own.
+	// The full neighborhoods and the places that a drive of the list runs to are named before anything else, and
+	// laid together, so that each has its name on the whole map: a centre by its area's name, any other place by
+	// its own. One named after an area, as a park's entrance is, stands in it and takes what room is left.
 	const ends = data.places.filter((place) => place.ends_drive);
-	if (layers.areas) areas.filter((area) => area.level === "full").forEach(putArea);
-	if (layers.areas) areas.filter((area) => driveEnds.has(area.name)).forEach(putArea);
+	const first = [];
+	if (layers.areas) {
+		const isFull = (area) => area.level === "full";
+		for (const area of [...areas.filter(isFull), ...areas.filter((other) => !isFull(other) && driveEnds.has(other.name))]) {
+			if (!isTripEnd(area.at)) first.push({ name: area.name, at: area.at, isFull: isFull(area), gap: areaGap, label: (lines) => areaLabel(area, lines) });
+		}
+	}
+	if (layers.places) {
+		for (const place of ends) {
+			if (!isForPlace(place) || first.some(({ name }) => name === place.name)) continue;
+			if (areas.some((area) => place.name.startsWith(area.name + " "))) continue;
+			first.push({ name: place.name, at: place.at, gap: () => dotSize() + 3, label: placeLabel });
+		}
+	}
+	const dot = 2 * dotSize() + 1;
+	const dots = layers.places ? first.map(({ at }) => textBoxes(at[0] * view.scale, at[1] * view.scale, dot, dot, 0)[0]) : [];
+	let spots = [];
+	let found = null;
+	for (layout of LAYOUTS) {
+		spots = first.map(({ name, at, isFull, gap, label }) => {
+			const lines = inLines(name);
+			return spotsBy(lines.length > 1 ? [label(lines), label([name])] : [label(lines)], at, gap, isFull ? layout.aside : 0.5)
+				.filter(({ box }) => !boxesMeet([box], taken) && !boxesMeet([box], dots));
+		});
+		found = fitTogether(spots, MOST_TRIES);
+		if (found) break;
+	}
+	// Too far out for all of them, each has the first spot that those before it leave.
+	first.forEach(({ name }, i) => {
+		if ((found ? [found[i]] : spots[i]).some(({ label, x, y }) => tryAt(label, x, y, 0))) named.add(name);
+	});
 	if (layers.places) ends.forEach(putPlace);
 	if (layers.rivers) {
 		for (const river of data.rivers) {
-			const label = make([river.name], "italic 600 SIZE " + WATER_LETTERS, view.scale < 0.05 ? 13 : view.scale < 0.09 ? 15 : 18, "water-ink", { halo: colors.water });
+			const label = make([river.name], "italic 600 SIZE " + WATER_LETTERS, view.scale < 0.09 ? layout.full : 18, "water-ink", { halo: colors.water });
 			const put = [];
 			for (const [x, y, angle] of river.labels) {
 				if (put.some((other) => Math.hypot(other[0] - x, other[1] - y) * view.scale < 220)) continue;
@@ -572,7 +638,7 @@ function labelsNow() {
 			}
 		}
 	}
-	if (layers.roads) roads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, 13, 600, "parkway-edge"));
+	if (layers.roads) roads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
 	if (layers.areas) {
 		areas.filter((area) => area.level === "recognizable").forEach(putArea);
 		areas.filter((area) => area.level === "suburb").forEach(putArea);
@@ -585,7 +651,7 @@ function labelsNow() {
 	}
 	if (layers.roads && view.scale > 0.09) {
 		const others = roadsByKind.filter((road) => road.kind !== "parkway").reverse();
-		others.forEach((road) => putRoad(road, 13, 400, "ink"));
+		others.forEach((road) => putRoad(road, layout.other, 400, "ink"));
 	}
 	if (layers.places && view.scale > 0.15) data.places.forEach(putPlace);
 	laid = { key, labels };

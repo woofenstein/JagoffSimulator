@@ -35,6 +35,24 @@ function pairOf(page, hasWay, isFitting = () => true) {
 	return null;
 }
 
+// The names that the whole map has to have: the full neighborhoods, and where the listed drives run to. A place
+// named after an area, as a park's entrance is, stands in it and may go without.
+function neededNames(page) {
+	const areas = page.run("areas.map(({ name, level }) => ({ name, level }))");
+	const ends = page.data.places.filter((place) => place.ends_drive && !areas.some((area) => place.name.startsWith(area.name + " ")));
+	return [...new Set([...areas.filter((area) => area.level === "full"), ...ends].map(({ name }) => name))];
+}
+
+// The names on the map as it is now, each with the boxes it takes in the window. Those of an area have its level, but
+// for the ends of the drive that is shown, which stand out by themselves.
+function labelsOf(page) {
+	return page.run(`labelsNow().map((label) => ({ name: label.lines.join(" "), size: label.size,
+		level: label.ink === "route" ? "" : areas.find((area) => area.name === label.lines.join(" "))?.level,
+		boxes: textBoxes(...toScreen(label.x, label.y), label.width, label.lines.length * label.size * 1.12, label.angle) }))`);
+}
+
+const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
 const checks = {
 	"a drive is shown both ways, with its times": () => {
 		const page = openPage(file);
@@ -209,16 +227,60 @@ const checks = {
 			}
 		}
 	},
-	"every place a listed drive runs to has its name on the whole map": () => {
-		for (const options of [{ width: 1500, height: 1000 }, {}, { width: 1920, height: 1080 }, { width: 390, height: 844, isTouch: true }]) {
-			const page = openPage(file, options);
-			const ends = page.data.places.filter((place) => place.ends_drive).map((place) => place.name);
-			if (!ends.length) return "the map lists no drive";
-			const named = new Set(page.run("labelsNow().map((label) => label.lines.join(' '))"));
-			// A place named after an area, as a park's entrance is, stands in it and may go without.
-			const areas = page.run("areas.map((area) => area.name)");
-			const missing = ends.filter((name) => !named.has(name) && !areas.some((area) => name.startsWith(area + " ")));
-			assert.deepEqual(missing, [], `at ${page.run("size.width")} by ${page.run("size.height")}`);
+	"every full neighborhood and every place a listed drive runs to has its name on the whole map, in full view": () => {
+		for (const [width, height] of [[1280, 720], [1366, 768], [1500, 1000], [1920, 1080]]) {
+			for (const isFolded of [false, true]) {
+				const page = openPage(file, { width, height });
+				if (isFolded) {
+					page.press("panel-fold");
+					page.press("zoom-all");
+				}
+				const at = `at ${width} by ${height}, the panel ${isFolded ? "folded" : "open"}`;
+				const wanted = neededNames(page);
+				const labels = labelsOf(page);
+				assert.deepEqual(wanted.filter((name) => !labels.some((label) => label.name === name)), [], at);
+				const part = page.run("openPart()");
+				for (const { name, boxes } of labels.filter((label) => wanted.includes(label.name))) {
+					for (const box of boxes) {
+						assert(box[0] >= part.left && box[1] >= part.top && box[2] <= part.right && box[3] <= part.bottom, `${name} is cut off ${at}`);
+						for (const id of ["panel", "drive", "tools"]) {
+							const card = page.elements[id];
+							const covered = [card.offsetLeft, card.offsetTop, card.offsetLeft + card.offsetWidth, card.offsetTop + card.offsetHeight];
+							assert(!meet(box, covered), `${name} is under #${id} ${at}`);
+						}
+					}
+				}
+			}
+		}
+	},
+	"on a phone every place a listed drive runs to has its name": () => {
+		for (const [width, height] of [[375, 812], [390, 844]]) {
+			const page = openPage(file, { width, height, isTouch: true });
+			const full = page.run("areas.filter((area) => area.level === 'full').map((area) => area.name)");
+			const names = labelsOf(page).map((label) => label.name);
+			assert.deepEqual(neededNames(page).filter((name) => !full.includes(name) && !names.includes(name)), [], `at ${width} by ${height}`);
+		}
+	},
+	"from any distance no name runs into another, none is too small, and full neighborhoods stand out": () => {
+		const drive = pairOf(openPage(file), true);
+		for (const hasDrive of [false, true]) {
+			const page = openPage(file);
+			if (hasDrive) drive.forEach((i) => clickStop(page, i));
+			const wanted = hasDrive ? [] : neededNames(page);
+			const whole = page.run("wholeScale()");
+			for (let scale = whole * 0.7; scale < page.run("CLOSEST"); scale *= 1.07) {
+				page.run(`view.scale = ${scale}`);
+				const labels = labelsOf(page);
+				labels.forEach((one, i) => {
+					assert(one.size >= 10, `${one.name} is ${one.size} pixels at ${scale}`);
+					const other = labels.slice(i + 1).find((two) => one.boxes.some((a) => two.boxes.some((b) => meet(a, b))));
+					assert(!other, `${one.name} and ${other?.name} at ${scale}`);
+				});
+				const full = labels.filter((label) => label.level === "full");
+				const rest = labels.filter((label) => label.level === "recognizable" || label.level === "suburb");
+				for (const { name, size } of full) assert(rest.every((label) => label.size < size), `${name} at ${scale}`);
+				if (scale >= whole) assert.deepEqual(wanted.filter((name) => !labels.some((label) => label.name === name)), [], "at " + scale);
+			}
 		}
 	},
 	...noteChecks(file),

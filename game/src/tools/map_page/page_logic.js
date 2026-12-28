@@ -150,6 +150,28 @@ function boxesMeet(some, others) {
 	return some.some((a) => others.some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
 }
 
+// One of each name's `spots`, so that no two of their boxes meet, or null when no way is found in `most` tries. The
+// name with the fewest spots left goes first, and takes the first of them that leaves room for the rest.
+function fitTogether(spots, most) {
+	const taken = spots.map(() => null);
+	let tries = 0;
+	const fit = (left) => {
+		let next = -1;
+		left.forEach((free, i) => {
+			if (!taken[i] && (next < 0 || free.length < left[next].length)) next = i;
+		});
+		if (next < 0) return true;
+		for (const spot of left[next]) {
+			if (++tries > most) break;
+			taken[next] = spot;
+			if (fit(left.map((free, i) => (taken[i] ? free : free.filter((other) => !boxesMeet([spot.box], [other.box])))))) return true;
+		}
+		taken[next] = null;
+		return false;
+	};
+	return fit(spots) ? taken : null;
+}
+
 // Boxes that cover a line of text `width` by `height` about (x, y), turned by `angle`.
 function textBoxes(x, y, width, height, angle) {
 	if (angle === 0) return [[x - width / 2, y - height / 2, x + width / 2, y + height / 2]];

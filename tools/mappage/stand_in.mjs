@@ -140,10 +140,14 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 	// No style sheet is read, so the few sizes the script asks for are given here.
 	const isNarrow = () => window.innerWidth <= 760;
 	const boxes = {
-		panel: () => [0, 0, isNarrow() ? window.innerWidth : 340, isNarrow() ? 150 : window.innerHeight],
+		panel: () => {
+			if (isNarrow()) return [0, window.innerHeight - 150, window.innerWidth, 150];
+			return [window.innerWidth - 340, 0, 340, elements.panel.classList.contains("is-open") ? window.innerHeight : 196];
+		},
 		"panel-head": () => [0, 0, window.innerWidth, 170],
 		note: () => [8, 30, isNarrow() ? window.innerWidth - 16 : 300, elements["note-warning"]?.hidden === false ? 330 : 260],
 		drive: () => [40, 36, isNarrow() ? window.innerWidth - 42 : 300, 120],
+		tools: () => [40, window.innerHeight - 98, 298, 36],
 	};
 	const document = {
 		activeElement: null,
@@ -281,6 +285,11 @@ class Path2D {
 	}
 }
 
+// How wide a letter is for its height. No font is read, so this is a guess, and one on the wide side: a name that
+// finds room here finds it in a browser too. Every name of the map comes out wider than in Bahnschrift, which the
+// page asks for first, and than in bold Segoe UI, one of the widest that it may get in its place.
+const letterWidth = (letter) => (/[ijl1I.,' ()-]/.test(letter) ? 0.36 : /[mwMW]/.test(letter) ? 0.95 : 0.65);
+
 // `points` and `marks` are the points of lines, and the strokes, fills and words, handed to any canvas. While
 // `list` is an array it takes each piece drawn, as {box, words}, the box in the canvas's own dots.
 function newCounts() {
@@ -402,7 +411,7 @@ function makeContext(canvas, counts) {
 			mark(drawn, true);
 		},
 		setLineDash: (dashes) => check(...dashes),
-		measureText: (text) => ({ width: text.length * letterSize() * 0.52 }),
+		measureText: (text) => ({ width: [...text].reduce((sum, letter) => sum + letterWidth(letter), 0) * letterSize() }),
 		fillText: write,
 		strokeText: write,
 		drawImage(image, x, y) {
