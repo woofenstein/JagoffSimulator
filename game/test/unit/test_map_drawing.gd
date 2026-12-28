@@ -217,7 +217,7 @@ func test_bridges_and_tunnels_are_marked_with_their_names() -> void:
 		assert_almost_eq(spans[0]["to"] * 0.1, road.spans[0][1], 0.1)
 
 func test_an_incline_is_drawn_between_its_two_ends_and_nothing_else_is_drawn_as_one() -> void:
-	for kind: String in ["bridge", "tunnel", "ferry"]:
+	for kind: String in ["bridge", "tunnel"]:
 		_files["map"]["links"].append({"id": "old_" + kind, "name": "Old " + kind, "kind": kind, "anchors": ["downtown_centre", "the_overlook"]})
 	_files["map"]["links"].append({"id": "old_incline", "name": "Old Incline", "kind": "incline", "anchors": ["southview_centre", "the_overlook"]})
 	var built := _built()

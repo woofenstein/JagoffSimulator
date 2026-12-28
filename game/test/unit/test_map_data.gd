@@ -108,6 +108,13 @@ func test_an_unknown_road_kind_is_reported() -> void:
 	_road("main_st")["kind"] = "alley"
 	_assert_one_error(["roads.json", "main_st", "alley"])
 
+func test_an_unknown_kind_of_anchor_or_link_is_reported() -> void:
+	_anchor("the_hill_centre")["kind"] = "center"
+	_assert_one_error(["map.json: anchor the_hill_centre: kind", "center is not one of", "centre"])
+	_anchor("the_hill_centre")["kind"] = "centre"
+	_files["map"]["links"][0]["kind"] = "brige"
+	_assert_one_error(["map.json: link south_bridge: kind", "brige is not one of", "bridge"])
+
 func test_an_unknown_area_level_is_reported() -> void:
 	_area("downtown")["level"] = "half"
 	_assert_one_error(["areas.json", "downtown", "half"])
@@ -204,6 +211,14 @@ func test_a_target_that_asks_for_no_time_is_reported() -> void:
 	_files["map"]["targets"][0].erase("max_s")
 	_assert_one_error(["map.json", "target 1", "about_s"])
 
+func test_a_target_whose_least_time_is_above_its_greatest_is_reported() -> void:
+	var target: Dictionary = _files["map"]["targets"][0]
+	target.erase("about_s")
+	target.merge({"min_s": 240.0, "max_s": 240.0}, true)
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+	target["min_s"] = 300.0
+	_assert_one_error(["map.json: target 1", "min_s", "300", "max_s", "240"])
+
 func test_a_target_given_twice_is_reported() -> void:
 	var targets: Array = _files["map"]["targets"]
 	var first: Dictionary = targets[0]
@@ -282,6 +297,49 @@ func test_a_position_that_is_not_a_latitude_and_a_longitude_is_reported() -> voi
 	_assert_one_error(["roads.json", "main_st", "points_real"])
 	_road("main_st")["points_real"][2] = [-79.98, 400.0]
 	_assert_one_error(["roads.json", "main_st", "points_real"])
+
+## Any real point may be the wrong way round, have lost its minus sign, or have a slip in its degrees. All are in
+## range, and so far off that the checks of the built map would never end.
+func test_a_position_far_from_the_origin_is_named() -> void:
+	for wrong: Array in [[-79.98, 39.99], [39.99, 79.98], [39.99, -97.98], [3.99, -79.98]]:
+		_anchor("south_bridge")["real"] = wrong
+		_assert_one_error(["map.json: anchor south_bridge: real", str(wrong), "km from the origin", "[latitude, longitude]"])
+
+func test_a_point_of_a_road_far_from_the_origin_is_named_by_its_number() -> void:
+	var points: Array = _road("main_st")["points_real"]
+	points[2].reverse()
+	_assert_one_error(["roads.json: road main_st: points_real: point 2, %s is" % str(points[2]), "km from the origin", "[latitude, longitude]"])
+	assert_false(MapData.from_tables(_files, _ref).errors[0].contains("such"), "there is one only")
+	points[1].reverse()
+	_assert_one_error(["main_st", "point 1", "the first of 2 such points"])
+
+func test_a_drawn_outline_far_from_the_origin_is_named() -> void:
+	for point: Array in _area("southview")["outline_real"]:
+		point[1] = -point[1]
+	_assert_one_error(["areas.json: area southview: outline_real: point 0", "km from the origin", "[latitude, longitude]", "the first of 5 such points"])
+
+func test_a_height_edit_far_from_the_origin_is_named() -> void:
+	_files["heights"][0]["centre_real"].reverse()
+	_assert_one_error(["heights.json: edit 1: centre_real", "km from the origin", "[latitude, longitude]"])
+
+func test_a_place_up_to_100_km_from_the_origin_is_let_be() -> void:
+	_anchor("the_overlook")["real"] = [40.89, -80.0]
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+	_anchor("the_overlook")["real"] = [40.91, -80.0]
+	_assert_one_error(["the_overlook", "101 km"])
+
+## With the origin wrong every place in the file is far from it. Only the origin is named.
+func test_an_origin_far_from_the_reference_table_is_named_and_nothing_else_is() -> void:
+	for wrong: Array in [[-80.0, 40.0], [40.0, 80.0], [40.0, -8.0]]:
+		_files["map"]["origin"].merge({"lat": wrong[0], "lon": wrong[1]}, true)
+		_assert_one_error(["map.json: origin", "lat %s" % wrong[0], "lon %s" % wrong[1], "km from", "reference", "latitude"])
+	_files["map"]["origin"].erase("lat")
+	_assert_one_error(["map.json: origin", "missing field \"lat\""])
+
+func test_a_table_without_places_says_nothing_of_the_origin() -> void:
+	var errors := MapData.from_tables({"map": _files["map"]}, MapReference.from_tables({})).errors
+	for error in errors:
+		assert_false(error.contains("km"), error)
 
 func test_an_outline_left_open_is_closed() -> void:
 	_area("southview")["outline_real"].pop_back()

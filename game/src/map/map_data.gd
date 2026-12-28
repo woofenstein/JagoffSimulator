@@ -6,10 +6,15 @@ extends RefCounted
 ## figures about_s, min_s, max_s, limit, by_m and to_m, which are then absent.
 
 const ROAD_KINDS: Array[StringName] = [&"parkway", &"ramp", &"boulevard", &"main", &"local", &"steep"]
+const ANCHOR_KINDS: Array[StringName] = [&"centre", &"landmark", &"crossing", &"station"]
+const LINK_KINDS: Array[StringName] = [&"bridge", &"tunnel", &"incline"]
 const AREA_LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
 const FILES: Array[String] = ["map", "areas", "roads", "rivers", "heights"]
 ## Position comes before drive times, and a longer move tears the map.
 const LONGEST_MOVE_M := 300.0
+## A place farther than this from the origin is no place of the map, but a latitude and longitude the wrong way
+## round, without a minus sign or with a slip in the degrees. The map built from one is so big that its checks never end.
+const FARTHEST_M := 100000.0
 
 # What a field must hold. In the field lists below, a field given as [type, default] may be left out.
 const TEXT := "text that is not blank"
@@ -70,6 +75,7 @@ var links: Array[Dictionary] = []
 var exceptions: Array[Dictionary] = []
 
 var _ref: MapReference
+var _has_origin := false    # whether there is one to measure from
 var _known: Dictionary = {}    # "anchor", "road", "link" -> {id: true}; absent when its file could not be read
 
 ## Reads the map file in `dir`, and projects `ref` about the map's origin.
@@ -147,6 +153,12 @@ func _take_origin(raw: Variant) -> void:
 	origin_lat = origin["lat"]
 	origin_lon = origin["lon"]
 	_ref.project(origin_lat, origin_lon)
+	var farthest := _ref.farthest_place()
+	if not farthest.is_empty() and farthest["metres"] > FARTHEST_M:
+		errors.append("map.json: origin: lat %s and lon %s are %.0f km from %s in the reference: is lat the latitude and lon the longitude, each with its sign?" % [
+			origin_lat, origin_lon, farthest["metres"] / 1000.0, farthest["id"]])
+		return    # every other place would be far from it too
+	_has_origin = true
 
 func _take_condense(raw: Variant) -> void:
 	condense = _fields(raw, CONDENSE_FIELDS, "map.json: condense")
@@ -169,11 +181,13 @@ func _take_condense(raw: Variant) -> void:
 # --- One check for each kind of entry. A field that was itself at fault is not in `e`. ---
 
 func _check_anchor(e: Dictionary, where: String) -> void:
+	_check_one_of(e, "kind", ANCHOR_KINDS, where)
 	if e.has("real"):
 		var pair: Array = e["real"]
 		e["lat"] = float(pair[0])
 		e["lon"] = float(pair[1])
 		e["real"] = _place(pair)
+		_check_near([pair], where + ": real")
 	if e.get("ref") == &"hand":
 		_check_hand_reason(e, where)
 	elif e.has("ref") and not _ref.has(e["ref"]):
@@ -207,6 +221,8 @@ func _check_target(e: Dictionary, where: String, known: Dictionary) -> void:
 			e.erase(field)
 	if not asked:
 		errors.append("%s: needs about_s, min_s or max_s" % where)
+	if e.has_all(["min_s", "max_s"]) and e["min_s"] > e["max_s"]:
+		errors.append("%s: min_s is %s and max_s is %s, so no time is right" % [where, e["min_s"], e["max_s"]])
 	if e.has_all(["from", "to", "kinds"]):
 		var kinds := ROAD_KINDS.filter(func(kind: StringName) -> bool: return e["kinds"].has(kind))
 		var drive := [e["from"], e["to"], kinds]
@@ -220,6 +236,7 @@ func _check_exception(e: Dictionary, _where: String) -> void:
 		e.erase("limit")
 
 func _check_link(e: Dictionary, where: String) -> void:
+	_check_one_of(e, "kind", LINK_KINDS, where)
 	if e.get("road") == &"" and e.get("anchors") == []:
 		errors.append("%s: needs a road or anchors" % where)
 	elif e.get("road") != &"":
@@ -237,6 +254,7 @@ func _check_area(e: Dictionary, where: String) -> void:
 		if not _ref.has(id):
 			errors.append("%s: member %s is not in the reference" % [where, id])
 	if e.has("outline_real"):
+		_check_near(e["outline_real"], where + ": outline_real")
 		var outline := _places(e["outline_real"])
 		if not outline.is_empty() and outline[0] != outline[outline.size() - 1]:
 			outline.append(outline[0])
@@ -248,6 +266,7 @@ func _check_road(e: Dictionary, where: String) -> void:
 		errors.append("%s: source must begin with an id of the reference, or be hand: and the reason, and is \"%s\"" % [where, e["source"]])
 	var count := -1    # points in the line, when that is known
 	if e.has("points_real"):
+		_check_near(e["points_real"], where + ": points_real")
 		e["points_real"] = _places(e["points_real"])
 		count = e["points_real"].size()
 	if e.has("joins"):
@@ -304,6 +323,7 @@ func _check_river(e: Dictionary, where: String) -> void:
 func _check_height_edit(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", [&"lower", &"raise", &"flatten"], where)
 	if e.has("centre_real"):
+		_check_near([e["centre_real"]], where + ": centre_real")
 		e["centre_real"] = _place(e["centre_real"])
 	if not e.has("kind") or not e.has_all(["by_m", "to_m"]):
 		return
@@ -324,6 +344,18 @@ func _check_pairs(field: String, what: String) -> void:
 				errors.append("roads.json: road %s: its %s with %s is already declared on %s" % [
 					road["id"], what, other["with"], declared[pair]])
 			declared[pair] = road["id"]
+
+## Names the first of these places that is too far from the origin, by its number when there are several to a field.
+func _check_near(pairs: Array, where: String) -> void:
+	if not _has_origin:
+		return
+	var far := range(pairs.size()).filter(func(i: int) -> bool: return _place(pairs[i]).length() > FARTHEST_M)
+	if far.is_empty():
+		return
+	var pair: Array = pairs[far[0]]
+	errors.append("%s: %s%s is %.0f km from the origin: is it [latitude, longitude], each with its sign?%s" % [
+		where, "" if pairs.size() == 1 else "point %d, " % far[0], pair, _place(pair).length() / 1000.0,
+		"" if far.size() == 1 else " (the first of %d such points)" % far.size()])
 
 func _check_known(e: Dictionary, field: String, what: String, where: String) -> void:
 	if e.has(field) and _known.has(what) and not _known[what].has(e[field]):

@@ -18,8 +18,8 @@
 		{"id": "highland_park_centre", "name": "Highland Park", "kind": "centre", "ref": "nb:Highland Park", "real": [40.010133, -79.949333], "height_real_m": 260, "source": "nb:Highland Park centroid", "routable": true},
 		{"id": "highland_park_entrance", "name": "Highland Park entrance", "kind": "landmark", "ref": "lm:highland-park", "real": [40.028, -79.95], "height_real_m": 260, "source": "lm:highland-park, the middle of the south side of its outline", "routable": true},
 		{"id": "southview_centre", "name": "Southview", "kind": "centre", "ref": "mu:Southview", "real": [39.964, -79.9825], "height_real_m": 215, "source": "mu:Southview centroid", "routable": true},
-		{"id": "south_bridge", "name": "South Bridge", "kind": "bridge", "ref": "wd:Q1", "real": [39.99, -79.98], "height_real_m": 200, "source": "wd:Q1"},
-		{"id": "southview_tunnel", "name": "Southview Tunnel", "kind": "tunnel", "ref": "wd:Q2", "real": [39.975, -79.982], "height_real_m": 320, "source": "wd:Q2"},
+		{"id": "south_bridge", "name": "South Bridge", "kind": "crossing", "ref": "wd:Q1", "real": [39.99, -79.98], "height_real_m": 200, "source": "wd:Q1"},
+		{"id": "southview_tunnel", "name": "Southview Tunnel", "kind": "crossing", "ref": "wd:Q2", "real": [39.975, -79.982], "height_real_m": 320, "source": "wd:Q2"},
 		{"id": "the_overlook", "name": "The Overlook", "kind": "landmark", "ref": "hand", "real": [39.97, -79.96], "height_real_m": 260, "source": "hand: a made-up hilltop, far from every road", "routable": true, "move": {"dx": 40.0, "dz": 0.0, "reason": "to have one hand move on the small map"}}
 	],
 	"required_places": [

@@ -97,6 +97,16 @@ func project(origin_lat: float, origin_lon: float) -> void:
 	_islands_real = _all_to_real(_islands)
 	_banks_real = _all_to_real(_banks)
 
+## The place that is farthest from the origin, as {id: StringName, metres: float}, of the same places as real() has.
+## Empty for a table without any, and before project().
+func farthest_place() -> Dictionary:
+	var out := {}
+	for id: StringName in _points_real:
+		var metres: float = _points_real[id].length()
+		if out.is_empty() or metres > out["metres"]:
+			out = {"id": id, "metres": metres}
+	return out
+
 ## The centroid of a neighborhood, municipality or landmark, or the place of a crossing.
 func real(id: StringName) -> Vector2:
 	if not _points_real.has(id):
