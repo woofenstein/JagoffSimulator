@@ -23,13 +23,14 @@ function clickStop(page, i) {
 	page.click(...page.run(`toScreen(${x}, ${y})`));
 }
 
+const canClick = (page, i) => page.run(`nearestOf(stops, ...stops[${i}].at) === stops[${i}]`);
+
 // Two stops that can be clicked, whose drive is there or not, as [i, j], or null when the map has none such.
 function pairOf(page, hasWay, isFitting = () => true) {
 	const count = page.run("stops.length");
-	const canClick = (i) => page.run(`nearestOf(stops, ...stops[${i}].at) === stops[${i}]`);
 	for (let i = 0; i < count; i++) {
 		for (let j = i + 1; j < count; j++) {
-			if (Boolean(page.data.drives[page.run(`driveIndex(${i}, ${j}, ${count})`)]) === hasWay && canClick(i) && canClick(j) && isFitting(i, j)) return [i, j];
+			if (Boolean(page.data.drives[page.run(`driveIndex(${i}, ${j}, ${count})`)]) === hasWay && canClick(page, i) && canClick(page, j) && isFitting(i, j)) return [i, j];
 		}
 	}
 	return null;
@@ -55,34 +56,32 @@ const meet = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 const WINDOWS = [[1280, 720], [1366, 768], [1500, 1000], [1920, 1080]];
 
-// Showing a drive may take no needed name that has room, and may make letters one size smaller. In these windows the
-// stand-in's letters, wider than a browser's, leave no room for that about Downtown, so there it may take as much as
-// is given here. In a browser, on round 1's map, no such name goes in any of them, and the letters are at most one
-// size smaller, or two at 1280 by 720 with the panel open.
-const MOST_LOST = { names: 0, sizes: 1 };
-const MOST_LOST_WHERE_TIGHT = {
-	"1280 by 720, the panel open": { names: 2, sizes: 2 },
-	"1280 by 720, the panel folded": { names: 0, sizes: 2 },
-	"1366 by 768, the panel open": { names: 2, sizes: 2 },
-};
-
 // What showing the drive on the map takes from its names, against the same view without it: the needed names that are
-// gone though no end label of the drive covers their place, and by how many of the sizes in LAYOUTS a name shrinks.
+// gone, and by how many of the sizes in LAYOUTS a name shrinks.
 function lossesToDrive(page) {
 	const shown = labelsOf(page);
-	const endBoxes = page.run("labelsNow().map((label) => label.ink)").flatMap((ink, i) => (ink === "route" ? shown[i].boxes : []));
-	const isCovered = (name) => {
-		const [x, y] = page.run(`toScreen(...[...areas, ...data.places].find((one) => one.name === ${JSON.stringify(name)}).at)`);
-		return endBoxes.some((box) => x > box[0] && x < box[2] && y > box[1] && y < box[3]);
-	};
 	page.press("drive-clear");
 	const sizeBefore = new Map(labelsOf(page).map(({ name, size }) => [name, size]));
 	const sizes = page.run("[...new Set(LAYOUTS.flatMap(({ full, other }) => [full, other]))].sort((a, b) => b - a)");
 	const lost = shown.filter(({ name }) => sizeBefore.has(name)).map(({ name, size }) => sizes.indexOf(size) - sizes.indexOf(sizeBefore.get(name)));
 	return {
-		names: neededNames(page).filter((name) => sizeBefore.has(name) && !shown.some((label) => label.name === name) && !isCovered(name)),
+		names: neededNames(page).filter((name) => sizeBefore.has(name) && !shown.some((label) => label.name === name)),
 		sizes: Math.max(0, ...lost),
 	};
+}
+
+// What is wrong with the names of the two ends of the drive on the map, or "": each is there, on the map, and next to
+// its own dot but not on it, and they are apart.
+function faultOfEnds(page) {
+	const labels = page.run(`labelsNow().filter((label) => label.ink === "route").map((label) => textBoxes(...toScreen(label.x, label.y),
+		label.width, label.lines.length * label.size * 1.12, 0)[0])`);
+	const dots = page.run("[trip.start, trip.end].map((place) => toScreen(...place.at))");
+	const [left, top, right, bottom] = page.run("[...toScreen(LEFT, TOP), ...toScreen(RIGHT, BOTTOM)]");
+	if (labels.length !== 2) return `${labels.length} of the two are named`;
+	if (meet(...labels)) return "their names meet";
+	if (labels.some((box) => box[0] < left || box[1] < top || box[2] > right || box[3] > bottom)) return "a name leaves the map";
+	const gaps = labels.map((box, i) => Math.hypot(Math.max(box[0] - dots[i][0], 0, dots[i][0] - box[2]), Math.max(box[1] - dots[i][1], 0, dots[i][1] - box[3])));
+	return gaps.every((gap) => gap >= 10 && gap <= 16) ? "" : `the names are ${gaps.map(Math.round).join(" and ")} pixels from their dots`;
 }
 
 const checks = {
@@ -285,12 +284,11 @@ const checks = {
 			}
 		}
 	},
-	"a listed drive shown on the whole map takes no needed name that has room, and shrinks none by more than a size": () => {
+	"a listed drive shown on the whole map takes no needed name, and shrinks none by more than a size": () => {
 		const faults = [];
 		for (const [width, height] of WINDOWS) {
 			for (const isFolded of [false, true]) {
 				const where = `${width} by ${height}, the panel ${isFolded ? "folded" : "open"}`;
-				const most = MOST_LOST_WHERE_TIGHT[where] ?? MOST_LOST;
 				const page = openPage(file, { width, height });
 				if (isFolded) page.press("panel-fold");
 				page.elements["targets-list"].children.forEach((item) => {
@@ -298,9 +296,39 @@ const checks = {
 					item.children[0].fire("click");
 					page.draw();
 					const drive = say(page);
+					const fault = faultOfEnds(page);
+					if (fault) faults.push(`${where}, ${drive}: ${fault}`);
 					const { names, sizes } = lossesToDrive(page);
-					if (names.length > most.names || sizes > most.sizes) faults.push(`${where}, ${drive}: ${sizes} sizes smaller, without ${names.join(", ") || "none"}`);
+					if (names.length || sizes > 1) faults.push(`${where}, ${drive}: ${sizes} sizes smaller, without ${names.join(", ") || "none"}`);
 				});
+			}
+		}
+		assert.deepEqual(faults, []);
+	},
+	"both ends of a drive are named, each beside its own dot, however close they are and at the edge of the map": () => {
+		const first = openPage(file);
+		const stops = first.run("stops.map(({ name, at }) => ({ name, at }))");
+		const far = (i, j) => Math.hypot(stops[i].at[0] - stops[j].at[0], stops[i].at[1] - stops[j].at[1]);
+		const [left, top, right, bottom] = first.data.box;
+		const toEdge = ([x, y]) => Math.min(x - left, y - top, right - x, bottom - y);
+		const free = stops.map((_, i) => i).filter((i) => canClick(first, i));
+		const byEdge = [...free].sort((i, j) => toEdge(stops[i].at) - toEdge(stops[j].at));
+		const pairs = free.flatMap((i) => free.filter((j) => j > i).map((j) => [i, j]));
+		const close = pairs.sort((a, b) => far(...a) - far(...b)).slice(0, 6);
+		const edge = byEdge.slice(0, 4).flatMap((i) => [[i, byEdge[byEdge.length - 1]], [byEdge.find((j) => j !== i), i]]);
+		const faults = [];
+		for (const [width, height, isTouch] of [...WINDOWS, [375, 812, true]]) {
+			const page = openPage(file, { width, height, isTouch: Boolean(isTouch) });
+			for (const [i, j] of [...close, ...edge]) {
+				if (i === j) continue;
+				page.press("drive-clear");
+				clickStop(page, i);
+				clickStop(page, j);
+				for (const times of [1, 1.6, 4]) {
+					page.run(`view.scale = wholeScale() * ${times}`);
+					const fault = faultOfEnds(page);
+					if (fault) faults.push(`${width} by ${height}, ${times} times the whole map, ${stops[i].name} to ${stops[j].name}: ${fault}`);
+				}
 			}
 		}
 		assert.deepEqual(faults, []);

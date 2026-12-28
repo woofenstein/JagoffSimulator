@@ -49,6 +49,7 @@ const LAYOUTS = [
 	{ full: 11, other: 10, aside: 0.5 },
 ];
 const MOST_TRIES = 400;    // to find that room, for each of them
+const END_DOT = 20;    // pixels across the dot at an end of the drive that is shown
 
 const colors = {};
 for (const name of ["table", "land", "water", "shore", "water-ink", "parkway", "parkway-edge", "boulevard", "boulevard-edge", "main",
@@ -513,15 +514,20 @@ function labelsNow() {
 		const full = font.replace("SIZE", size + "px");
 		return { lines, font: full, size, ink, width: Math.max(...lines.map((line) => textWidth(line, full))), ...extra };
 	};
-	// Beside a mark, on the first side that is free.
-	const putBeside = (label, at, gap, isSideFirst = false) => {
+	// The middles of a label on the four sides of a mark: over it, under it, and to its right and left.
+	const sidesOf = (label, at, gap) => {
 		const [x, y] = [at[0] * view.scale, at[1] * view.scale];
 		const up = tallOf(label) / 2 + gap;
 		const over = label.width / 2 + gap + 2;
-		const spots = [[x, y - up], [x, y + up], [x + over, y], [x - over, y]];
+		return [[x, y - up], [x, y + up], [x + over, y], [x - over, y]];
+	};
+	// Beside a mark, on the first side that is free.
+	const putBeside = (label, at, gap, isSideFirst = false) => {
+		const spots = sidesOf(label, at, gap);
 		if (isSideFirst) spots.reverse();
 		return spots.some((spot) => tryAt(label, ...spot, 0));
 	};
+	const [left, top, right, bottom] = data.box.map((edge) => edge * view.scale);
 	// Every place for one of these labels by a mark, the nearest first: over it, under it, and beside it when half
 	// the label's width to one side is not too far. None is where the label would run off the edge of the map.
 	const spotsBy = (choices, at, gapOf, most) => {
@@ -537,10 +543,30 @@ function labelsNow() {
 				return { label, x: x + off[0], y: y + off[1], box, far: Math.hypot(...off) };
 			});
 		});
-		const [left, top, right, bottom] = data.box.map((edge) => edge * view.scale);
 		return spots.filter(({ box }) => box[0] > left && box[1] > top && box[2] < right && box[3] < bottom).sort((a, b) => a.far - b.far);
 	};
-	const isTripEnd = (at) => [trip.start, trip.end].some((place) => place && place.at[0] === at[0] && place.at[1] === at[1]);
+	const tripEnds = [trip.start, trip.end].filter(Boolean);
+	const isTripEnd = (at) => tripEnds.some((place) => place.at[0] === at[0] && place.at[1] === at[1]);
+	const dotBox = (at, size) => textBoxes(at[0] * view.scale, at[1] * view.scale, size, size, 0)[0];
+	// Where the label of a drive's end may stand: on a side of its own dot, over it first. With `isHeld` it is moved
+	// along where the map ends, but never onto that dot.
+	const endSpots = (place, isHeld) => {
+		const label = make(inLines(place.name), "700 SIZE " + LETTERS, 15, "route");
+		const [halfWidth, halfHeight] = [label.width / 2 + 4, tallOf(label) / 2 + 2];
+		return sidesOf(label, place.at, 12).map(([sideX, sideY]) => {
+			const x = isHeld ? Math.min(Math.max(sideX, left + halfWidth), right - halfWidth) : sideX;
+			const y = isHeld ? Math.min(Math.max(sideY, top + halfHeight), bottom - halfHeight) : sideY;
+			return { label, x, y, box: boxesOf(label, x, y, 0)[0] };
+		}).filter(({ box }) => !boxesMeet([box], [dotBox(place.at, END_DOT)]));
+	};
+	// The ways to lay the labels of both ends. If need be one may hide the other end's dot, and on a map that is too
+	// small for that, run off its edge.
+	const waysOfEnds = () => {
+		const held = tripEnds.map((place) => endSpots(place, true));
+		const endDots = tripEnds.map((place) => dotBox(place.at, END_DOT));
+		const plain = held.map((spots) => spots.filter(({ box }) => !boxesMeet([box], endDots)));
+		return [plain, held, tripEnds.map((place) => endSpots(place, false))].map(clearChoices).find((ways) => ways.length);
+	};
 	const named = new Set();
 	const areaLabel = (area, lines, sizes) => {
 		const { weight, ink } = LEVELS[area.level];
@@ -589,9 +615,6 @@ function labelsNow() {
 		}
 	};
 
-	for (const place of [trip.start, trip.end]) {
-		if (place) putBeside(make(inLines(place.name), "700 SIZE " + LETTERS, 15, "route"), place.at, 12);
-	}
 	// The full neighborhoods and the places that a drive of the list runs to are named before anything else, and
 	// laid together, so that each has its name on the whole map: a centre by its area's name, any other place by
 	// its own. One named after an area, as a park's entrance is, stands in it and takes what room is left.
@@ -610,33 +633,48 @@ function labelsNow() {
 			first.push({ name: place.name, at: place.at, gap: () => dotSize() + 3, label: placeLabel });
 		}
 	}
-	const dot = 2 * dotSize() + 1;
-	const dots = layers.places ? first.map(({ at }) => textBoxes(at[0] * view.scale, at[1] * view.scale, dot, dot, 0)[0]) : [];
+	const dots = layers.places ? first.map(({ at }) => dotBox(at, 2 * dotSize() + 1)) : [];
 	// For each layout, the spots of each of these names that are clear of the dots.
 	const spotsPerLayout = LAYOUTS.map((sizes) => first.map(({ name, at, isFull, gap, label }) => {
 		const lines = inLines(name);
 		const choices = (lines.length > 1 ? [lines, [name]] : [lines]).map((choice) => label(choice, sizes));
 		return spotsBy(choices, at, gap, isFull ? sizes.aside : 0.5).filter(({ box }) => !boxesMeet([box], dots));
 	}));
-	const isFree = ({ box }) => !boxesMeet([box], taken);
-	// A name that the drive's end labels leave none of its spots, in any layout, waits until the rest are laid. With
-	// it among them no layout would do, and all of them would get the smallest letters.
-	const isShutOut = (i) => {
-		const spots = spotsPerLayout.flatMap((perName) => perName[i]);
-		return spots.length > 0 && !spots.some(isFree);
+	const every = first.map((_, k) => k);
+	const layoutNumbers = LAYOUTS.map((_, i) => i);
+	const clearOf = (endLabels, spots) => spots.filter(({ box }) => !boxesMeet([box], endLabels.map((end) => end.box)));
+	// The first of these ways to lay the drive's end labels, and of these layouts, that has room for all these names.
+	const findRoom = (endWays, layoutsToTry, names) => {
+		for (const endLabels of endWays) {
+			for (const i of layoutsToTry) {
+				const spots = names.map((k) => clearOf(endLabels, spotsPerLayout[i][k]));
+				const found = fitTogether(spots, MOST_TRIES);
+				if (found) return { endLabels, i, names, found };
+			}
+		}
+		return null;
 	};
-	const shutOut = new Set(first.filter((_, i) => isShutOut(i)).map(({ name }) => name));
-	let spots = [];
-	let found = null;
-	for (let i = 0; i < LAYOUTS.length && !found; i += 1) {
-		layout = LAYOUTS[i];
-		spots = spotsPerLayout[i].filter((_, k) => !shutOut.has(first[k].name)).map((some) => some.filter(isFree));
-		found = fitTogether(spots, MOST_TRIES);
+	// A drive may make the letters one size smaller. Its end labels go where that is enough for every name, over
+	// their dots if they can. Failing that the letters may be smaller still, and at last a name that the end labels
+	// leave none of its spots waits until the rest are laid.
+	const endWays = waysOfEnds();
+	let room = findRoom([[]], layoutNumbers, every);
+	if (room && tripEnds.length) {
+		const isNear = (i) => LAYOUTS[i].full >= LAYOUTS[room.i].full - 1;
+		const smaller = layoutNumbers.slice(room.i);
+		const hasSpot = (k) => spotsPerLayout.some((perName) => clearOf(endWays[0], perName[k]).length > 0);
+		room = findRoom(endWays, smaller.filter(isNear), every) || findRoom(endWays, smaller.filter((i) => !isNear(i)), every)
+			|| findRoom(endWays.slice(0, 1), layoutNumbers, every.filter(hasSpot));
 	}
+	const { endLabels, i: layoutNumber, names, found } = room || { endLabels: endWays[0], i: LAYOUTS.length - 1, names: every };
+	layout = LAYOUTS[layoutNumber];
+	const tryOne = (spots) => spots.some(({ label, x, y }) => tryAt(label, x, y, 0));
+	endLabels.forEach((spot) => tryOne([spot]));
 	// Too far out for all of them, each has the first spot that those before it leave.
-	first.filter(({ name }) => !shutOut.has(name)).forEach(({ name }, i) => {
-		if ((found ? [found[i]] : spots[i]).some(({ label, x, y }) => tryAt(label, x, y, 0))) named.add(name);
+	names.forEach((k, n) => {
+		if (tryOne(found ? [found[n]] : spotsPerLayout[layoutNumber][k])) named.add(first[k].name);
 	});
+	const isWaiting = (area) => every.some((k) => first[k].name === area.name && !names.includes(k));
 	if (layers.places) ends.forEach(putPlace);
 	if (layers.rivers) {
 		for (const river of data.rivers) {
@@ -650,7 +688,7 @@ function labelsNow() {
 	}
 	if (layers.roads) roads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
 	if (layers.areas) {
-		areas.filter((area) => area.level === "full" && shutOut.has(area.name)).forEach(putArea);
+		areas.filter((area) => area.level === "full" && isWaiting(area)).forEach(putArea);
 		areas.filter((area) => area.level === "recognizable").forEach(putArea);
 		areas.filter((area) => area.level === "suburb").forEach(putArea);
 	}

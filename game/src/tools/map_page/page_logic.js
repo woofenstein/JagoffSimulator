@@ -150,6 +150,17 @@ function boxesMeet(some, others) {
 	return some.some((a) => others.some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
 }
 
+// Every way to take one spot from each of `lists` so that no two of their boxes meet, first those that take the spots
+// nearest the front of their lists.
+function clearChoices(lists) {
+	let choices = [{ taken: [], back: 0 }];
+	for (const spots of lists) {
+		choices = choices.flatMap(({ taken, back }) => spots.map((spot, i) => ({ taken: [...taken, spot], back: back + i }))
+			.filter((_, i) => !boxesMeet([spots[i].box], taken.map(({ box }) => box))));
+	}
+	return choices.sort((a, b) => a.back - b.back).map(({ taken }) => taken);
+}
+
 // One of each name's `spots`, so that no two of their boxes meet, or null when no way is found in `most` tries. The
 // name with the fewest spots left goes first, and takes the first of them that leaves room for the rest.
 function fitTogether(spots, most) {
