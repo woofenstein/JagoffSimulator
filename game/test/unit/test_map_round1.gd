@@ -80,6 +80,72 @@ func test_an_anchor_said_to_be_at_a_centroid_or_a_crossing_is_there() -> void:
 			assert_lt(_built.data.real_of(id).distance_to(_built.ref.real(anchor["ref"])), 0.5, "%s is not at %s" % [id, anchor["ref"]])
 	assert_gt(looked_at, 40)
 
+## An anchor that is not at its row's centroid says where it stands in words that can be measured:
+## "<its row>, D m from <a road row, or 'it'> and M m from the centroid of <a row> on a bearing of B degrees: why".
+## That fixes the place to a couple of metres, so a slip in its latitude or longitude is caught, and
+## an anchor that says nothing of the kind fails. The Point and the park entrance are held by tests of
+## their own below.
+func test_an_anchor_off_its_centroid_says_where_it_stands_and_stands_there() -> void:
+	if not _is_loaded():
+		return
+	var statement := RegEx.create_from_string("^(?<row>[^,]+), (?<off>\\d+) m from (?<road>it|road:[a-z0-9-]+) and (?<far>\\d+) m from the centroid of (?<of>(nb|mu|lm):.+?) on a bearing of (?<bearing>\\d+\\.\\d\\d) degrees: \\S")
+	var held: Array[StringName] = []
+	for id: StringName in _built.data.anchors:
+		var anchor: Dictionary = _built.data.anchors[id]
+		var source: String = anchor["source"]
+		if source == "%s centroid" % anchor["ref"] or id in [&"the_point", &"highland_park_entrance"]:
+			continue
+		var found := statement.search(source)
+		assert_not_null(found, "%s is not at a centroid and does not say where it stands: %s" % [id, source])
+		if found == null:
+			continue
+		var road := StringName(found.get_string("row") if found.get_string("road") == "it" else found.get_string("road"))
+		var of := StringName(found.get_string("of"))
+		assert_eq(found.get_string("row"), str(anchor["ref"]), "%s: the row it begins with is its ref" % id)
+		assert_true(str(road).begins_with("road:") and _built.ref.has(road), "%s: %s is not a road of the reference" % [id, road])
+		assert_true(_built.ref.has(of), "%s: %s is not in the reference" % [id, of])
+		if not (_built.ref.has(road) and _built.ref.has(of)):
+			continue
+		var real := _built.data.real_of(id)
+		var bearing := deg_to_rad(found.get_string("bearing").to_float())
+		var said := _built.ref.real(of) + Vector2(sin(bearing), -cos(bearing)) * found.get_string("far").to_float()
+		assert_lt(real.distance_to(said), 2.0, "%s is %.1f m from where its source says it stands" % [id, real.distance_to(said)])
+		var off := MapGeo.distance_to_polyline(real, _built.ref.line_real(road))
+		assert_almost_eq(off, found.get_string("off").to_float(), 1.0, "%s: metres from %s" % [id, road])
+		if anchor["kind"] == &"centre":
+			var area: Dictionary = {}
+			for each in _built.data.areas:
+				if each["centre"] == id:
+					area = each
+			assert_false(area.is_empty(), "%s is the centre of an area" % id)
+			if area.is_empty():
+				continue
+			assert_eq(str(road), "road:" + str(area["main_street"]).replace("_", "-"), "%s stands by its area's main street" % id)
+			assert_true(of in area["members"], "%s: %s is not a member of its area" % [id, of])
+			# Near enough the main street for a drive to start there whatever the city factor is fitted to.
+			assert_lt(off, 400.0, "%s: metres from its main street" % id)
+		held.append(id)
+	assert_eq(held.size(), 24, "23 centres and the airport: %s" % [held])
+	assert_has(held, &"airport")
+	assert_has(held, &"station_square_centre")
+	assert_has(held, &"highland_park_centre")
+
+func test_station_square_and_highland_park_have_their_centres_where_a_local_means() -> void:
+	if not _is_loaded():
+		return
+	# Station Square is by the south end of the Smithfield Street Bridge, on Carson St.
+	var bridge := _built.ref.line_real(&"road:smithfield-street-bridge")
+	var south_end := bridge[0] if bridge[0].y > bridge[bridge.size() - 1].y else bridge[bridge.size() - 1]
+	var square := _built.data.real_of(&"station_square_centre")
+	assert_lt(square.distance_to(south_end), 30.0, "metres from the south end of the bridge")
+	assert_lt(MapGeo.distance_to_polyline(square, _built.ref.line_real(&"road:carson-st")), 1.0, "metres from Carson St")
+	assert_string_contains(_built.data.anchors[&"station_square_centre"]["source"], "Smithfield Street Bridge")
+	# Highland Park's is on the avenue, 450 m short of the entrance, so that the two stand apart.
+	var park := _built.data.real_of(&"highland_park_centre")
+	assert_almost_eq(park.distance_to(_built.data.real_of(&"highland_park_entrance")), 450.0, 2.0)
+	assert_lt(MapGeo.distance_to_polyline(park, _built.ref.line_real(&"road:north-highland-ave")), 1.0, "metres from North Highland Avenue")
+	assert_string_contains(_built.data.anchors[&"highland_park_centre"]["source"], "450 m south of the park entrance")
+
 func test_every_height_is_the_reference_height_at_its_anchor() -> void:
 	if not _is_loaded():
 		return
@@ -264,10 +330,14 @@ func test_the_park_entrance_and_the_airport_are_anchors() -> void:
 	# Where the park meets its street: on the park's outline, and at the end of North Highland Avenue.
 	var real := _built.data.real_of(&"highland_park_entrance")
 	assert_lt(MapGeo.distance_to_polyline(real, _built.ref.line_real(&"lm:highland-park")), 60.0, "metres from the park's outline")
-	assert_lt(MapGeo.distance_to_polyline(real, _built.ref.line_real(&"road:north-highland-ave")), 30.0, "metres from North Highland Avenue")
+	var avenue := _built.ref.line_real(&"road:north-highland-ave")
+	assert_lt(minf(real.distance_to(avenue[0]), real.distance_to(avenue[avenue.size() - 1])), 0.5, "metres from an end of North Highland Avenue")
 	var airport: Dictionary = _built.data.anchors.get(&"airport", {})
 	assert_eq(airport.get("ref"), &"lm:pittsburgh-international")
 	assert_eq(airport.get("routable"), true)
+	var field := _built.data.real_of(&"airport")
+	assert_lt(MapGeo.distance_to_polyline(field, _built.ref.line_real(&"road:i-376")), 1.0, "the airport stands on the parkway, metres from it")
+	assert_lt(MapGeo.distance_to_polyline(field, _built.ref.line_real(&"lm:pittsburgh-international")), 100.0, "metres from the airport's outline")
 
 func test_routable_anchors_stand_apart() -> void:
 	if not _is_loaded():

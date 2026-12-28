@@ -330,6 +330,22 @@ class StretchTest(unittest.TestCase):
         self.assertEqual(lines["road:main-st"], self.ROAD[1:4])
         self.assertEqual(items[0]["source_names"], ["Main St", "one stretch kept; 2700 m of the line beyond it left out"])
 
+    def test_what_ran_alongside_is_said_to_be_of_the_whole_line_when_a_stretch_is_kept(self):
+        north = line((0, 20), (500, 20), (1010, 20), (3000, 20))
+        south = line((1000, 0), (500, 0), (0, 0))
+        whole = {"slug": "pkwy", "names": ["Pkwy"], "box": BOX}
+        items, _ = extract.roads({"Pkwy": [south, north]}, [whole])
+        self.assertEqual(items[0]["source_names"][1], "one line kept; 1000 m running alongside it left out "
+                         "(the other carriageway, where the road is divided)")
+        # The stretch lies wholly past the other carriageway: none of those 1000 m ran beside it.
+        part = dict(whole, stretch=self.stretch(at(1010, 20), at(3000, 20)))
+        items, lines = extract.roads({"Pkwy": [south, north]}, [part])
+        self.assertEqual(lines["road:pkwy"], north[2:])
+        self.assertEqual(items[0]["source_names"][1:], [
+            "one line kept; 1000 m running alongside the whole of it, before the stretch was taken, left out "
+            "(the other carriageway, where the road is divided)",
+            "one stretch kept; 1010 m of the line beyond it left out"])
+
 
 class TableTest(unittest.TestCase):
     """The committed table, checked against itself and against road_list.json."""

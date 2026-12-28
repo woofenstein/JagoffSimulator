@@ -125,7 +125,7 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
 
 def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float, float]:
     """select_road for an entry of road_list.json, whose points are [lat, lon], and then its 'stretch':
-    (line, metres dropped from beside it, metres of the line left beyond the stretch)."""
+    (line, metres dropped from beside the whole line, metres of the line left beyond the stretch)."""
     forks, left_out = ([(lon, lat) for lat, lon in (settled["at"] for settled in entry.get(key, []))]
                        for key in ("forks", "left_out"))
     kept, dropped = select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out)
@@ -429,7 +429,9 @@ def roads(pieces: dict, listed: list) -> tuple[list, dict]:
         line, dropped, beyond = select_listed(pieces, entry)
         source_names = list(entry["names"])
         if dropped:
-            source_names.append(f"one line kept; {dropped:.0f} m running alongside it left out "
+            # Measured before the stretch is taken, so it may be more than lay beside the stretch itself.
+            beside = "the whole of it, before the stretch was taken," if "stretch" in entry else "it"
+            source_names.append(f"one line kept; {dropped:.0f} m running alongside {beside} left out "
                                 "(the other carriageway, where the road is divided)")
         if "stretch" in entry:
             source_names.append(f"one stretch kept; {beyond:.0f} m of the line beyond it left out")

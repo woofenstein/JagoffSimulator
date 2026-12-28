@@ -560,8 +560,9 @@ func test_the_real_rivers_come_out_wide_enough_and_unfolded() -> void:
 ## a bank back turns on small shapes in the real shore, and does not ease evenly with the settings.
 ## The map's own settings are read from the map file, so the sweep follows them when they are fitted
 ## again: they are tried as they stand, with the city factor a step or two to either side, and with
-## the other centre the map may have. Round them is a grid with one sector, trimmed to the half of
-## the allowed settings the map lies in.
+## the centre factor and the centre radius each at the far end of its allowed range. The origin is the
+## map's too. Round them is a grid with one sector, trimmed to the half of the allowed settings the
+## map lies in.
 ## The checks on the shore every 2 real metres are made with the map's own sectors and the two other
 ## sets of three, to keep the time down. The rest are made at every setting.
 func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
@@ -576,26 +577,49 @@ func test_the_real_rivers_hold_across_the_settings_the_map_may_use() -> void:
 	cases.append([0.5, 2000.0, 0.25, [{"bearing_deg": 0.0, "city_radius_real_m": 8000.0, "outer_factor": 0.25},
 		{"bearing_deg": 120.0, "city_radius_real_m": 10000.0, "outer_factor": 0.15},
 		{"bearing_deg": 240.0, "city_radius_real_m": 7000.0, "outer_factor": 0.3}]])
-	var own: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/map/map.json"))["condense"]
+	# The map's own. A file that cannot be read as it should be is a failed test, not a broken script.
+	var file: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/map/map.json"))
+	var is_whole := file is Dictionary and file.get("condense") is Dictionary and file.get("origin") is Dictionary
+	if is_whole:
+		for key: String in ["centre_factor", "centre_radius_real_m", "city_factor"]:
+			is_whole = is_whole and (file["condense"].get(key) is float or file["condense"].get(key) is int)
+		is_whole = is_whole and file["condense"].get("sectors") is Array
+		is_whole = is_whole and file["origin"].get("lat") is float and file["origin"].get("lon") is float
+	assert_true(is_whole, "res://data/map/map.json has its origin and its condensing settings")
+	if not is_whole:
+		return
+	var own: Dictionary = file["condense"]
+	var lat: float = file["origin"]["lat"]
+	var lon: float = file["origin"]["lon"]
 	var own_sectors: Array = own["sectors"]
 	assert_gt(own_sectors.size(), 1, "the map has a sector for each direction")
+	for sector: Variant in own_sectors:
+		is_whole = is_whole and sector is Dictionary
+		for key: String in ["bearing_deg", "city_radius_real_m", "outer_factor"]:
+			is_whole = is_whole and (sector.get(key) is float or sector.get(key) is int)
+	assert_true(is_whole, "each sector of the map has its bearing, its city radius and its outer factor")
+	if not is_whole:
+		return
 	for i in own_sectors.size() - 1:
 		assert_lt(own_sectors[i]["bearing_deg"], own_sectors[i + 1]["bearing_deg"], "the map's sectors are in order of bearing")
 	var own_city: float = own["city_factor"]
+	var own_centre: float = own["centre_factor"]
+	var own_radius: float = own["centre_radius_real_m"]
 	assert_between(own_city, 0.18, 0.28, "the map's city factor is one it may use")
-	assert_between(float(own["centre_factor"]), 0.5, 0.6, "the map's centre factor is one it may use")
-	assert_between(float(own["centre_radius_real_m"]), 1500.0, 2500.0, "the map's centre radius is one it may use")
+	assert_between(own_centre, 0.5, 0.6, "the map's centre factor is one it may use")
+	assert_between(own_radius, 1500.0, 2500.0, "the map's centre radius is one it may use")
 	for step: float in [0.0, -0.02, -0.01, 0.01, 0.02]:
 		if own_city + step > 0.1799 and own_city + step < 0.2801:
-			cases.append([own["centre_factor"], own["centre_radius_real_m"], own_city + step, own_sectors])
-	cases.append([1.1 - float(own["centre_factor"]), own["centre_radius_real_m"], own_city, own_sectors])
-	cases.append([own["centre_factor"], 4500.0 - float(own["centre_radius_real_m"]), own_city, own_sectors])
+			cases.append([own_centre, own_radius, own_city + step, own_sectors])
+	# And with the centre at the end of its allowed range that is farther from the map's own.
+	cases.append([0.6 if own_centre < 0.55 else 0.5, own_radius, own_city, own_sectors])
+	cases.append([own_centre, 2500.0 if own_radius < 2000.0 else 1500.0, own_city, own_sectors])
 	var ref := MapReference.load_from(REAL)
 	var started := Time.get_ticks_msec()
 	for case in cases:
 		var sectors: Array = case[3]
 		var settings := "centre %.1f to %d m, city %.2f, %d sectors" % [case[0], case[1], case[2], sectors.size()]
-		var warp := MapWarp.make(_data(ref, [], sectors, 40.441559, -80.013367, case[2], case[1], case[0]), ref)
+		var warp := MapWarp.make(_data(ref, [], sectors, lat, lon, case[2], case[1], case[0]), ref)
 		assert_almost_eq(warp.to_game(Vector2.ZERO), Vector2.ZERO, Vector2(0.01, 0.01), settings)
 		var in_city := 0
 		var too_narrow := 0
