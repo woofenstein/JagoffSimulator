@@ -53,7 +53,7 @@ static func make(built: BuiltMap, checks: Array[Dictionary], round_number: int) 
 		"pieces": pieces.keys().map(func(piece: Vector3i) -> Array[int]: return [piece.x, piece.y, piece.z]),
 		"drives": drives,
 		"targets": targets,
-		"checks": MapPageChecks.in_words(checks),
+		"checks": MapPageChecks.in_words(checks, built.data),
 	}
 
 ## The grid square of a place, "C4", or "" past the edge of the grid.
@@ -243,13 +243,13 @@ static func _link_name(built: BuiltMap, id: StringName) -> String:
 			return link["name"]
 	return ""
 
-## The inclines, and any other way from place to place that no road carries.
+## The inclines. A link of another kind that no road carries is not drawn, as the page has no mark for it.
 static func _links(built: BuiltMap) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for link in built.data.links:
-		if link["road"] == &"" and link["anchors"].size() > 1:
+		if link["kind"] == &"incline" and link["road"] == &"" and link["anchors"].size() > 1:
 			var line := PackedVector2Array(link["anchors"].map(func(id: StringName) -> Vector2: return built.anchors_game[id]))
-			out.append({"name": link["name"], "kind": link["kind"], "line": _packed(line)})
+			out.append({"name": link["name"], "line": _packed(line)})
 	return out
 
 ## Every anchor. A drive can start and end at a stop, and a stop is `is_by_road` when a road is near enough.

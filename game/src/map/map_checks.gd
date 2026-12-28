@@ -64,6 +64,8 @@ static func makers() -> Dictionary:
 ## PackedStringArray, message: String}. An entry is "<key>: <what is wrong>", and an exception in the map file
 ## names an entry by its key. It says so when it is under an exception; one that is not makes the check fail.
 ## An exception for something with a figure holds only while the figure is no worse than its `limit`.
+## A check that measures also has `figures`, one for each entry: {figure, unit, is_high}, or null for an entry without
+## one. It is what the entry says, not rounded, and `is_high` when it is wrong for being too high.
 ## The notes are worth showing and never change the state. The message says what must hold and how it stands.
 static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 	var is_loaded := built.data.errors.is_empty()
@@ -95,6 +97,7 @@ static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 ## finding does not take them.
 static func _settle(id: StringName, found: MapFindings, used: Dictionary) -> Dictionary:
 	var entries := PackedStringArray()
+	var figures := []
 	var excepted := 0
 	for finding in found.list:
 		var reason := ""
@@ -116,7 +119,8 @@ static func _settle(id: StringName, found: MapFindings, used: Dictionary) -> Dic
 		elif trouble != "":
 			entry += ". The exception listed for it " + trouble
 		entries.append(entry)
-	return _result(id, entries, excepted, found.notes, found.looked_at)
+		figures.append({"figure": finding["figure"], "unit": finding["unit"], "is_high": finding["worse"] == MapFindings.Worse.HIGHER} if finding.has("figure") else null)
+	return _result(id, entries, excepted, found.notes, found.looked_at).merged({"figures": figures})
 
 static func _takes(takes: MapFindings.Takes, reason: String) -> bool:
 	match takes:

@@ -57,8 +57,10 @@
 	<div id="panel-body">
 		<section>
 			<h2>Your notes</h2>
+			<p id="notes-warning" role="status" hidden></p>
 			<p id="notes-none">None yet. Your notes are listed here.</p>
 			<ol id="notes-list"></ol>
+			<p id="notes-undo" role="status" hidden><span id="notes-undo-say"></span> <button id="notes-undo-do" type="button">Undo</button></p>
 			<button id="notes-copy" class="main-button" type="button" disabled>Copy all notes</button>
 			<p id="notes-said" role="status"></p>
 		</section>
@@ -83,7 +85,7 @@
 				<label><input type="checkbox" id="layer-rivers" checked> Rivers</label>
 				<label><input type="checkbox" id="layer-places" checked> Places</label>
 				<label><input type="checkbox" id="layer-heights" checked> Hills, shaded</label>
-				<label><input type="checkbox" id="layer-contours" checked> Contour lines</label>
+				<label><input type="checkbox" id="layer-contours" checked> Contour lines (zoom in to see them)</label>
 				<label><input type="checkbox" id="layer-grid" checked> Grid</label>
 				<label><input type="checkbox" id="layer-notes" checked> Notes</label>
 			</div>
@@ -108,7 +110,7 @@
 				<li data-kind="stranded"><svg viewBox="0 0 44 18"><circle class="k-stranded" cx="22" cy="9" r="4.5"/></svg>The same, but no road reaches it yet</li>
 				<li data-kind="landmark"><svg viewBox="0 0 44 18"><path class="k-landmark" d="M22 4L27 9L22 14L17 9Z"/></svg>Other landmark</li>
 				<li><svg viewBox="0 0 44 18"><path class="k-route-edge" d="M1 9H43"/><path class="k-route" d="M1 9H43"/></svg>The drive you picked</li>
-				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m (33 ft) of height, with a thicker one every 50 m (164 ft)</li>
+				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m (33 ft) of height, with a thicker one every 50 m (164 ft). Zoom in to see them.</li>
 			</ul>
 			<p>Hills are half their real height. Each grid square is 500 m (1640 ft) across in the game.</p>
 			<p>Normal driving time is at the usual speed of each road. Flat out is the same way at the car's top speed, with no slowing down.</p>

@@ -1,138 +1,5 @@
-// What the reader does with the map: notes, the panel, and the mouse, touch and keys. The drives are in page_drives.js.
-
-// --- Notes ---
-
-const KEPT_AS = "jagoff-simulator-map-notes-round-" + data.round;
-let notebook = readNotes(readKept());
-let openNote = null;
-let isAdding = false;
-
-// A browser may refuse to keep anything for a page opened from a file. The notes then last as long as the page.
-function readKept() {
-	try {
-		return window.localStorage.getItem(KEPT_AS);
-	} catch (error) {
-		return null;
-	}
-}
-
-function keepNotes() {
-	try {
-		window.localStorage.setItem(KEPT_AS, JSON.stringify(notebook));
-	} catch (error) {
-		// Nothing to be done, and nothing the reader needs to know.
-	}
-}
-
-function listNotes() {
-	const list = byId("notes-list");
-	list.replaceChildren(...notebook.notes.map((note) => {
-		const button = document.createElement("button");
-		button.type = "button";
-		const number = document.createElement("span");
-		number.className = "number";
-		number.textContent = note.number;
-		const words = document.createElement("span");
-		words.className = "words";
-		words.textContent = note.text || "Nothing written yet";
-		const where = document.createElement("span");
-		where.className = "where";
-		where.textContent = capital(noteWhere(note, data.grid, data.places));
-		button.append(number, words, where);
-		button.addEventListener("click", () => {
-			if (isNarrow()) foldPanel(true);
-			byId("layer-notes").checked = true;
-			readLayers();
-			centerOn(note.x, note.y, Math.max(view.scale, 0.2));
-			editNote(note);
-		});
-		const item = document.createElement("li");
-		item.append(button);
-		return item;
-	}));
-	byId("notes-none").hidden = notebook.notes.length > 0;
-	byId("notes-copy").disabled = notebook.notes.length === 0;
-	byId("notes-said").textContent = "";
-}
-
-function addNote(x, y) {
-	if (x < LEFT || x > RIGHT || y < TOP || y > BOTTOM) return;
-	const note = { number: notebook.next, x: Math.round(x), y: Math.round(y), text: "" };
-	notebook.next += 1;
-	notebook.notes.push(note);
-	byId("layer-notes").checked = true;
-	readLayers();
-	keepNotes();
-	listNotes();
-	editNote(note);
-}
-
-function editNote(note) {
-	openNote = note;
-	byId("note").hidden = !note;
-	if (note) {
-		byId("note-title").textContent = "Note " + note.number;
-		byId("note-text").value = note.text;
-		placeNoteCard();
-		if (isNarrow()) moveOutOfCard(note);
-		byId("note-text").focus({ preventScroll: true });
-	}
-	redraw();
-}
-
-function deleteNote(note) {
-	notebook.notes = notebook.notes.filter((other) => other !== note);
-	keepNotes();
-	listNotes();
-	editNote(null);
-}
-
-// Beside its number, and always in full view. On a phone the style sheet puts it at the top.
-function placeNoteCard() {
-	if (!openNote || isNarrow()) return;
-	const card = byId("note");
-	const part = openPart();
-	const [x, y] = toScreen(openNote.x, openNote.y);
-	const isLeft = x + 20 + card.offsetWidth > part.right;
-	const left = isLeft ? x - 20 - card.offsetWidth : x + 20;
-	card.style.left = Math.min(Math.max(left, part.left + 4), Math.max(part.right - card.offsetWidth - 4, 4)) + "px";
-	card.style.top = Math.min(Math.max(y - 30, part.top + 4), Math.max(part.bottom - card.offsetHeight - 4, 4)) + "px";
-}
-
-// On a phone the card is across the top, and the keys come up over the lower half. The note's place goes
-// between the two, unless it is there already.
-function moveOutOfCard(note) {
-	const card = byId("note");
-	const top = card.offsetTop + card.offsetHeight + 30;
-	const [x, y] = toScreen(note.x, note.y);
-	if (y < top || y > Math.max(size.height / 2, top + 30)) view.y = note.y - (top + 10) / view.scale;
-	if (x < RULER.left + 14 || x > size.width - 14) view.x = note.x - size.width / 2 / view.scale;
-}
-
-function setAdding(isOn) {
-	isAdding = isOn;
-	const button = byId("add-note");
-	button.setAttribute("aria-pressed", String(isOn));
-	button.textContent = isOn ? "Stop adding notes" : "Add a note";
-	byId("adding").textContent = isOn ? press + " a spot on the map for each note." : "";
-	byId("adding").hidden = !isOn;
-	canvas.classList.toggle("is-for-notes", isOn);
-}
-
-async function copyNotes() {
-	const text = notesText(notebook.notes, byId("when").textContent, data.grid, data.places);
-	try {
-		await navigator.clipboard.writeText(text);
-		byId("notes-said").textContent = "Copied " + countWords(notebook.notes.length, "note", "notes") + ". Paste into the chat with the builder.";
-	} catch (error) {
-		byId("notes-said").textContent = "";
-		byId("copy").hidden = false;
-		const box = byId("copy-text");
-		box.value = text;
-		box.focus();
-		box.select();
-	}
-}
+// What the reader does with the map: the panel, and the mouse, touch and keys. The notes are in page_notes.js and the
+// drives in page_drives.js.
 
 // --- Things to check ---
 
@@ -283,7 +150,7 @@ function click(x, y, isShift) {
 	shown = null;
 	const [wx, wy] = toWorld(x, y);
 	const reach = isTouch ? 22 : 14;
-	const hit = layers.notes && !isShift && notebook.notes.findLast((note) => {
+	const hit = layers.notes && !isShift && notesNow().findLast((note) => {
 		const [nx, ny] = toScreen(note.x, note.y);
 		return Math.hypot(nx - x, ny - y) <= reach;
 	});
@@ -291,8 +158,9 @@ function click(x, y, isShift) {
 		editNote(hit);
 	} else if (isShift || isAdding) {
 		addNote(wx, wy);
-	} else {
+	} else if (openNote) {
 		editNote(null);
+	} else {
 		pickStop(wx, wy);
 	}
 	redraw();
@@ -335,17 +203,22 @@ byId("add-note").addEventListener("click", () => setAdding(!isAdding));
 byId("drive-clear").addEventListener("click", clearTrip);
 byId("note-text").addEventListener("input", (event) => {
 	if (!openNote) return;
-	openNote.text = event.target.value;
-	keepNotes();
-	listNotes();
+	writeNote(openNote, { text: event.target.value });
 });
 byId("note-done").addEventListener("click", () => editNote(null));
 byId("note-delete").addEventListener("click", () => deleteNote(openNote));
+byId("notes-undo-do").addEventListener("click", undoDelete);
 byId("notes-copy").addEventListener("click", copyNotes);
 byId("copy-close").addEventListener("click", () => { byId("copy").hidden = true; });
 byId("panel-fold").addEventListener("click", () => foldPanel(byId("panel").classList.contains("is-open")));
 byId("layers").addEventListener("change", readLayers);
 window.addEventListener("resize", fitWindow);
+window.addEventListener("storage", (event) => {
+	if (event.key === KEPT_AS || event.key === null) shareNotes();
+});
+// A browser may let a tab in the background sleep, and not tell it all it missed.
+window.addEventListener("focus", shareNotes);
+document.addEventListener("visibilitychange", shareNotes);
 
 // --- Start ---
 
@@ -354,6 +227,7 @@ trimLegend();
 listTargets();
 listChecks();
 listNotes();
+shareNotes();
 readLayers();
 clearTrip();
 foldPanel(window.innerWidth <= 760);

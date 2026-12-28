@@ -184,6 +184,9 @@ textarea {
 #targets-list .words { font-weight: 600; }
 #targets-list span { display: block; }
 #notes-said:not(:empty) { margin-top: 8px; }
+#notes-warning { margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--route); }
+#notes-undo { margin-bottom: 10px; }
+#notes-undo button { min-height: 28px; padding: 1px 9px; font-size: var(--small); }
 
 #checks h3 { margin: 14px 0 2px; font: 600 var(--body)/1.3 var(--letters); }
 #checks details { margin-top: 6px; }

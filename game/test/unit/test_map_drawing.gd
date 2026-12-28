@@ -6,6 +6,7 @@ const DIR := "user://map_drawing_test"
 const LAYERS: Array[String] = ["heights", "contours", "rivers", "roads", "areas", "places", "grid", "notes"]
 const HOSTILE := "</script><b>\"x\"</b><!-- '&amp;' {{data}} \u2028 end"
 const DATE := "December 28, 2026"
+const LIMIT_WORDS := MapChecks.LIMIT_FOR_NOTHING
 
 var _small: BuiltMap
 var _page: String    # of the small map, as it is
@@ -33,10 +34,10 @@ func before_each() -> void:
 	for file: String in MapReference.FILES + (["heights"] as Array[String]):
 		_tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/reference/%s.json" % [SMALL, file]))
 
-## The changed map, without heights.
-func _built() -> BuiltMap:
+## The changed map, without heights unless they are asked for.
+func _built(has_heights: bool = false) -> BuiltMap:
 	var ref := MapReference.from_tables(_tables, FileAccess.get_file_as_bytes(SMALL + "/reference/heights.bin"))
-	var built := MapBuild.build_from(MapData.from_tables(_files, ref), ref, false)
+	var built := MapBuild.build_from(MapData.from_tables(_files, ref), ref, has_heights)
 	assert_eq(built.data.errors, PackedStringArray())
 	return built
 
@@ -215,12 +216,14 @@ func test_bridges_and_tunnels_are_marked_with_their_names() -> void:
 		assert_almost_eq(spans[0]["from"] * 0.1, road.spans[0][0], 0.1)
 		assert_almost_eq(spans[0]["to"] * 0.1, road.spans[0][1], 0.1)
 
-func test_an_incline_is_drawn_between_its_two_ends() -> void:
+func test_an_incline_is_drawn_between_its_two_ends_and_nothing_else_is_drawn_as_one() -> void:
+	for kind: String in ["bridge", "tunnel", "ferry"]:
+		_files["map"]["links"].append({"id": "old_" + kind, "name": "Old " + kind, "kind": kind, "anchors": ["downtown_centre", "the_overlook"]})
 	_files["map"]["links"].append({"id": "old_incline", "name": "Old Incline", "kind": "incline", "anchors": ["southview_centre", "the_overlook"]})
 	var built := _built()
 	var data := _data_of(_write(built, [], "incline.html"))
 	assert_eq(data["links"].size(), 1)
-	assert_eq([data["links"][0]["name"], data["links"][0]["kind"]], ["Old Incline", "incline"])
+	assert_eq(data["links"][0]["name"], "Old Incline")
 	var line := _line(data["links"][0]["line"])
 	assert_almost_eq(line[0], built.anchors_game[&"southview_centre"], Vector2(0.1, 0.1))
 	assert_almost_eq(line[1], built.anchors_game[&"the_overlook"], Vector2(0.1, 0.1))
@@ -422,10 +425,10 @@ func test_failed_checks_are_listed_in_words() -> void:
 	assert_eq(said["wrong"][0]["title"], MapChecks.TITLES[&"slopes"])
 	assert_eq(said["wrong"][0]["entries"].size(), 1)
 	var wrong: Dictionary = said["wrong"][0]["entries"][0]
-	assert_eq(wrong["text"], "Bridge Street climbs at 12.0 % in square S14, near Highland Park, and may climb at 10 %")
+	assert_eq(wrong["text"], "Bridge Street climbs at 12.0 % in square S14, near Highland Park, and may climb at most 10 %")
 	assert_eq(wrong["at"], [1328.0, -1113.0])
 	assert_eq(said["accepted"].size(), 2)
-	assert_eq(said["accepted"][0]["entries"][0]["text"], "Main Street is 7.0 m (23 ft) below the ground in square Q17, and may be 6 m (20 ft)")
+	assert_eq(said["accepted"][0]["entries"][0]["text"], "Main Street is 7.0 m (23 ft) below the ground in square Q17, and may be at most 6 m (20 ft)")
 	assert_eq(said["accepted"][0]["entries"][0]["reason"], "the hill is steep there")
 	assert_eq(said["accepted"][1]["entries"][0]["reason"], "room")
 	assert_null(said["accepted"][1]["entries"][0]["at"])
@@ -465,23 +468,122 @@ func test_times_and_lengths_are_in_the_units_of_the_card_and_of_the_owner() -> v
 		"A to B takes 210.0 s, and must take 240 to 360 s": "A to B takes 3 min 30 s, and must take 4 to 6 min",
 		"must take about 180 s (144 to 216 s)": "Must take about 3 min (2 min 24 s to 3 min 36 s)",
 		"takes 59.6 s, and must take 40 to 50 s": "Takes 1 min, and must take 40 to 50 s",
-		"it is 22.9 m below the ground, and may be 10 m": "It is 22.9 m (75 ft) below the ground, and may be 10 m (33 ft)",
-		"Fawn is 7233 m from the Point, and may be 7000 m": "Fawn is 7233 m (4.5 mi) from the Point, and may be 7000 m (4.3 mi)",
+		"it is 22.9 m below the ground, and may be 10 m": "It is 22.9 m (75 ft) below the ground, and may be at most 10 m (33 ft)",
+		"Fawn is 7233 m from the Point, and may be 7000 m": "Fawn is 7233 m (4.5 mi) from the Point, and may be at most 7000 m (4.3 mi)",
 		"no road is within 999.9 m or 1000 m or 1.5 m": "No road is within 999.9 m (3281 ft) or 1000 m (0.6 mi) or 1.5 m (4.9 ft)",
 		"it climbs at 12.0 %, over 3 main streets": "It climbs at 12.0 %, over 3 main streets",
 		"a cut of 12 m (39 ft)": "A cut of 12 m (39 ft)",
+		# Feet to the whole foot would say that they are the same.
+		"it is 6.1 m below the ground, not 6 m": "It is 6.1 m (20.0 ft) below the ground, not 6 m (19.7 ft)",
 	}
 	for text: String in said:
 		var checks: Array[Dictionary] = [_result(&"slopes", "fail", ["key: " + text, "key: x. Listed as an exception: " + text], ["key: " + text])]
 		var words := MapPageChecks.in_words(checks)
 		assert_eq(words["wrong"][0]["entries"][0]["text"], said[text])
 		assert_eq(words["notes"][0]["text"], said[text])
-		assert_eq(words["accepted"][0]["entries"][0]["reason"].to_lower(), said[text].to_lower(), "and so in a reason")
+		var reason: String = words["accepted"][0]["entries"][0]["reason"]
+		assert_eq(reason.to_lower(), said[text].to_lower().replace("may be at most", "may be"), "and so in a reason, in its own words")
 
 func test_the_legend_gives_feet_too() -> void:
 	assert_string_contains(_page, "every 10 m (33 ft) of height")
 	assert_string_contains(_page, "every 50 m (164 ft)")
 	assert_string_contains(_page, "500 m (1640 ft)")
+
+func test_the_legend_says_when_contours_show() -> void:
+	assert_string_contains(_page, "every 50 m (164 ft). Zoom in to see them.</li>")
+
+## What the page says of the first thing found by one check of this map.
+func _first_said(built: BuiltMap, id: StringName) -> String:
+	var checks: Array[Dictionary] = MapChecks.run(built, 1).filter(func(check: Dictionary) -> bool: return check["id"] == id)
+	var said := MapPageChecks.in_words(checks, built.data)
+	var groups: Array = said["wrong"] + said["accepted"]
+	assert_false(groups.is_empty(), "%s finds something" % id)
+	return "" if groups.is_empty() else groups[0]["entries"][0]["text"]
+
+func test_a_drive_takes_as_long_in_the_checks_as_on_the_card() -> void:
+	# A tenth of a second, as the checks round it, can tip a drive over to the next whole second.
+	var built := _built()
+	var seconds := built.roads.drive_time(&"downtown_centre", &"highland_park_entrance", [&"main"] as Array[StringName])
+	built.data.targets.assign([{"from": &"downtown_centre", "to": &"highland_park_entrance", "kinds": [&"main"] as Array[StringName], "max_s": 60.0}])
+	assert_string_contains(_first_said(built, &"targets"), "takes %s, and must take 1 min or less" % MapPageWords.time(seconds))
+	var checks: Array[Dictionary] = [_result(&"targets", "fail", ["a > b: A to B takes 209.5 s, and must take 240 s or more"])]
+	checks[0]["figures"] = [{"figure": 209.46, "unit": "s", "is_high": false}]
+	assert_eq(MapPageChecks.in_words(checks)["wrong"][0]["entries"][0]["text"], "A to B takes 3 min 29 s, and must take 4 min or more")
+
+func test_a_failure_never_seems_to_be_right_by_rounding() -> void:
+	var said := {
+		"takes 240.4 s, and must never take more than 240 s": [240.4, "s", true, "Takes just over 4 min, and must never take more than 4 min"],
+		"takes 240.0 s, and must never take more than 240 s": [240.004, "s", true, "Takes just over 4 min, and must never take more than 4 min"],
+		"takes 239.7 s, and must take 240 to 360 s": [239.7, "s", false, "Takes just under 4 min, and must take 4 to 6 min"],
+		"takes 241.0 s, and must never take more than 240 s": [241.0, "s", true, "Takes 4 min 1 s, and must never take more than 4 min"],
+		"X is 6.0 m below the ground at (0, 0), and may be 6 m": [6.02, "m", true, "X is just over 6.0 m (20 ft) below the ground in square Q17, and may be at most 6 m (20 ft)"],
+		"X is 7000 m from the Point at (0, 0), and may be 7000 m": [7000.3, "m", true, "X is just over 7000 m (4.3 mi) from the Point in square Q17, and may be at most 7000 m (4.3 mi)"],
+		"X runs 400 m inside Y or along its edge, and must run 400 m": [399.7, "m", false, "X runs just under 400 m (1312 ft) inside Y or along its edge, and must run at least 400 m (1312 ft)"],
+		"X climbs at 10.0 %, and may climb at 10 %": [10.02, "%", true, "X climbs at just over 10.0 %, and may climb at most 10 %"],
+		"X is 6.1 m below, and may be 6 m": [6.12, "m", true, "X is 6.1 m (20.0 ft) below, and may be at most 6 m (19.7 ft)"],
+		"X runs 0 m inside Y": [0.0, "m", false, "X runs 0 m (0 ft) inside Y"],
+		"X: 10.0 degrees off, where 10 is the limit": [10.03, "degrees", true, "X: just over 10.0 degrees off, and may be at most 10 degrees"],
+		"X and Y are 41 m apart on the map, where 30 m is the limit": [41.0, "m", true, "X and Y are 41 m (135 ft) apart on the map, and may be at most 30 m (98 ft)"],
+	}
+	for text: String in said:
+		var checks: Array[Dictionary] = [_result(&"slopes", "fail", ["key: " + text])]
+		checks[0]["figures"] = [{"figure": said[text][0], "unit": said[text][1], "is_high": said[text][2]}]
+		assert_eq(MapPageChecks.in_words(checks)["wrong"][0]["entries"][0]["text"], said[text][3])
+
+func test_the_checks_give_the_figure_behind_each_entry() -> void:
+	_files["map"]["targets"] = [{"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"], "max_s": 60.0},
+		{"from": "downtown_centre", "to": "the_overlook", "max_s": 60.0}]
+	var built := _built()
+	for check in MapChecks.run(built, 1):
+		if check["id"] == &"targets":
+			assert_eq(check["entries"].size(), 2)
+			assert_eq(check["figures"].size(), 2)
+			assert_eq(check["figures"][0]["figure"], built.roads.drive_time(&"downtown_centre", &"highland_park_entrance", [&"main"] as Array[StringName]))
+			assert_eq([check["figures"][0]["unit"], check["figures"][0]["is_high"], check["figures"][1]], ["s", true, null])
+
+func test_nothing_the_builder_is_told_to_do_reaches_the_owner() -> void:
+	# From real runs, so that a change in the words of the checks does not go unseen.
+	var target := {"from": "downtown_centre", "to": "highland_park_entrance", "kinds": ["main"], "about_s": 120.0, "max_s": 240.0}
+	_files["map"]["targets"] = [target]
+	_files["map"]["exceptions"] = [{"check": "crossings", "entry": "main_st x bridge_st", "reason": "made up"}]
+	assert_string_ends_with(_first_said(_built(), &"targets"), "It may take up to 4 min where a place needs the room")
+	assert_string_ends_with(_first_said(_built(), &"well_formed"), "for Main Street and Bridge Street: it matches nothing that is wrong now. The reason it gave: made up")
+	var key := "downtown_centre > highland_park_entrance"
+	_files["map"]["exceptions"] = [{"check": "targets", "entry": key, "reason": "room"}]
+	assert_string_ends_with(_first_said(_built(), &"targets"), "where a place needs the room", "an exception without a limit")
+	_files["map"]["exceptions"][0]["limit"] = 170.0
+	assert_string_ends_with(_first_said(_built(), &"targets"), "It was let stand as far as 2 min 50 s, and is past that now")
+	for text: String in [LIMIT_WORDS, "a hand move has carried the Point 3.0 m from where the map starts, and it may shift 0.5 m: put an anchor without a move there"]:
+		var checks: Array[Dictionary] = [_result(&"river_floor", "fail", ["key: " + text])]
+		var said: String = MapPageChecks.in_words(checks)["wrong"][0]["entries"][0]["text"]
+		for word: String in ["take the", "correct", "put an"]:
+			assert_false(said.contains(word), said)
+
+func test_an_unused_exception_says_which_it_is() -> void:
+	var expected := {
+		["slopes", "main_st"]: "Main Street",
+		["slopes", "main_st cut"]: "Main Street, how deep it is cut or filled",
+		["targets", "downtown_centre > southview_centre by main"]: "Downtown to Southview by main streets only",
+		["touching", "downtown x the_hill"]: "Downtown and The Hill",
+		["links_present", "south_bridge"]: "South Bridge",
+		["reach", "road main_st"]: "the road Main Street",
+		["reach", "anchor southview_centre"]: "the place Southview",
+		["river_floor", "the Point"]: "the Point",
+		["dry", "main_stret"]: "\"main_stret\"",
+		["places_present", "nb:Upper Hill"]: "a city neighborhood in The Hill",
+		["places_present", "nb:Nowhere at All"]: "a city neighborhood",
+	}
+	for key: Array in expected:
+		_files["map"]["exceptions"].append({"check": key[0], "entry": key[1], "reason": "reason of " + key[1].get_slice(":", 0)})
+	var built := _built(true)    # slopes are not looked at without heights
+	var texts: Array = []
+	for group: Dictionary in MapPageChecks.in_words(MapChecks.run(built, 1), built.data)["wrong"]:
+		if group["title"] == MapChecks.TITLES[&"well_formed"]:
+			texts = group["entries"].map(func(entry: Dictionary) -> String: return entry["text"])
+	assert_eq(texts.size(), expected.size())
+	for key: Array in expected:
+		var start := "An exception listed under \"%s\" for %s: " % [MapChecks.TITLES[StringName(key[0])], expected[key]]
+		assert_true(texts.any(func(text: String) -> bool: return text.begins_with(start)), "%s: %s" % [start, texts])
 
 func test_crossings_say_what_is_wrong_on_the_map() -> void:
 	# From a real run, so that a change in the words of the check does not go unseen.

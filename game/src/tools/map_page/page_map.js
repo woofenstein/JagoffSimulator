@@ -1,6 +1,6 @@
 // Draws the map. MapPageData says what `data` holds. The files after this in the page hold the picture that is
-// kept of it (page_picture.js), the drive that is drawn here as `trip` (page_drives.js), and the notes, `notebook`
-// (page.js).
+// kept of it (page_picture.js), the drive that is drawn here as `trip` (page_drives.js), and the notes
+// (page_notes.js).
 
 const byId = (id) => document.getElementById(id);
 const data = JSON.parse(byId("map-data").textContent);
@@ -669,11 +669,11 @@ function drawNotes() {
 	ctx.font = "600 13px " + LETTERS;
 	ctx.textAlign = "center";
 	ctx.textBaseline = "middle";
-	for (const note of notebook.notes) {
+	for (const note of notesNow()) {
 		const [x, y] = toScreen(note.x, note.y);
 		ctx.beginPath();
 		ctx.arc(x, y, 12, 0, 2 * Math.PI);
-		ctx.fillStyle = note === openNote ? colors.route : colors.ink;
+		ctx.fillStyle = openNote && note.id === openNote.id ? colors.route : colors.ink;
 		ctx.strokeStyle = "#ffffff";
 		ctx.lineWidth = 2;
 		ctx.fill();

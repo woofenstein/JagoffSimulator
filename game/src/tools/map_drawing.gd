@@ -5,7 +5,8 @@ extends RefCounted
 
 const PARTS := "res://src/tools/map_page/"
 ## In the order they run in.
-const SCRIPTS: Array[String] = ["page_logic.js", "page_map.js", "page_picture.js", "page_drives.js", "page.js"]
+const SCRIPTS: Array[String] = ["page_logic.js", "page_notebook.js", "page_map.js", "page_picture.js", "page_drives.js",
+	"page_notes.js", "page.js"]
 
 ## Writes the page, and makes its folder when there is none. `date` is shown as it is given. Nothing is written
 ## for a map that did not load.

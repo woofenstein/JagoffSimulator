@@ -119,23 +119,6 @@ function notesText(notes, when, grid, places) {
 	return lines.join("\n") + "\n";
 }
 
-// What was kept from an earlier visit, or an empty start when it cannot be made sense of. A number is never
-// given twice, also when its note is gone.
-function readNotes(kept) {
-	const empty = { next: 1, notes: [] };
-	let read = null;
-	try {
-		read = JSON.parse(kept);
-	} catch (error) {
-		return empty;
-	}
-	if (!read || !Array.isArray(read.notes)) return empty;
-	const notes = read.notes.filter((note) => note && Number.isInteger(note.number) && Number.isFinite(note.x)
-		&& Number.isFinite(note.y) && typeof note.text === "string");
-	const next = Math.max(1, Number.isInteger(read.next) ? read.next : 1, ...notes.map((note) => note.number + 1));
-	return { next, notes };
-}
-
 // A name in two lines when it is long, split where the two come out most alike.
 function inLines(name) {
 	const words = name.split(" ");
