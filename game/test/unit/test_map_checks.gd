@@ -1,6 +1,7 @@
 extends GutTest
 ## The checks of the map, each on a copy of the small map changed in one way.
 
+const MapCli := preload("res://src/tools/map_cli.gd")
 const SMALL := "res://test/fixtures/map_small"
 const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
 	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry"]
@@ -878,6 +879,25 @@ func test_an_undeclared_crossing_is_named_with_the_place() -> void:
 func test_a_join_that_makes_no_junction_is_named() -> void:
 	_road("southview_rd")["joins"].append({"with": "main_st"})
 	_assert_fails(_check(&"crossings"), [["main_st x southview_rd", "declared joined, and never meet"]])
+
+func test_a_pass_between_roads_that_never_come_near_each_other_is_named() -> void:
+	_road("southview_rd")["passes"] = [{"with": "main_st", "how": "over"}]
+	_assert_fails(_check(&"crossings"), [["main_st x southview_rd", "Main Street and Southview Road are declared to pass", "never come within 15 m"]])
+
+func test_the_report_says_of_each_pass_which_road_is_over_and_how_much_room_there_is() -> void:
+	var words := MapFindings.new(_small)
+	var found := {"over": &"main_st", "under": &"bridge_st", "at": Vector2(10.2, -20.4), "over_m": 12.34, "under_m": 6.21, "places": 1, "is_touching": true}
+	assert_eq(MapCli.pass_line(found, words), "Main Street at 12.3 m over Bridge Street at 6.2 m: 6.1 m of room at (10, -20)")
+	found["over_m"] = 10.2
+	assert_eq(MapCli.pass_line(found, words), "Main Street at 10.2 m over Bridge Street at 6.2 m: 4.0 m of room at (10, -20) <- LESS THAN 5 m")
+	found["over_m"] = 6.2
+	assert_string_ends_with(MapCli.pass_line(found, words), ": 0.0 m of room at (10, -20) <- LESS THAN 5 m", "level, and not the wrong way up")
+	found.merge({"over_m": 5.0, "places": 3}, true)
+	assert_string_ends_with(MapCli.pass_line(found, words), ": -1.2 m of room at (10, -20) (the least of 3 such places) <- THE WRONG WAY UP")
+	found.merge({"over_m": 20.0, "places": 1, "is_touching": false}, true)
+	assert_string_ends_with(MapCli.pass_line(found, words), ": 13.8 m of room at (10, -20), where they are nearest, as they never cross")
+	found["at"] = null
+	assert_eq(MapCli.pass_line(found, words), "Main Street over Bridge Street: they never come near each other")
 
 func test_a_road_that_meets_itself_is_named() -> void:
 	_road("southview_rd")["points_real"].append_array([[39.960, -79.976], [39.960, -79.985], [39.970, -79.985]])

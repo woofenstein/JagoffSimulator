@@ -205,6 +205,29 @@ func test_a_join_wins_over_a_pass() -> void:
 		{"west": Vector2(-100, 0), "south": Vector2(30, 100)})
 	assert_almost_eq(roads.route_length(&"west", &"south"), 230.0, 0.2)
 
+## Where the one pass of these roads is, or null when they never come near each other there.
+func _pass_at(roads: Array) -> Variant:
+	var passes: Array[Dictionary] = _roads(roads).passes()
+	assert_eq(passes.size(), 1)
+	return passes[0]["at"]
+
+func test_a_pass_is_where_the_two_cross_touch_or_come_near_and_else_nowhere() -> void:
+	var a := _road("a", "main", [-100, 0, 100, 0])
+	assert_almost_eq(_pass_at([a, _road("b", "main", [30, -100, 30, 100], _passing("a"))]), Vector2(30, 0), Vector2(NEAR, NEAR))
+	# On a bridge as well, which is where most roads pass.
+	assert_almost_eq(_pass_at([a, _road("b", "main", [30, -100, 30, -20, 30, 20, 30, 100], _span(1, 2).merged(_passing("a")))]),
+		Vector2(30, 0), Vector2(NEAR, NEAR))
+	# An end that stops short, also under a bridge, and two that run side by side, by the reach of a join.
+	assert_almost_eq(_pass_at([a, _road("b", "main", [30, 14, 30, 100], _passing("a"))]), Vector2(30, 0), Vector2(15, 15))
+	assert_not_null(_pass_at([_road("a", "main", [-100, 0, -50, 0, 50, 0, 100, 0], _span(1, 2)), _road("b", "main", [30, 14, 30, 100], _passing("a"))]))
+	assert_not_null(_pass_at([a, _road("b", "main", [-200, 14, 200, 14], _passing("a"))]))
+	for far: Array in [[30, 16, 30, 100], [-200, 16, 200, 16], [500, 0, 600, 0]]:
+		assert_null(_pass_at([a, _road("b", "main", far, _passing("a"))]), str(far))
+
+func test_a_pair_that_is_joined_too_has_no_pass() -> void:
+	var roads := _roads([_road("a", "main", [-100, 0, 100, 0]), _road("b", "main", [30, -100, 30, 100], _passing("a").merged(_join("a")))])
+	assert_eq(roads.passes(), [] as Array[Dictionary])
+
 func test_a_bridge_over_a_road_is_not_listed() -> void:
 	# On either road. When the pair is joined it is the join that is listed, as one that makes no junction:
 	# nobody turns off half way over a bridge.

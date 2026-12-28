@@ -607,14 +607,15 @@ func test_crossings_say_what_is_wrong_on_the_map() -> void:
 	# From a real run, so that a change in the words of the check does not go unseen.
 	_files["roads"][1]["joins"] = []    # Highland Avenue meets Main Street
 	_files["roads"][5]["joins"].append({"with": "main_st"})    # Southview Road is nowhere near it
+	_files["roads"][5]["passes"] = [{"with": "highland_ave", "how": "over"}]    # nor near this one
 	_files["roads"].append({"id": "loop", "name": "Loop Road", "kind": "main", "source": "hand: made up", "lanes_each_way": 1,
 		"points_real": [[39.965, -79.970], [39.965, -79.960], [39.970, -79.960], [39.970, -79.965], [39.960, -79.965]]})
 	var texts: Array = []
 	for group: Dictionary in MapPageChecks.in_words(MapChecks.run(_built(), 1))["wrong"]:
 		if group["title"] == MapChecks.TITLES[&"crossings"]:
 			texts = group["entries"].map(func(entry: Dictionary) -> String: return entry["text"])
-	assert_eq(texts.size(), 3, str(texts))
-	for words: String in [" meet in square", "the map file does not say whether they join or one passes over the other",
+	assert_eq(texts.size(), 4, str(texts))
+	for words: String in [" meet in square", "Highland Avenue and Southview Road should pass one over the other, but they never come within 15 m (49 ft)", "the map file does not say whether they join or one passes over the other",
 			"Main Street and Southview Road should join, but", "Loop Road meets itself in square"]:
 		assert_true(texts.any(func(text: String) -> bool: return text.contains(words)), "%s: %s" % [words, texts])
 	for text: String in texts:

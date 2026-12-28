@@ -8,6 +8,9 @@ extends SceneTree
 const USAGE := "usage: bash tools/map.sh check|fit|report|draw [--dir <map folder, from the top of the repository>] [--round N]
        draw also takes [--out <file, from the top of the repository>], and writes docs/map/round-NN/map.html without it"
 
+## The report marks a pass with less room than this between the two roads.
+const PASS_ROOM_M := 5.0
+
 const MONTHS: Array[String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
 	"November", "December"]
 
@@ -146,11 +149,31 @@ func _report(dir: String) -> void:
 	for road in roads.roads:
 		print("  %-28s %-32s by the water %s" % [words.road_name(road.id), _depth(roads.deepest_cut(road.id)), _depth(roads.deepest_by_water(road.id))])
 
+	print("\nPasses: which road the file means to go over the other, how high each is there, and the room between them")
+	var marked := 0
+	for found in roads.passes():
+		var line := pass_line(found, words)
+		marked += int(line.contains("<-"))
+		print("  ", line)
+	print("  %d of %d have less than %.0f m of room or are the wrong way up. No check fails for it yet." % [marked, roads.passes().size(), PASS_ROOM_M])
+
 	print("\nDrives: cruising, and the least possible time (the same way at top speed)")
 	for target in built.data.targets:
 		var least := roads.route_length(target["from"], target["to"], target["kinds"]) / MapRoads.TOP_SPEED
 		print("  %s: cruising %s, least %s, asked %s" % [_drive(built, target), _time(built, target), _seconds(least), MapRoadChecks.time_asked(target)])
 	_exit_code = 0
+
+## One of MapRoads.passes(), in words. A mark follows when there is too little room, or the wrong road is higher.
+static func pass_line(found: Dictionary, words: MapFindings) -> String:
+	var over := words.road_name(found["over"])
+	var under := words.road_name(found["under"])
+	if found["at"] == null:
+		return "%s over %s: they never come near each other" % [over, under]
+	var room := snappedf(found["over_m"] - found["under_m"], 0.1) + 0.0    # so that none is -0.0
+	return "%s at %.1f m over %s at %.1f m: %.1f m of room %s%s%s%s" % [over, found["over_m"], under, found["under_m"], room,
+		MapFindings.spot(found["at"]), "" if found["is_touching"] else ", where they are nearest, as they never cross",
+		MapFindings.of_several("the least", found["places"]),
+		" <- THE WRONG WAY UP" if room < 0.0 else " <- LESS THAN %.0f m" % PASS_ROOM_M if room < PASS_ROOM_M else ""]
 
 func _depth(deepest: Dictionary) -> String:
 	if deepest["depth_m"] < 0.05:

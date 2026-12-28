@@ -176,7 +176,8 @@ static func time_asked(target: Dictionary) -> String:
 		return "%.0f to %.0f s" % [target["min_s"], target["max_s"]]
 	return "%.0f s or more" % target["min_s"] if target.has("min_s") else "%.0f s or less" % target["max_s"]
 
-## Keys: "<road> x <road>", in the order of the map file; the same road twice for one that meets itself.
+## Keys: "<road> x <road>", in the order of the map file; the same road twice for one that meets itself. A pass that
+## is declared where the two roads never come near each other names the wrong road, or one that has moved.
 static func crossings(found: MapFindings) -> void:
 	var open := {}
 	for crossing in found.built.roads.unjoined_crossings():
@@ -190,6 +191,13 @@ static func crossings(found: MapFindings) -> void:
 		else:
 			text = "%s and %s meet %s, and the file does not say how: declare a join or a pass" % [a, b, found.where(crossing["at"])]
 		open.get_or_add("%s x %s" % [crossing["a"], crossing["b"]], []).append(text)
+	var ids := found.built.roads.roads.map(func(road: MapRoads.Road) -> StringName: return road.id)
+	for declared in found.built.roads.passes():
+		if declared["at"] == null:
+			var pair := [declared["over"], declared["under"]]
+			pair.sort_custom(func(a: StringName, b: StringName) -> bool: return ids.find(a) < ids.find(b))
+			open.get_or_add("%s x %s" % pair, []).append("%s and %s are declared to pass, one over the other, and never come within %.0f m of each other" % [
+				found.road_name(pair[0]), found.road_name(pair[1]), MapRoads.JOIN_REACH_M])
 	for key: String in open:
 		found.add(key, open[key][0] + MapFindings.of_several("one", open[key].size()))
 

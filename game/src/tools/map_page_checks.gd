@@ -10,6 +10,7 @@ const PLAINLY: Dictionary = {
 	", and the file does not say how: declare a join or a pass": ", and the map file does not say whether they join or one passes over the other",
 	": split it in two there, and join the two": ", and the map file does not say whether it joins there or passes over itself",
 	" are declared joined, and never meet off a bridge or tunnel": " should join, but they never meet off a bridge or tunnel",
+	" are declared to pass, one over the other, and never come within": " should pass one over the other, but they never come within",
 	" is not marked routable": " is not marked as a place to drive to",
 	", listed as an exception with the word room in its reason": "",
 	": put an anchor without a move there": "",

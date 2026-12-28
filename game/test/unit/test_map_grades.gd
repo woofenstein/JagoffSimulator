@@ -122,6 +122,26 @@ func _level(_p: Vector2) -> float:
 func _bank(p: Vector2) -> float:
 	return clampf(6.0 + p.x * 0.6, 0.0, 12.0)
 
+# --- Passes ---
+
+func test_a_pass_gives_the_height_of_each_road_where_there_is_least_room() -> void:
+	# b crosses a twice, 8 m over it to the west and 3 m over it to the east.
+	var a := _street("main", [-300, -100, 100, 300], {"y_overrides": {"1": 2.0, "2": 2.0}})
+	var heights := {"1": 10.0, "4": 5.0}
+	# declared on b as over or under -> the roads that puts over and under, where the least room is, and the heights there
+	var cases := {"over": [&"b", &"a", Vector2(100, 0), 5.0, 2.0], "under": [&"a", &"b", Vector2(-100, 0), 2.0, 10.0]}
+	for how: String in cases:
+		var b := _road("b", "main", [-100, -200, -100, 0, -100, 200, 100, 200, 100, 0, 100, -200],
+			{"y_overrides": heights, "passes": [{"with": "a", "how": how}]})
+		for list: Array in [[a, b], [b, a]]:
+			var passes := _roads(list, _level).passes()
+			assert_eq(passes.size(), 1)
+			var found: Dictionary = passes[0]
+			assert_eq([found["over"], found["under"], found["places"], found["is_touching"]], [cases[how][0], cases[how][1], 2, true])
+			assert_almost_eq(found["at"], cases[how][2], Vector2(0.1, 0.1), how)
+			assert_almost_eq(found["over_m"], cases[how][3], 0.05, how)
+			assert_almost_eq(found["under_m"], cases[how][4], 0.05, how)
+
 # --- Following the ground ---
 
 func test_a_road_up_a_10_percent_slope_reports_10_percent() -> void:

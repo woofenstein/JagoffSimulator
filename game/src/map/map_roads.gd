@@ -116,6 +116,7 @@ var junctions: Array[Junction] = []
 var _index: Dictionary = {}    # road id -> index
 var _cells: Dictionary = {}    # Vector2i -> Array[Vector2i] of (road index, i) for the stretch from point i - 1 to point i
 var _unjoined: Array[Dictionary] = []
+var _passes: Array[Dictionary] = []    # {over, under: Road, places: metres along each, count, is_touching}
 var _anchor_at: Dictionary = {}    # id of each routable anchor -> Vector2
 var _places: Dictionary = {}    # kinds, as bits -> {anchor id: MapGraph.Place, or null when no road is near}
 var _graph: MapGraph
@@ -236,6 +237,29 @@ func length_by_kind() -> Dictionary:
 func unjoined_crossings() -> Array[Dictionary]:
 	return _unjoined
 
+## The passes that the map file declares, in its order, as {over, under: StringName, at: Vector2, over_m, under_m:
+## float, places: int, is_touching: bool}. `over` is the road that the file means to go over the other, and `over_m`
+## and `under_m` are how high the two run where that leaves least room, or is wrong by most. `at` is that place, of
+## as many as `places`. A bridge or a tunnel counts like the rest of the road. Two that never touch are taken where
+## they are nearest, and `is_touching` is false; `at` is null when that is more than JOIN_REACH_M. A pair that is
+## declared joined as well is left out: there the join holds.
+func passes() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for declared in _passes:
+		var over: Road = declared["over"]
+		var under: Road = declared["under"]
+		var found := {"over": over.id, "under": under.id, "at": null, "over_m": 0.0, "under_m": 0.0, "places": declared["count"],
+			"is_touching": declared["is_touching"]}
+		var least := INF
+		for place: Vector2 in declared["places"]:
+			var over_m := _grades.height_at(over, place.x)
+			var under_m := _grades.height_at(under, place.y)
+			if over_m - under_m < least:
+				least = over_m - under_m
+				found.merge({"at": over.at(place.x), "over_m": over_m, "under_m": under_m}, true)
+		out.append(found)
+	return out
+
 ## Seconds by the quickest route on roads of these kinds, or of any kind when none is given. INF when
 ## there is none: also when a place is not a routable anchor, or has no such road within ANCHOR_REACH_M.
 func drive_time(from: StringName, to: StringName, kinds: Array[StringName] = []) -> float:
@@ -312,6 +336,13 @@ func _meet(entries: Array[Dictionary]) -> void:
 		for other: Dictionary in entry["passes"]:
 			passes[_pair(_index[entry["id"]], _index[other["with"]])] = true
 	var touches := _touches()
+	for entry in entries:
+		for other: Dictionary in entry["passes"]:
+			var road := roads[_index[entry["id"]]]
+			var with := roads[_index[other["with"]]]
+			var pair := _pair(road.index, with.index)
+			if not joins.has(pair):
+				_passes.append(_pass(road, with, other["how"] == &"over", touches.get(pair, PackedVector2Array())))
 	var pairs := {}
 	pairs.merge(touches)
 	pairs.merge(joins)
@@ -348,6 +379,35 @@ func _meet(entries: Array[Dictionary]) -> void:
 				open.append(touch)
 		for meeting in _meetings(road, road, open):
 			_list(road, road, road.at(meeting[0].x))
+
+## A declared pass, as `_passes` holds it. `touches` are metres along the earlier of the two roads, and the later.
+static func _pass(road: Road, with: Road, is_over: bool, touches: PackedVector2Array) -> Dictionary:
+	var a := road if road.index < with.index else with
+	var b := with if a == road else road
+	var places := touches
+	var count := _meetings(a, b, touches.duplicate()).size()
+	if touches.is_empty():
+		places = _nearest_places(a, b)
+		count = places.size()
+	var over := road if is_over else with
+	if over == b:
+		places = PackedVector2Array(Array(places).map(func(place: Vector2) -> Vector2: return Vector2(place.y, place.x)))
+	return {"over": over, "under": b if over == a else a, "places": places, "count": count, "is_touching": not touches.is_empty()}
+
+## Where two roads that do not touch are nearest each other, as metres along each: one place, or none when that is
+## more than JOIN_REACH_M. Two lines that do not cross are nearest at a point of one of them.
+static func _nearest_places(a: Road, b: Road) -> PackedVector2Array:
+	var least := JOIN_REACH_M
+	var out := PackedVector2Array()
+	for road: Road in [a, b]:
+		var other := b if road == a else a
+		for i in road.line.size():
+			var gap := MapGeo.distance_to_polyline(road.line[i], other.line)
+			if gap <= least:
+				least = gap
+				var there := other.nearest_m(road.line[i], 0.0, other.length())
+				out = PackedVector2Array([Vector2(road.along[i], there) if road == a else Vector2(there, road.along[i])])
+	return out
 
 ## Lists a place that is left open, unless the pair is listed there already.
 func _list(a: Road, b: Road, at: Vector2) -> void:
