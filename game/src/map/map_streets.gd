@@ -29,6 +29,7 @@ const EDGE_REACH_M := 20.0
 const SPARE_M := 2.0
 ## A free end does not stop this near a line straight ahead of it: it goes on to end on that line, or is cut back.
 const SHORT_OF_M := 25.0
+const ALONG_M := 4.0
 ## A street stops where it would run beside another line nearer than this. More than NEAR_M, so that streets that
 ## draw together stop before they are a sliver apart.
 const BESIDE_M := 35.0
@@ -335,6 +336,16 @@ class Laying:
 				return true
 		return false
 
+	## Whether nothing that must be kept out of lies between `p` and a place `at` on a line ahead. A line up to
+	## ALONG_M inside the edge of a ground is the road along that edge, and is open.
+	func _open_to(p: Vector2, at: Vector2) -> bool:
+		var barred := _first_crossing(p, at, 0.0, true)
+		if barred.is_empty():
+			return not _kept_out(at)
+		var edge: Vector2 = barred["at"]
+		return edge.distance_to(at) <= ALONG_M and _kept_out(at) \
+				and _first_crossing(edge + (at - p).normalized() * 0.05, at, 0.0, true).is_empty()
+
 	# --- Junctions ---
 
 	func _add_join(index: int, metres: float, at: Vector2, sides: int) -> void:
@@ -542,10 +553,14 @@ class Laying:
 			var crossing_m: float = crossing.get("m", INF)
 			var barred := _first_crossing(p, q + way * KEEP_CLEAR_M, clear, true)
 			var barred_m: float = 0.0 if _kept_out(q) and barred.is_empty() else barred.get("m", INF)
-			if crossing.is_empty() and not barred.is_empty():
+			if not barred.is_empty() and crossing_m > barred_m:
 				# A line that lies before what it must keep out of, though beyond this step: it meets that first.
-				crossing = _first_crossing(p, barred["at"], clear, false, left)
-				crossing_m = crossing.get("m", INF)
+				# So it does a road along the edge of a ground, drawn a little inside that edge.
+				var beyond := _first_crossing(p, barred["at"] + way * ALONG_M, clear, false, left)
+				if not beyond.is_empty() and (beyond["m"] <= barred_m or _open_to(p, beyond["at"])):
+					crossing = beyond
+					crossing_m = beyond["m"]
+					barred_m = maxf(barred_m, crossing_m)
 			var out_m := INF
 			var leaves := Vector2.ZERO
 			if entered and not _inside(q):
@@ -595,7 +610,7 @@ class Laying:
 			if out_m < INF:
 				# It may go a little farther to end on a road or a street just outside.
 				var ahead := _first_crossing(leaves, leaves + way * EDGE_REACH_M, 0.0, false)
-				if not ahead.is_empty() and _first_crossing(leaves, ahead["at"], 0.0, true).is_empty() and not _kept_out(ahead["at"]):
+				if not ahead.is_empty() and _open_to(leaves, ahead["at"]):
 					var met := _meet(half, ahead, way, walked + out_m + ahead["m"], last_m, true)
 					if met.is_empty():
 						return _cut_back(half)
@@ -779,7 +794,7 @@ class Laying:
 		# out of may lie between, and then it stays where it is.
 		var end := half.points[half.points.size() - 1]
 		var ahead := _first_crossing(end, end + way * (SHORT_OF_M + SPARE_M), 0.05, false)
-		if not ahead.is_empty() and _first_crossing(end, ahead["at"], 0.0, true).is_empty() and not _kept_out(ahead["at"]):
+		if not ahead.is_empty() and _open_to(end, ahead["at"]):
 			var met := _meet(half, ahead, way, half.length() + ahead["m"], last_m, true)
 			if met.is_empty():
 				return _cut_back(half)
@@ -790,8 +805,27 @@ class Laying:
 			half.met.append(met)
 			half.end = JOINED
 			return half
+		# Nor does it stop a few metres from another free end with nothing between the two.
+		if _is_by_a_free_end(end):
+			return _cut_back(half)
 		half.end = FREE
 		return half
+
+	## Whether a free end of a line lies within SHORT_OF_M of `p`, with no line and nothing to keep out of between.
+	func _is_by_a_free_end(p: Vector2) -> bool:
+		for x in range(floori((p.x - SHORT_OF_M) / CELL_M), floori((p.x + SHORT_OF_M) / CELL_M) + 1):
+			for y in range(floori((p.y - SHORT_OF_M) / CELL_M), floori((p.y + SHORT_OF_M) / CELL_M) + 1):
+				for end: int in ends_in.get(Vector2i(x, y), PackedInt32Array()):
+					var other := end >> 1
+					var which := 1 + (end & 1)
+					if not free[other] & which:
+						continue
+					var tip := _end(other, which)
+					if p.distance_to(tip) < SHORT_OF_M \
+							and _first_crossing(p, tip.lerp(p, 0.01), 0.05, false).is_empty() \
+							and _first_crossing(p, tip, 0.0, true).is_empty():
+						return true
+		return false
 
 	## The half ends on the last line it met, or comes to nothing if it met none.
 	func _cut_back(half: Half) -> Half:

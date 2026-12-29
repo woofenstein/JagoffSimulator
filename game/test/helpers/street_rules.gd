@@ -16,6 +16,7 @@ const FREE_END_M := 40.0
 ## No end that meets nothing stops this near a line that lies straight ahead of it, unless something that must be
 ## kept out of lies between.
 const SHORT_OF_M := 25.0
+const ALONG_M := 4.0
 ## An end this near a line is on it.
 const TOUCH_M := 0.05
 ## Junctions this near each other on a line are one: a crossing of three lines, or a street carried on by another.
@@ -157,6 +158,9 @@ func stopped_short() -> PackedStringArray:
 				before = line[k] if at_start else line[line.size() - 1 - k]
 				if before.distance_to(end) >= 1.0:
 					break
+			var by := _free_end_by(i, end)
+			if by != "":
+				out.append("%s stops %s (%s)" % [_name(i), by, end.round()])
 			var ahead := end + (end - before).normalized() * SHORT_OF_M
 			var least := INF
 			var nearest := -1
@@ -169,17 +173,46 @@ func stopped_short() -> PackedStringArray:
 					nearest = _line_of[stretch]
 			if nearest < 0:
 				continue
+			# What must be kept out of may lie between. The edge of a ground does not count when the line is within
+			# ALONG_M inside it: that is the road along the ground's edge.
 			var barred := false
 			for ring in keep_out:
+				var is_ground := ring.size() > 3 and ring[0] == ring[ring.size() - 1]
+				var edges := 0
 				for k in range(1, ring.size()):
 					var crossing: Variant = Geometry2D.segment_intersects_segment(end, ahead, ring[k - 1], ring[k])
 					if crossing != null and end.distance_to(crossing) < least:
-						barred = true
-				if ring.size() > 3 and ring[0] == ring[ring.size() - 1] and Geometry2D.is_point_in_polygon(end.lerp(ahead, least / SHORT_OF_M), ring):
+						edges += 1
+						if not is_ground or least - end.distance_to(crossing) > ALONG_M:
+							barred = true
+				if is_ground and edges == 0 and Geometry2D.is_point_in_polygon(end.lerp(ahead, least / SHORT_OF_M), ring):
 					barred = true
 			if not barred:
 				out.append("%s stops %.1f m short of %s (%s)" % [_name(i), least, _name(nearest), end.round()])
 	return out
+
+## A free end of a later street within SHORT_OF_M of `end`, a free end of street `i`, with no line and nothing to
+## keep out of between the two: "" when there is none.
+func _free_end_by(i: int, end: Vector2) -> String:
+	for other in range(i + 1, _lines.size()):
+		for at_start: bool in [true, false]:
+			if junctions[other].is_empty() or not is_free(other - seeds.size(), at_start):
+				continue
+			var tip := _lines[other][0] if at_start else _lines[other][_lines[other].size() - 1]
+			if end.distance_to(tip) >= SHORT_OF_M:
+				continue
+			var between := false
+			for stretch in _near(Rect2(end, Vector2.ZERO).expand(tip)):
+				if _line_of[stretch] != i and _line_of[stretch] != other \
+						and Geometry2D.segment_intersects_segment(end, tip, _from[stretch], _to[stretch]) != null:
+					between = true
+			for ring in keep_out:
+				for k in range(1, ring.size()):
+					if Geometry2D.segment_intersects_segment(end, tip, ring[k - 1], ring[k]) != null:
+						between = true
+			if not between:
+				return "%.1f m from the free end of %s" % [end.distance_to(tip), _name(other)]
+	return ""
 
 func loose() -> PackedStringArray:
 	var reached := PackedByteArray()

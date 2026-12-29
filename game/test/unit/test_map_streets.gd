@@ -512,11 +512,32 @@ func test_the_rules_find_a_free_end_that_stops_just_short_of_a_line_ahead() -> v
 	assert_eq(Rules.new(short, [road, other], fence).stopped_short().size(), 0, "what must be kept out of lies between")
 	var park: Array[PackedVector2Array] = [_box(Vector2(0.0, 53.0), Vector2(400.0, 100.0))]
 	assert_eq(Rules.new(short, [road, other], park).stopped_short().size(), 1, "a ground beyond the road is no reason to stop short of it")
+	park = [_box(Vector2(0.0, 48.0), Vector2(400.0, 100.0))]
+	assert_eq(Rules.new(short, [road, other], park).stopped_short().size(), 1, "nor is a ground whose edge lies 2 m before the road")
+	park = [_box(Vector2(0.0, 44.0), Vector2(400.0, 100.0))]
+	assert_eq(Rules.new(short, [road, other], park).stopped_short().size(), 0, "a road 6 m inside a ground is out of reach")
+
+func test_the_rules_find_two_free_ends_a_few_metres_apart() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var other := _straight(Vector2(0.0, -200.0), 90.0)
+	# Two dead ends side by side, 10 m apart, neither ahead of the other.
+	var pair: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(50.0, -200.0), Vector2(50.0, -110.0)]),
+		PackedVector2Array([Vector2(60.0, 0.0), Vector2(60.0, -108.0)]),
+	]
+	var faults := Rules.new(pair, [road, other]).stopped_short()
+	assert_eq(faults.size(), 1, ", ".join(faults))
+	assert_string_contains(faults[0] if faults.size() == 1 else "", "street 0 stops 10.2 m from the free end of street 1")
+	var fence: Array[PackedVector2Array] = [PackedVector2Array([Vector2(55.0, -150.0), Vector2(55.0, -50.0)])]
+	assert_eq(Rules.new(pair, [road, other], fence).stopped_short().size(), 0, "what must be kept out of lies between")
+	pair[1] = PackedVector2Array([Vector2(60.0, 0.0), Vector2(60.0, -80.0)])
+	assert_eq(Rules.new(pair, [road, other]).stopped_short().size(), 0, "30 m apart they are two dead ends")
 
 func test_a_street_ends_on_a_road_that_has_a_ground_right_behind_it() -> void:
 	# A park lies along the far side of the southern road, 3 m from its line. Streets keep 8 m from the park, and
 	# still end on the road and not 5 m short of it. A fence 6 m before the northern road does stop them.
-	for behind: float in [3.0, 1.0, 7.0]:
+	# A park whose edge is drawn up to 4 m on the near side of the road is the same: the road runs along its edge.
+	for behind: float in [3.0, 1.0, 7.0, -0.8, -3.5]:
 		var what := "a park %s m behind the road" % behind
 		var main := _straight(Vector2.ZERO, 90.0)
 		var south := _straight(Vector2(0.0, 215.0), 90.0)
