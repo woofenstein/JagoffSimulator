@@ -10,9 +10,17 @@ const TAIL_M := MapStreetLaying.FREE_END_M + MapStreetLaying.SPARE_M
 ## by the rule of every street, NEAR_M for more than MapStreets.PIN_BESIDE_FOR_M.
 const JOG_M := 10.0
 ## The note of a pin that keeps the lesser distance from a line: one that is within MapStreets.PIN_APART_M of it
-## for more than MapStreets.PIN_NEAR_FOR_M as it lies in the end. That is 5 m less than the rule has, since a run
-## is measured 5 m at a time: no pin without the note runs beside a line at 40 m.
+## for more than MapStreets.PIN_BESIDE_FOR_M as it lies in the end, as the rule has it. Two such lines are both
+## named, with "and" between them.
 const KEEPS_30 := "it keeps %.0f m from %s, not %.0f m"
+## The notes that say how many metres of a pin are not laid, and are not cuts: what lies where no street may be,
+## and what lies along the road of its name.
+const BEYOND := "%.0f m of it lie in or beyond the water, a ground, a parkway or a trail and are not laid"
+const ALONG := "%.0f m of it lie along the road of its name and are not laid again"
+## The note of a pin laid in part: the metres of its streets as they lie in the end, and of its line in the table.
+const LAID_M := "%.0f m of its %.0f m laid"
+## The reason of a pin that is short at its ends and of which nothing was cut: see _with_ends().
+const SHORT_ENDS := "an end that would lie less than %.0f m past the last line it meets stops at that line"
 ## A pin's end that meets nothing is carried on to a line this near straight ahead of it.
 const AHEAD_M := MapStreetLaying.SHORT_OF_M + MapStreetLaying.SPARE_M
 const NONE := -1
@@ -322,7 +330,7 @@ func _from_its_road(line: PackedVector2Array, notes: PackedStringArray) -> Packe
 			elif not keeps_end and kept[kept.size() - 1] != end:
 				kept.append(end)
 			if MapGeo.polyline_length(kept) < length - 1.0:
-				notes.append("%.0f m of it lie along the road of its name and are not laid again" % (length - MapGeo.polyline_length(kept)))
+				notes.append(ALONG % (length - MapGeo.polyline_length(kept)))
 			line = kept
 	return line
 
@@ -367,7 +375,7 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 		notes.append("only %.0f m of its %.0f m are clear of the water, the grounds, the parkways and the trails" % [clear, whole])
 		return PackedVector2Array()
 	if clear < whole - 1.0:
-		notes.append("%.0f m of its %.0f m laid, up to the water, a ground, a parkway or a trail" % [clear, whole])
+		notes.append(BEYOND % (whole - clear))
 		is_last_in_part = clear < whole - TAIL_M
 	cut_notes.clear()
 	var base := _sound(line, NONE, MapStreets.PIN_LEAST_M)
@@ -1234,17 +1242,30 @@ func _settle_pins(streets_of: Dictionary) -> void:
 		var table := MapGeo.polyline_length(map.warp.line_to_game(pin["line"]))
 		for other: Dictionary in pin["with"]:    # its line is theirs too, made one
 			ids.append(other["id"])
-		if metres[id] >= table - MapStreets.PIN_SHORT_M:
-			continue
-		var is_listed := false
+		var is_short: bool = metres[id] < table - MapStreets.PIN_SHORT_M
+		var own := {}
 		for entry in out.changed:
 			if ids.has(entry["id"]):
-				if entry["id"] == id and not entry["is_part"]:
-					entry["what"] = "%s, %.0f m of its %.0f m laid" % [entry["what"], metres[id], table]
-				entry["is_part"] = true
-				is_listed = is_listed or entry["id"] == id
-		if not is_listed:
-			out.changed.append({"id": id, "name": pin["name"], "area": pin["area"], "what": "%.0f m of its %.0f m laid" % [metres[id], table], "is_part": true})
+				entry["is_part"] = entry["is_part"] or is_short
+				if entry["id"] == id:
+					own = entry
+		if own.is_empty() and is_short:
+			own = {"id": id, "name": pin["name"], "area": pin["area"], "what": "", "is_part": true}
+			out.changed.append(own)
+		if own.is_empty() or not own["is_part"]:
+			continue
+		# What it says of itself: the metres that lie there, and why the rest does not, when no note has said.
+		var notes: PackedStringArray = String(own["what"]).split(", ", false)
+		var told := 0.0    # the metres that its notes say are not laid
+		var is_cut := false
+		for note in notes:
+			if note.contains(" m of it lie in or beyond the water") or note.contains(" m of it lie along the road"):
+				told += float(note)
+			is_cut = is_cut or note.contains("cut ") or note.contains("left out")
+		if not is_cut and table - metres[id] - told > MapStreets.PIN_MOVE_M:
+			notes.append(SHORT_ENDS % TAIL_M)
+		notes.append(LAID_M % [metres[id], table])
+		own["what"] = ", ".join(notes)
 	# Which pins keep 30 m from a line and not 40 m, as they lie now: among the roads and the pins' streets
 	# that are left, each measured along itself and each other pin's street along that one.
 	var road_lines := beside.lines.slice(0, first_beside)
@@ -1258,34 +1279,39 @@ func _settle_pins(streets_of: Dictionary) -> void:
 			theirs.append(street)
 			beside.add(street.line)
 			beside_name.append(street.name)
-	var near := {}    # the id of a pin -> the name of what it keeps 30 m from
+	var near := {}    # the id of a pin -> the names of what it keeps 30 m from
 	for k in theirs.size():
 		var id := StringName(String(theirs[k].id).get_slice(":", 0) + ":" + String(theirs[k].id).get_slice(":", 1))
 		own_name = theirs[k].name
 		# Line by line: within 40 m of one line and then of another is beside neither.
-		var found := {"m": 0.0, "name": ""}
+		var names := PackedStringArray()
 		var reach := _box_of(theirs[k].line).grow(MapStreets.PIN_APART_M)
 		var lines := {}
 		for stretch in beside.near(reach):
 			lines[beside.line_of[stretch]] = true
 		for its: int in lines:
-			var by := _beside_among(theirs[k].line, beside, NONE, MapStreets.PIN_APART_M, MapStreets.PIN_NEAR_FOR_M, its)
-			if by["m"] > found["m"]:
-				found = by
+			var by := _beside_among(theirs[k].line, beside, NONE, MapStreets.PIN_APART_M, MapStreets.PIN_BESIDE_FOR_M, its)
+			if by["m"] > MapStreets.PIN_BESIDE_FOR_M and not names.has(by["name"]):
+				names.append(by["name"])
 		var alone := Net.new()
 		alone.add(theirs[k].line)
 		for other in theirs:
-			if other.name != own_name and found["m"] <= MapStreets.PIN_NEAR_FOR_M and reach.intersects(_box_of(other.line)) \
-					and _beside_among(other.line, alone, NONE, MapStreets.PIN_APART_M, MapStreets.PIN_NEAR_FOR_M)["m"] > MapStreets.PIN_NEAR_FOR_M:
-				found = {"m": INF, "name": other.name}
-		if found["m"] > MapStreets.PIN_NEAR_FOR_M and not near.has(id):
-			near[id] = found["name"]
+			if other.name != own_name and not names.has(other.name) and reach.intersects(_box_of(other.line)) \
+					and _beside_among(other.line, alone, NONE, MapStreets.PIN_APART_M, MapStreets.PIN_BESIDE_FOR_M)["m"] > MapStreets.PIN_BESIDE_FOR_M:
+				names.append(other.name)
+		if not near.has(id):
+			near[id] = PackedStringArray()
+		for name in names:
+			if not near[id].has(name):
+				near[id].append(name)
 	for id: StringName in near:
-		var note := KEEPS_30 % [MapStreetLaying.NEAR_M, near[id], MapStreets.PIN_APART_M]
+		if near[id].is_empty():
+			continue
+		var note := KEEPS_30 % [MapStreetLaying.NEAR_M, " and ".join(near[id]), MapStreets.PIN_APART_M]
 		var is_listed := false
 		for entry in out.changed:
 			if entry["id"] == id:
-				entry["what"] = "%s, %s" % [entry["what"], note]
+				entry["what"] = note if entry["what"] == "" else "%s, %s" % [entry["what"], note]
 				is_listed = true
 		if not is_listed:
 			out.changed.append({"id": id, "name": pins_laid[id]["name"], "area": pins_laid[id]["area"], "what": note, "is_part": false})

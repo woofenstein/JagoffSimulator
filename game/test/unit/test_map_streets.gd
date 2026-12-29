@@ -1138,7 +1138,7 @@ func test_a_pin_starts_at_the_end_of_the_road_of_its_name_and_does_not_fail_for_
 	notes.clear()
 	var other := _among([[road, "Oak Street"], [_line([Vector2(800, -200), Vector2(800, 200)]), "Cross Road"]])
 	var beside := other.fit(_line([Vector2(150, 8), Vector2(800, 8)]), "Elm Street", notes)
-	assert_lt(MapGeo.polyline_length(beside), 510.0, "the 150 m beside the road are gone")
+	assert_lt(MapGeo.polyline_length(beside), 480.0, "the 150 m beside the road are gone")
 	assert_gt(_least_gap(MapStreets.piece_of(beside, 5.0, MapGeo.polyline_length(beside)), road), 4.0, "it may start at the road's end, and leads away from it")
 
 # --- The heights of a block over made-up ground ---
@@ -1444,6 +1444,47 @@ func test_every_side_street_lies_inside_its_area_or_ends_just_outside_it() -> vo
 				break
 	assert_eq(outside.size(), 0, "streets outside their areas: %s" % ", ".join(outside.slice(0, 5)))
 
+## An end of a pin may leave its line for this far: it is carried on to a line ahead or to another free end
+## (27 m), or bent to a junction that it would pass too near.
+const END_M := 45.0
+
+## Where a pin's street is not where the table has its pin, as words: or "" when it is. `joins` are the metres
+## along it of its joins, `lines` its pin's line in the table and those of the pins laid as one with it.
+## It may be moved MapStreets.PIN_MOVE_M to one side, all of it. More only in two places. In the last END_M of
+## an end, which may be carried on: to the end of the road of its name, MapStreets.PIN_SAME_M off, at most.
+## And within BEND_BACK_M of a join that it is bent to: JUNCTION_M more, and only when it is back within
+## PIN_MOVE_M of its line BEND_BACK_M from that join on the same side, or ends before.
+func _off_its_pin(street: PackedVector2Array, joins: PackedFloat32Array, lines: Array) -> String:
+	var length := MapGeo.polyline_length(street)
+	var places := MapGeo.resample(street, 5.0)
+	var walked := PackedFloat32Array()
+	var least := PackedFloat32Array()
+	for n in places.size():
+		walked.append(0.0 if n == 0 else walked[n - 1] + places[n].distance_to(places[n - 1]))
+		var gap := INF
+		for line: PackedVector2Array in lines:
+			gap = minf(gap, MapGeo.distance_to_polyline(places[n], line))
+		least.append(gap)
+	var held := 0
+	for n in places.size():
+		var may := MapStreets.PIN_MOVE_M + 0.5
+		if minf(walked[n], length - walked[n]) <= END_M:
+			may = MapStreets.PIN_SAME_M + 0.5
+		elif least[n] > may:
+			for join in joins:
+				var side := signf(walked[n] - join)
+				if absf(walked[n] - join) > MapStreetLaying.BEND_BACK_M or side == 0.0:
+					continue
+				# Back on its line where the bend is over.
+				for m in places.size():
+					var from_join := (walked[m] - join) * side
+					if from_join >= MapStreetLaying.BEND_BACK_M and from_join <= MapStreetLaying.BEND_BACK_M + 10.0 and least[m] <= MapStreets.PIN_MOVE_M + 0.5:
+						may = MapStreets.PIN_MOVE_M + MapStreetLaying.JUNCTION_M + MapStreetLaying.SPARE_M + 0.5
+		held += 1 if may <= MapStreets.PIN_MOVE_M + 0.5 else 0
+		if least[n] > may:
+			return "is %.1f m from its pin's line at %.0f m of %.0f, where it may be %.1f m" % [least[n], walked[n], length, may]
+	return ""
+
 func test_a_pinned_street_lies_where_the_reference_table_has_it_or_as_far_to_one_side_as_a_pin_may_be_moved() -> void:
 	if not _has_layer():
 		return
@@ -1456,7 +1497,9 @@ func test_a_pinned_street_lies_where_the_reference_table_has_it_or_as_far_to_one
 		if entry.has("street"):
 			pins[entry["street"]].append(pins[entry["id"]][0])
 	var laid := 0
+	var long := 0
 	var off := PackedStringArray()
+	var loose := PackedStringArray()
 	for i in _built.streets.streets.size():
 		var street := _built.streets.streets[i]
 		if street.name == "":
@@ -1467,27 +1510,32 @@ func test_a_pinned_street_lies_where_the_reference_table_has_it_or_as_far_to_one
 		assert_eq(name_of.get(id, ""), street.name, "%s has its pin's name" % street.id)
 		if not pins.has(id):
 			continue
+		var joins := PackedFloat32Array()
+		for entry: Array in _joins_of[i]:
+			joins.append(entry[0])
+		var fault := _off_its_pin(street.line, joins, pins[id])
+		if fault != "":
+			off.append("%s (%s) %s" % [street.id, street.name, fault])
+		# The measure is tight: the same street 25 m to one side of where it lies, the side away from its
+		# pin's line, is not where the table has it.
 		var length := MapGeo.polyline_length(street.line)
-		var walked := 0.0
-		var places := MapGeo.resample(street.line, 5.0)
-		for n in places.size():
-			walked += places[n].distance_to(places[n - 1]) if n > 0 else 0.0
-			var least := INF
+		if length >= 100.0:
+			long += 1
+			var mid := MapStreets.place_on(street.line, length / 2.0)
+			var side := ((MapStreets.place_on(street.line, length / 2.0 + 1.0) - mid).normalized()).orthogonal() * 25.0
+			var nearer := INF
+			var farther := INF
 			for line: PackedVector2Array in pins[id]:
-				least = minf(least, MapGeo.distance_to_polyline(places[n], line))
-			# It may be moved 15 m to one side, all of it. Where it passes a junction too near, it is bent to it
-			# from 50 m before to 50 m after. And an end may be carried on: to a line ahead, to the free end of
-			# another pin, or to the end of the road of its name, which may be 60 m off.
-			var may := MapStreets.PIN_MOVE_M + 0.5
-			for entry: Array in _joins_of[i]:
-				if absf(entry[0] - walked) <= MapStreetLaying.BEND_BACK_M + 5.0:
-					may = MapStreets.PIN_MOVE_M + MapStreetLaying.JUNCTION_M + MapStreetLaying.SPARE_M + 0.5
-			if minf(walked, length - walked) <= MapStreets.PIN_SAME_M + 5.0:
-				may = MapStreets.PIN_SAME_M + 0.5
-			if least > may:
-				off.append("%s (%s) is %.0f m from its pin's line at %.0f m of %.0f, where it may be %.0f m" % [street.id, street.name, least, walked, length, may])
-				break
+				nearer = minf(nearer, MapGeo.distance_to_polyline(mid + side, line))
+				farther = minf(farther, MapGeo.distance_to_polyline(mid - side, line))
+			var moved := PackedVector2Array()
+			for p in street.line:
+				moved.append(p + (side if nearer >= farther else -side))
+			if _off_its_pin(moved, joins, pins[id]) == "":
+				loose.append("%s (%s)" % [street.id, street.name])
 	assert_eq(off.size(), 0, "pins not where the table has them: %s" % ", ".join(off.slice(0, 5)))
+	assert_eq(loose.size(), 0, "pin streets of 100 m or more that pass when moved 25 m aside, of %d: %s" % [long, ", ".join(loose.slice(0, 8))])
+	assert_gt(long, 100, "most pin streets are that long")
 	assert_gt(laid, 100, "pins are laid")
 
 func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_that_it_runs_beside_for_more_than_40_m_or_30_m_where_its_note_says_so() -> void:
@@ -1522,7 +1570,7 @@ func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_tha
 	for entry in _built.streets.changed:
 		var at := String(entry["what"]).find("it keeps 30 m from ")
 		if at >= 0:
-			tight[String(entry["id"])] = String(entry["what"]).substr(at + 19).get_slice(", not 40 m", 0)
+			tight[String(entry["id"])] = String(entry["what"]).substr(at + 19).get_slice(", not 40 m", 0).split(" and ")
 	assert_gt(tight.size(), 3, "some pins keep 30 m")
 	var is_near_named := {}
 	var same_way := cos(deg_to_rad(MapStreets.PIN_BESIDE_DEG))
@@ -1567,24 +1615,25 @@ func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_tha
 				longest = longest.max(run)
 			if longest.x > MapStreets.PIN_BESIDE_FOR_M:
 				beside.append("%s (%s) beside %s for %.0f m" % [street.id, street.name, other_name[k], longest.x])
-			if longest.y > MapStreets.PIN_BESIDE_FOR_M:
-				# 40 m, unless one of the two says that it keeps 30 m.
+			# The room for measuring is here and not in the note: the making gives the note for more than 40 m as
+			# it measures, and a run is measured 5 m at a time, from other places than these.
+			if longest.y > MapStreets.PIN_BESIDE_FOR_M + 5.0:
+				# 40 m, unless one of the two says that it keeps 30 m from the other.
 				# Nor is it beside a jog of a few metres in a line that crosses it: 40 m is kept from what goes its way.
-				if not tight.has(pin) and not tight.has(other_pin[k]) and not is_jog:
+				if not tight.get(pin, PackedStringArray()).has(other_name[k]) and not tight.get(other_pin[k], PackedStringArray()).has(street.name) and not is_jog:
 					too_near.append("%s (%s) within 40 m of %s for %.0f m" % [street.id, street.name, other_name[k], longest.y])
 			# A note is true when the pin is near the line it names, or that line, a pin, is near this one, as the
 			# making measures it.
-			if longest.z > MapStreets.PIN_NEAR_FOR_M:
-				if tight.get(pin, "") == other_name[k]:
-					is_near_named[pin] = true
-				if tight.get(other_pin[k], "") == street.name:
-					is_near_named[other_pin[k]] = true
+			if longest.z > MapStreets.PIN_BESIDE_FOR_M - 5.0:
+				is_near_named["%s|%s" % [pin, other_name[k]]] = true
+				is_near_named["%s|%s" % [other_pin[k], street.name]] = true
 	assert_eq(beside.size(), 0, "pins that run beside: %s" % ", ".join(beside.slice(0, 6)))
 	assert_eq(too_near.size(), 0, "pins that keep 30 m and do not say so: %s" % ", ".join(too_near.slice(0, 6)))
 	var untrue := PackedStringArray()
 	for pin: String in tight:
-		if not is_near_named.has(pin):
-			untrue.append("%s from %s" % [pin, tight[pin]])
+		for named: String in tight[pin]:
+			if not is_near_named.has("%s|%s" % [pin, named]):
+				untrue.append("%s from %s" % [pin, named])
 	assert_eq(untrue.size(), 0, "pins that say they keep 30 m from a line and are not within 40 m of it: %s" % ", ".join(untrue.slice(0, 6)))
 
 func test_no_side_street_is_in_the_water() -> void:
@@ -1863,9 +1912,26 @@ func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_
 	for id: String in carried_by:
 		table_m[carried_by[id]] = 0.0
 	var in_part := {}
+	var said := PackedStringArray()
+	var no_reason := PackedStringArray()
+	var metres_said := RegEx.create_from_string("(\\d+) m of its (\\d+) m laid")
 	for entry in layer.changed:
-		if entry["is_part"]:
-			in_part[String(entry["id"])] = true
+		if not entry["is_part"]:
+			assert_null(metres_said.search(entry["what"]), "%s is not in part and does not say how much of it is laid" % entry["id"])
+			continue
+		in_part[String(entry["id"])] = true
+		if entry.has("street"):
+			continue
+		# A pin in part says how many metres of it are laid, and they are: and why the rest is not.
+		var found := metres_said.search(entry["what"])
+		var id := String(entry["id"])
+		if found == null or absf(float(found.get_string(1)) - laid_m.get(id, 0.0)) > 0.6 or (table_m[id] > 0.0 and absf(float(found.get_string(2)) - table_m[id]) > 0.6):
+			said.append("%s: %.0f m of %.0f are laid, and it says: %s" % [id, laid_m.get(id, 0.0), table_m[id], entry["what"]])
+		var what := String(entry["what"])
+		if not (what.contains("cut ") or what.contains("left out") or what.contains("are not laid") or what.contains("stops at that line")):
+			no_reason.append("%s: %s" % [id, entry["what"]])
+	assert_eq(said.size(), 0, "pins in part whose metres laid are not as they say: %s" % "; ".join(said.slice(0, 5)))
+	assert_eq(no_reason.size(), 0, "pins in part that do not say why: %s" % "; ".join(no_reason.slice(0, 5)))
 	var short := PackedStringArray()
 	for id: String in laid_m:
 		if not in_part.has(id) and laid_m[id] < table_m[id] - MapStreets.PIN_SHORT_M - 0.5:
