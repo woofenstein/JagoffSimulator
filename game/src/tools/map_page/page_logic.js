@@ -129,7 +129,7 @@ function isWithin(ring, x, y) {
 // What a note is near: the closest of `things`, each { name, line, isGround }. Within a park or another ground, what is
 // closer than this stands for the note better than the ground does, and the last of the grounds it is in better than
 // those before it, as they come the largest first.
-const WITHIN_GROUND = 25;
+const WITHIN_GROUND = 60;
 function nearestThing(things, x, y) {
 	let best = null;
 	let least = Infinity;

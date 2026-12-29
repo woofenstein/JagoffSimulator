@@ -321,6 +321,27 @@ const checks = {
 		}
 		assert.equal(shown.size, 2);
 	},
+	"two roads of one name are both named when a small window cannot show both": () => {
+		// 500 m apart, which at one pixel a metre is more than a phone is wide and less than SAME_NAME_APART.
+		const twins = (data) => {
+			const [cx, cy] = data.places.find((place) => place.is_stop).at;
+			const line = (y) => [[cx - 650, cy + y], [cx - 150, cy + y]].map(([px, py]) => [Math.round(px / data.unit), Math.round(py / data.unit)]);
+			for (const y of [1200, 1700]) {
+				const [from, to] = line(y);
+				data.roads.push({ kind: "local", name: "Try Far Lanes", line: [...from, to[0] - from[0], to[1] - from[1]], steps: [0, to[0] - from[0]], spans: [] });
+			}
+		};
+		const namedOn = (page) => {
+			page.look(...besideFirst(page, -400, 1700), 1);
+			return labelsOf(page).filter(({ name }) => name === "Try Far Lanes").length;
+		};
+		const phone = openPage(file, { width: 375, height: 812, isTouch: true, change: twins });
+		assert.equal(namedOn(phone), 2, "on a phone");
+		const desk = openPage(file, { width: 1366, height: 768, change: twins });
+		assert.equal(namedOn(desk), 1, "at a desk");
+		desk.resize(500);
+		assert.equal(namedOn(desk), 2, "once the window is made narrow");
+	},
 	"the name of a landmark at the edge of the map stays on the map": () => {
 		const page = openPage(file, { change: (data) => {
 			const [left, top, right, bottom] = data.box;
@@ -382,7 +403,8 @@ const checks = {
 			addOneOfEach(data);
 		} });
 		const first = page.data.places[0].name;
-		const wanted = [[[500, 150], "the Try Reservoir"], [[500, 215], "the Try Reservoir"], [[250, 400], NEW_NAMES.park], [[700, 500], "The Try Zoo"],
+		const wanted = [[[500, 150], "the Try Reservoir"], [[500, 215], "the Try Reservoir"], [[500, 231], "the Try Reservoir"], [[500, 265], NEW_NAMES.park],
+			[[250, 400], NEW_NAMES.park], [[700, 500], "The Try Zoo"],
 			[[-400, 250], "Try Cemetery"], [[300, -200], NEW_NAMES.landmark], [[330, -230], NEW_NAMES.landmark], [[-500, 730], "the Try Trail"], [[4, 3], first]];
 		wanted.forEach(([at, words], i) => {
 			const [x, y] = besideFirst(page, ...at);

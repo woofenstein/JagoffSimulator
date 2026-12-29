@@ -59,7 +59,7 @@ const LAYOUTS = [
 const MOST_TRIES = 400;    // to find that room, for each of them
 const END_DOT = { radius: 8, line: 4 };    // pixels, of the dot at an end of the drive that is shown
 const END_DOT_ACROSS = 2 * END_DOT.radius + END_DOT.line;
-const SAME_NAME_APART = 700;    // pixels between two places that show one name
+const SAME_NAME_APART = 700;    // pixels between two places that show one name, or two names along one road
 const LEAST_NAMED_TRAIL = 100;    // pixels long, for a name beside it
 
 const colors = {};
@@ -580,7 +580,11 @@ function textWidth(text, font) {
 // until there is room for it closer in.
 let laid = { key: "", labels: [] };
 function labelsNow() {
-	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, layers.parks, layers.trails, trip.start?.number, trip.end?.number].join();
+	// Two roads of one name are as far apart as the window is wide or tall, where that is less: the one in the window
+	// would else go without, for a name that is out of sight.
+	const roadsApart = Math.min(SAME_NAME_APART, size.width, size.height);
+	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, layers.parks, layers.trails, trip.start?.number, trip.end?.number,
+		roadsApart].join();
 	if (laid.key === key) return laid.labels;
 	const labels = [];
 	const taken = [];
@@ -675,7 +679,7 @@ function labelsNow() {
 	};
 	// Where a name is on the map already, in pixels. Two parks, or two parts of a street, may have one name.
 	const spotsNamed = (name) => labels.filter((label) => label.lines.join(" ") === name).map(({ x, y }) => [x * view.scale, y * view.scale]);
-	const isFarFrom = (spots, x, y) => spots.every((spot) => Math.hypot(spot[0] - x, spot[1] - y) >= SAME_NAME_APART);
+	const isFarFrom = (spots, x, y, apart = SAME_NAME_APART) => spots.every((spot) => Math.hypot(spot[0] - x, spot[1] - y) >= apart);
 	// A bridge or an incline has its name to its side, not on it.
 	const putAcross = (name, line, middle, ink = "bridge-edge") => {
 		if (!isFarFrom(spotsNamed(name), middle[0] * view.scale, middle[1] * view.scale)) return false;
@@ -703,7 +707,7 @@ function labelsNow() {
 			if (Math.abs(angle) > Math.PI / 2) angle -= Math.sign(angle) * Math.PI;
 			const x = ((a[0] + c[0]) / 2) * view.scale + off * Math.sin(angle);
 			const y = ((a[1] + c[1]) / 2) * view.scale - off * Math.cos(angle);
-			if (isFarFrom(elsewhere, x, y) && tryAt(label, x, y, angle || 0.001)) put.push(middle);
+			if (isFarFrom(elsewhere, x, y, roadsApart) && tryAt(label, x, y, angle || 0.001)) put.push(middle);
 		}
 	};
 
