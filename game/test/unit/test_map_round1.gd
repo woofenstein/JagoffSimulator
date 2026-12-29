@@ -508,12 +508,16 @@ func test_every_road_names_its_reference_line() -> void:
 			assert_true(_built.ref.has(StringName(found.get_string())), "%s: %s is not in the reference" % [road["id"], found.get_string()])
 			if _built.ref.has(StringName(found.get_string())):
 				lines.append(_built.ref.line_real(StringName(found.get_string())))
+		var points: PackedVector2Array = road["points_real"]
+		# A ramp may be drawn by hand where the reference has no line for it, and then it is a short one.
+		if road["kind"] == &"ramp" and source.begins_with("hand:"):
+			assert_lt(MapGeo.polyline_length(points), 60.0, "%s: metres of a ramp drawn by hand" % road["id"])
+			continue
 		assert_true((source.begins_with("road:") or source.begins_with("lane:")) and not lines.is_empty(),
 			"%s: its source begins with a road or a lane of the reference: %s" % [road["id"], source])
 		var allowed := 0.0
 		for found in by_hand.search_all(source):
 			allowed += found.get_string(1).to_float()
-		var points: PackedVector2Array = road["points_real"]
 		var off := 0.0
 		for i in points.size() - 1:
 			var is_on := false

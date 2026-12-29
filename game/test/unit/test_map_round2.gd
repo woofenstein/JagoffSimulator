@@ -6,6 +6,7 @@ const DIR := "res://data/map"
 const NAMES := "res://data/names.json"
 ## Places for these tests to drive between, as [latitude, longitude]. Each is on the road it is named for.
 const PROBES: Dictionary = {
+	"on_beechwood_blvd_east_of_the_ramp": [40.428168, -79.929762],
 	"on_stanton_ave": [40.469869, -79.921578],
 	"lake_dr_far_end": [40.48463, -79.920069],
 	"reservoir_dr_far_side": [40.484539, -79.915252],
@@ -783,8 +784,7 @@ func test_bates_street_has_an_interchange_with_the_parkway_east_at_oakland() -> 
 		"from Downtown to Oakland it is off the parkway at Bates Street: %s" % ", ".join(way))
 
 ## Beechwood Boulevard's row crosses the parkway's once, 45 m above the road in the Squirrel Hill Tunnel, and comes
-## no nearer than 50 m to the parkway in the open. So no join can be made there from the reference: the interchange
-## at Squirrel Hill waits for a ruling.
+## no nearer than 50 m to the parkway in the open. So the two do not join where they cross.
 func test_beechwood_boulevard_crosses_the_parkway_east_only_over_the_squirrel_hill_tunnel() -> void:
 	if not _is_loaded() or _road(&"beechwood_blvd").is_empty():
 		return
@@ -801,6 +801,53 @@ func test_beechwood_boulevard_crosses_the_parkway_east_only_over_the_squirrel_hi
 				assert_between(m, tunnel[0], tunnel[1], "metres along the parkway where Beechwood Boulevard crosses, which is in the tunnel")
 	assert_eq(crossings, 1, "places where Beechwood Boulevard crosses the Parkway East")
 	assert_eq(_junctions_of(&"beechwood_blvd", &"parkway_east").size(), 0, "places where the two join")
+
+## The interchange at Squirrel Hill is a short ramp drawn by hand, west of the tunnel's west mouth, where the boulevard
+## runs beside the parkway: the reference has no line for it.
+func test_a_ramp_joins_the_parkway_east_and_beechwood_boulevard_at_squirrel_hill() -> void:
+	if not _is_loaded():
+		return
+	var ramp := _road(&"squirrel_hill_ramp")
+	if ramp.is_empty():
+		return
+	assert_eq(ramp["kind"], &"ramp")
+	assert_eq(ramp["name"], "Squirrel Hill ramp")
+	assert_true(str(ramp["source"]).begins_with("hand:"), "it is drawn by hand: %s" % ramp["source"])
+	var points: PackedVector2Array = ramp["points_real"]
+	assert_eq(points.size(), 2, "it is one straight stretch")
+	assert_lt(MapGeo.distance_to_polyline(points[0], _built.ref.line_real(&"road:beechwood-blvd")), 1.0, "metres from its foot to Beechwood Boulevard's row")
+	var parkway_real: PackedVector2Array = _road(&"parkway_east")["points_real"]
+	var to_parkway := MapGeo.distance_to_polyline(points[0], parkway_real)
+	assert_lt(MapGeo.distance_to_polyline(points[1], parkway_real), 1.0, "metres from its head to the Parkway East's line")
+	assert_almost_eq(points[0].distance_to(points[1]), to_parkway, 1.0, "it goes straight to the nearest point of the parkway's line")
+	var on_boulevard := _junctions_of(&"squirrel_hill_ramp", &"beechwood_blvd")
+	assert_eq(on_boulevard.size(), 1, "places where it joins Beechwood Boulevard")
+	var on_parkway := _junctions_of(&"parkway_east", &"squirrel_hill_ramp")
+	assert_eq(on_parkway.size(), 1, "places where it joins the Parkway East")
+	if on_parkway.size() == 1:
+		assert_true(on_parkway[0]["interchange"], "it is an interchange")
+		var tunnel := _built_road(&"parkway_east").spans[0]
+		assert_lt(on_parkway[0]["m"], tunnel[0], "metres along the parkway: west of the tunnel's west mouth")
+
+func test_a_car_leaves_the_parkway_east_for_beechwood_boulevard_at_squirrel_hill_and_gets_back_on() -> void:
+	if not _is_loaded() or _road(&"squirrel_hill_ramp").is_empty():
+		return
+	var off := _way(&"downtown_centre", &"on_beechwood_blvd_east_of_the_ramp")
+	var at := off.find(&"squirrel_hill_ramp")
+	assert_true(at > 0 and off[at - 1] == &"parkway_east" and off[at + 1] == &"beechwood_blvd" and at + 2 == off.size(),
+		"from Downtown it is off the parkway by the ramp onto Beechwood Boulevard: %s" % ", ".join(off))
+	var on := _way(&"on_beechwood_blvd_east_of_the_ramp", &"downtown_centre")
+	assert_eq(on.slice(0, 3), [&"beechwood_blvd", &"squirrel_hill_ramp", &"parkway_east"] as Array[StringName], "and back on: %s" % ", ".join(on))
+	var east := _way(&"on_beechwood_blvd_east_of_the_ramp", &"monroeville_centre")
+	assert_eq(east.slice(0, 3), [&"beechwood_blvd", &"squirrel_hill_ramp", &"parkway_east"] as Array[StringName], "and on eastward through the tunnel: %s" % ", ".join(east))
+
+## Squirrel Hill's centre is on Murray Avenue, which Beechwood Boulevard crosses a little east of the ramp.
+func test_downtown_reaches_squirrel_hill_by_the_ramp() -> void:
+	if not _is_loaded() or _road(&"squirrel_hill_ramp").is_empty():
+		return
+	var way := _way(&"downtown_centre", &"squirrel_hill_centre")
+	assert_true(way.has(&"squirrel_hill_ramp"), "from Downtown to Squirrel Hill: %s" % ", ".join(way))
+	assert_lt(_built.roads.drive_time(&"downtown_centre", &"squirrel_hill_centre"), 187.8, "seconds, which were 187.8 by Bates Street and Greenfield Avenue")
 
 # --- Outlines: a neighborhood in two pieces shows both ---
 
