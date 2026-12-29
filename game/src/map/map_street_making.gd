@@ -353,6 +353,7 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 	var near := _beside(base, MapStreets.PIN_APART_M, MapStreets.PIN_BESIDE_FOR_M)
 	if near["m"] > MapStreets.PIN_BESIDE_FOR_M:
 		var held := cut_notes.duplicate()
+		var kept_from: String = near["name"]    # what it runs beside at 40 m
 		var fits := PackedVector2Array()
 		for step in range(1, roundi(MapStreets.PIN_MOVE_M / MapStreets.PIN_MOVE_STEP_M) + 1):
 			for side: float in [1.0, -1.0]:
@@ -393,7 +394,7 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 			notes.append("it runs beside %s however it is cut" % near["name"])
 			return PackedVector2Array()
 		if cut_notes.size() == held.size():
-			notes.append("it keeps %.0f m from %s, not %.0f m" % [MapStreetLaying.NEAR_M, near["name"], MapStreets.PIN_APART_M])
+			notes.append("it keeps %.0f m from %s, not %.0f m" % [MapStreetLaying.NEAR_M, kept_from, MapStreets.PIN_APART_M])
 	if not cut_notes.is_empty():
 		is_last_in_part = true
 		if MapGeo.polyline_length(base) < MapStreets.PIN_PIECE_M:
