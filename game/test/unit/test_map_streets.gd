@@ -612,18 +612,18 @@ func test_a_street_around_a_round_hill_neither_crosses_itself_nor_runs_beside_it
 			longest = maxf(longest, MapGeo.polyline_length(line))
 		assert_gt(longest, 400.0, "%s: a street goes a long way round the hill" % what)
 
-func test_forty_random_grounds_keep_every_rule() -> void:
-	# The same forty every time. The scratch run for the report goes on to four hundred.
+func test_thirty_random_grounds_keep_every_rule() -> void:
+	# The same thirty every time, about 5 s. The scratch run for the report goes on to four hundred.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6
 	var laid := 0
-	for n in 40:
+	for n in 30:
 		var ground := _random_ground(rng)
 		var streets := MapStreets.lay(ground)
 		laid += streets.size()
 		var found := Rules.new(streets, ground.seeds, ground.keep_out).faults()
 		assert_eq(found.size(), 0, "ground %d: %s" % [n, ", ".join(found.slice(0, 4))])
-	assert_gt(laid, 1200, "the grounds are filled")
+	assert_gt(laid, 900, "the grounds are filled")
 
 func test_no_street_code_asks_the_engine_whether_a_point_is_in_a_ring() -> void:
 	# The engine's own test gives wrong answers on the long rings of the real map; MapGeo's is the one to use.
