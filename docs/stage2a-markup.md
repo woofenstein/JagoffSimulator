@@ -25,4 +25,20 @@ what I called out."
 ## Round 2
 
 Drawing: [docs/map/round-02/map.html](map/round-02/map.html). What changed and what is asked:
-[changes.md](map/round-02/changes.md). Nothing marked up yet.
+[changes.md](map/round-02/changes.md).
+
+| # | The owner's words | What was changed |
+|---|---|---|
+| 1 | Square V14, near The Yinzoo: Lake drive can connect with North Negley Ave | |
+| 2 | Square V14, near Highland Park: Add bunker hill street connecting north negley to the end of highland ave adjacent to the park | |
+| 3 | Square U17, near Schenley Park: Make sure schenley park is a green area with a mix of forest and open fields | |
+| 4 | Square V17, near Frick Park: Make sure schenley park is a green wooded area with many paths | |
+| 5 | Square Q16, near Sixth Street Bridge: PNC Park goes around here | |
+| 6 | Square P16, near Allegheny West: Steelers stadium goes here | |
+
+Note 4 was dropped at Frick Park and is read as Frick Park; note 3 is Schenley Park's.
+
+With the notes, on 2026-12-29, the owner said: "This looks good.  A few notes: Stop the GAP trail where you have it.  For the
+pun theme, you can call it the GASP trail (Great Allegheny Scenic Passage).  Bike trails should be accessible on foot or
+via bike going off the streets.  When they are adjacent to or intersect a road, you may take liberties and add a couple
+trail heads with parking lots."
