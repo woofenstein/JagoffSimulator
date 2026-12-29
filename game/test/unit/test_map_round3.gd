@@ -1,8 +1,7 @@
-extends GutTest
+extends "res://test/helpers/real_map_test.gd"
 ## The owner's notes on the round 2 drawing (docs/stage2a-markup.md), as the real map file answers them. One test or
 ## more for each note, named for it.
 
-const DIR := "res://data/map"
 ## Places for these tests to drive between, as [latitude, longitude]. Each is on the road it is named for.
 const PROBES: Dictionary = {
 	"stanton_ave_east_end": [40.475216, -79.910809],
@@ -17,46 +16,18 @@ const LOCAL: Array[StringName] = [&"local"]
 const ZOO_CLEAR_M := 8.0
 ## It is inside Highland Park, or no farther out of it than this, in real metres.
 const PARK_SLACK_M := 30.0
-## Along a line, places are looked at no farther apart than this.
-const STEP_M := 5.0
-
-var _built: BuiltMap
-var _probed: BuiltMap    # the same map with PROBES among its anchors, and no heights
 
 func before_all() -> void:
-	_built = MapBuild.build(DIR)
-	var tables := _tables()
-	for id: String in PROBES:
-		tables["map"]["anchors"].append({"id": id, "name": id, "kind": "landmark", "ref": "hand", "real": PROBES[id], "height_real_m": 0.0,
-			"source": "hand: a place for a test to drive to", "routable": true})
-	_probed = MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref, false)
-
-func _tables() -> Dictionary:
-	var tables := {}
-	for file: String in MapData.FILES + MapData.OPTIONAL_FILES:
-		if FileAccess.file_exists("%s/%s.json" % [DIR, file]):
-			tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [DIR, file]))
-	return tables
+	_build_both(PROBES)
 
 ## False, with the test failed, when the map did not load or a street of notes 1 and 2 is missing.
 func _has_new_streets() -> bool:
-	if not (_built.data.errors.is_empty() and _probed.data.errors.is_empty() and _built.warp != null):
-		fail_test("the map file did not load: %s" % ", ".join((_built.data.errors + _probed.data.errors).slice(0, 5)))
+	if not _is_loaded():
 		return false
 	for id in NEW_STREETS:
 		if _road(id).is_empty():
-			fail_test("there is no road %s" % id)
 			return false
 	return true
-
-func _road(id: StringName) -> Dictionary:
-	for road in _built.data.roads:
-		if road["id"] == id:
-			return road
-	return {}
-
-func _length_of(id: StringName) -> float:
-	return MapGeo.polyline_length(_built.roads.line(id))
 
 ## The legs a car drives, without those of no length: where three roads share a place, one may stand between two others.
 func _legs(from: StringName, to: StringName, kinds: Array[StringName] = []) -> Array[MapGraph.Leg]:
