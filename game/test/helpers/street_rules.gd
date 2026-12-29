@@ -12,6 +12,9 @@ const NEAR_FOR_M := 40.0
 const SAME_WAY_DEG := 45.0
 const JUNCTION_M := 25.0
 const FREE_END_M := 40.0
+## No end that meets nothing stops this near a line that lies straight ahead of it, unless something that must be
+## kept out of lies between.
+const SHORT_OF_M := 25.0
 ## An end this near a line is on it.
 const TOUCH_M := 0.05
 ## Junctions this near each other on a line are one: a crossing of three lines, or a street carried on by another.
@@ -22,6 +25,8 @@ const CELL_M := 40.0
 
 var streets: Array[PackedVector2Array]
 var seeds: Array[PackedVector2Array]
+## What the streets had to keep out of, each a line or a closed ring.
+var keep_out: Array[PackedVector2Array]
 ## For each line, seeds first and then streets, the metres along it to each of its junctions, in order.
 var junctions: Array[PackedFloat32Array] = []
 
@@ -34,9 +39,10 @@ var _cells: Dictionary = {}
 var _met: Array[Array] = []        # for each line, [metres along, the other line] for each meeting
 var _by_street: Array[PackedByteArray] = []    # for each junction of `junctions`, 1 when a street has part in it
 
-func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Array]) -> void:
+func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Array], kept_out: Array[PackedVector2Array] = []) -> void:
 	streets = laid
 	seeds = there_before
+	keep_out = kept_out
 	_lines = seeds + streets
 	for i in _lines.size():
 		_met.append([])
@@ -69,7 +75,7 @@ func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Arr
 
 ## Every fault found, in words. Empty when the streets keep all the rules.
 func faults() -> PackedStringArray:
-	return beside() + close_junctions() + short_ends() + loose()
+	return beside() + close_junctions() + short_ends() + stopped_short() + loose()
 
 func beside() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -128,6 +134,45 @@ func short_ends() -> PackedStringArray:
 		var last := length - places[places.size() - 1]
 		if last > SAME_PLACE_M and last < FREE_END_M:
 			out.append("%s has a free end %.1f m from its last junction (%s)" % [_name(i), last, _lines[i][_lines[i].size() - 1]])
+	return out
+
+## Streets whose free end stops just short of a line straight ahead.
+func stopped_short() -> PackedStringArray:
+	var out := PackedStringArray()
+	for street in streets.size():
+		var i := seeds.size() + street
+		var line := _lines[i]
+		for at_start: bool in [true, false]:
+			if junctions[i].is_empty() or not is_free(street, at_start):
+				continue
+			var end := line[0] if at_start else line[line.size() - 1]
+			var before := end
+			for k in range(1, line.size()):
+				before = line[k] if at_start else line[line.size() - 1 - k]
+				if before.distance_to(end) >= 1.0:
+					break
+			var ahead := end + (end - before).normalized() * SHORT_OF_M
+			var least := INF
+			var nearest := -1
+			for stretch in _near(Rect2(end, Vector2.ZERO).expand(ahead)):
+				if _line_of[stretch] == i:
+					continue
+				var crossing: Variant = Geometry2D.segment_intersects_segment(end, ahead, _from[stretch], _to[stretch])
+				if crossing != null and end.distance_to(crossing) < least:
+					least = end.distance_to(crossing)
+					nearest = _line_of[stretch]
+			if nearest < 0:
+				continue
+			var barred := false
+			for ring in keep_out:
+				for k in range(1, ring.size()):
+					var crossing: Variant = Geometry2D.segment_intersects_segment(end, ahead, ring[k - 1], ring[k])
+					if crossing != null and end.distance_to(crossing) < least:
+						barred = true
+				if ring.size() > 3 and ring[0] == ring[ring.size() - 1] and Geometry2D.is_point_in_polygon(end.lerp(ahead, least / SHORT_OF_M), ring):
+					barred = true
+			if not barred:
+				out.append("%s stops %.1f m short of %s (%s)" % [_name(i), least, _name(nearest), end.round()])
 	return out
 
 func loose() -> PackedStringArray:

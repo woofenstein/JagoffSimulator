@@ -27,6 +27,8 @@ const EDGE_REACH_M := 20.0
 
 ## The rules above are kept with this much to spare, for rounding and for what a line loses when it is made simpler.
 const SPARE_M := 2.0
+## A free end does not stop this near a line straight ahead of it: it goes on to end on that line, or is cut back.
+const SHORT_OF_M := 25.0
 ## A street stops where it would run beside another line nearer than this. More than NEAR_M, so that streets that
 ## draw together stop before they are a sliver apart.
 const BESIDE_M := 35.0
@@ -63,7 +65,7 @@ const BEND_DEG := 35.0
 ## A free end of another street that is this near ahead is joined, and one whose line would meet a street this far
 ## ahead is carried on to it.
 const END_AHEAD_M := 45.0
-const CARRY_M := 20.0
+const CARRY_M := 27.0
 ## A street is made simpler by leaving out points that are no farther than this from the line through the rest.
 const SLACK_M := 0.2
 const CELL_M := 50.0
@@ -121,6 +123,7 @@ class Half:
 	var points := PackedVector2Array()
 	var at_m := PackedFloat32Array()    # metres to each point
 	var met: Array[Dictionary] = []     # {how, line, m, at, own_m, ...}: what it crosses, ends on, or what ends on it
+	var drops: Array[Dictionary] = []   # {line, which, own_m}: free ends that it passes just ahead of and cannot join
 	var end := EMPTY
 
 	func add(point: Vector2, metres: float) -> void:
@@ -147,6 +150,8 @@ class Half:
 			add(last, metres)
 		while not met.is_empty() and met[met.size() - 1]["own_m"] > metres + 0.001:
 			met.pop_back()
+		while not drops.is_empty() and drops[drops.size() - 1]["own_m"] > metres + 0.001:
+			drops.pop_back()
 
 ## The work of one lay().
 class Laying:
@@ -174,7 +179,7 @@ class Laying:
 	var starts_m := PackedFloat32Array()
 	var gone := PackedByteArray()        # 1 for a stretch of a street that was shortened
 	var cells: Dictionary = {}
-	var ends_in: Dictionary = {}    # cell -> PackedInt32Array of line * 2 + (0 for its start, 1 for its end), for free ends of streets
+	var ends_in: Dictionary = {}    # cell -> PackedInt32Array of line * 2 + (0 for its start, 1 for its end), for free ends
 	var boxes: Array[Rect2] = []
 	var known := Rect2()
 	var closed: Array[PackedVector2Array] = []    # the closed rings to keep out of
@@ -380,6 +385,7 @@ class Laying:
 						nearest = stretch
 				if nearest < 0:
 					free[i] |= which
+					_file_end(i, which)
 					continue
 				var on := Geometry2D.get_closest_point_to_segment(end, from[nearest], to[nearest])
 				_add_join(line_of[nearest], starts_m[nearest] + from[nearest].distance_to(on), on,
@@ -531,11 +537,15 @@ class Laying:
 			var clear := 0.5 if steps == 1 else 0.05
 			var q := p + way * STEP_M
 			if ground.most_pct > 0.0 and absf(field.rise((p + q) / 2.0).dot(way)) * 100.0 > ground.most_pct:
-				return _end_free(half, walked, last_m)
+				return _end_free(half, walked, last_m, way)
 			var crossing := _first_crossing(p, q, clear, false, left)
 			var crossing_m: float = crossing.get("m", INF)
 			var barred := _first_crossing(p, q + way * KEEP_CLEAR_M, clear, true)
 			var barred_m: float = 0.0 if _kept_out(q) and barred.is_empty() else barred.get("m", INF)
+			if crossing.is_empty() and not barred.is_empty():
+				# A line that lies before what it must keep out of, though beyond this step: it meets that first.
+				crossing = _first_crossing(p, barred["at"], clear, false, left)
+				crossing_m = crossing.get("m", INF)
 			var out_m := INF
 			var leaves := Vector2.ZERO
 			if entered and not _inside(q):
@@ -562,8 +572,26 @@ class Laying:
 				last_m = walked
 				left = met["line"]
 				continue
+			# A free end that points at this step from just behind it is joined, or the two are kept apart.
+			var carried := _carried_to(half, p, p + way * maxf(minf(STEP_M, minf(barred_m - KEEP_CLEAR_M, out_m - 0.5)), 0.1), way, walked, last_m)
+			if carried.has("blocked"):
+				return _cut_back(half)
+			if not carried.is_empty():
+				if carried.has("bend_from"):
+					half.cut_to(carried["bend_from"])
+					carried["own_m"] = half.length() + half.points[half.points.size() - 1].distance_to(carried["at"])
+				half.add(carried["at"], carried["own_m"])
+				half.met.append(carried)
+				if carried["how"] == ENDS:
+					half.end = JOINED
+					return half
+				p = carried["at"]
+				walked = carried["own_m"]
+				last_m = walked
+				left = carried["line"]
+				continue
 			if barred_m < INF and barred_m - KEEP_CLEAR_M <= minf(STEP_M, out_m):
-				return _end_free(half, walked + maxf(barred_m - KEEP_CLEAR_M, 0.0), last_m, p + way * maxf(barred_m - KEEP_CLEAR_M, 0.0))
+				return _end_free(half, walked + maxf(barred_m - KEEP_CLEAR_M, 0.0), last_m, way, p + way * maxf(barred_m - KEEP_CLEAR_M, 0.0))
 			if out_m < INF:
 				# It may go a little farther to end on a road or a street just outside.
 				var ahead := _first_crossing(leaves, leaves + way * EDGE_REACH_M, 0.0, false)
@@ -578,7 +606,7 @@ class Laying:
 					half.met.append(met)
 					half.end = JOINED
 					return half
-				return _end_free(half, walked + maxf(out_m - 0.5, 0.0), last_m, p + way * maxf(out_m - 0.5, 0.0))
+				return _end_free(half, walked + maxf(out_m - 0.5, 0.0), last_m, way, p + way * maxf(out_m - 0.5, 0.0))
 			var near := _beside(q, way)
 			passing = passing + 1 if near.y >= 0 else 0
 			if near.x >= 0 or passing * STEP_M > NEAR_M:
@@ -591,15 +619,6 @@ class Laying:
 				half.met.append(met)
 				half.end = JOINED
 				return half
-			var carried := _carried_to(half, p, q, way, walked, last_m)
-			if not carried.is_empty():
-				half.add(carried["at"], carried["own_m"])
-				half.met.append(carried)
-				p = carried["at"]
-				walked = carried["own_m"]
-				last_m = walked
-				left = carried["line"]
-				continue
 			walked += STEP_M
 			half.add(q, walked)
 			p = q
@@ -611,7 +630,7 @@ class Laying:
 					half.cut_to(rung)
 					half.end = WANTS
 					return half
-		return _end_free(half, walked, last_m)
+		return _end_free(half, walked, last_m, way)
 
 	## What becomes of a street going `way` that comes to a line `own_m` along itself: {how, line, m, at, own_m},
 	## with `bend_from` when it is bent from there to end on a junction that is too near to pass. Empty when it may
@@ -675,6 +694,12 @@ class Laying:
 		var run := _way(met["line"], met["m"])
 		if _is_sharp(target, -bent / length):
 			return false
+		# The bent piece must not run beside a line either.
+		var along_m := STEP_M
+		while along_m < length - STEP_M / 2.0:
+			if _beside(start + bent * (along_m / length), bent / length).x >= 0:
+				return false
+			along_m += STEP_M
 		var short := start + bent * (1.0 - 0.5 / length)
 		if not _first_crossing(start, short, 0.5, false).is_empty() or not _first_crossing(start, short, 0.5, true).is_empty():
 			return false
@@ -722,29 +747,49 @@ class Laying:
 					if not free[other] & which or half.met.any(func(met: Dictionary) -> bool: return met["line"] == other):
 						continue
 					var out := _way_out(other, which)
-					if absf(out.dot(way)) > cos(deg_to_rad(BESIDE_DEG)):
-						continue
 					var tip := _end(other, which)
 					var at: Variant = Geometry2D.segment_intersects_segment(p, q, tip - out * 0.5, tip + out * CARRY_M)
 					if at == null:
 						continue
-					var own_m := walked + p.distance_to(at)
-					if own_m - last_m < JUNCTION_M + SPARE_M or p.distance_to(at) < 0.05:
-						continue
 					if not _first_crossing(tip, at, 0.05, false).is_empty() or not _first_crossing(tip, at, 0.0, true).is_empty():
-						continue
+						continue    # something lies between the two
+					var own_m := walked + p.distance_to(at)
+					if absf(out.dot(way)) > cos(deg_to_rad(BESIDE_DEG)) or own_m - last_m < JUNCTION_M + SPARE_M or p.distance_to(at) < 0.05:
+						# It cannot be joined here, and would stop just short of this street: it loses its free end.
+						if other >= seed_count:
+							half.drops.append({"line": other, "which": which, "own_m": own_m})
+							continue
+					if other < seed_count:
+						# A seed is neither carried on nor shortened: the street is bent to end on its end, or stops.
+						var onto := {"how": ENDS, "line": other, "m": 0.0 if which == 1 else _length(other), "at": tip, "own_m": own_m, "which": which}
+						return onto if _bend(half, onto, own_m, last_m, way) else {"blocked": true}
 					return {"how": THEIRS, "line": other, "which": which, "at": at, "own_m": own_m, "side": _side(way, -out),
 						"m": 0.0 if which == 1 else _length(other)}
 		return {}
 
 	## The half ends where it is, meeting nothing, if that is far enough from its last junction; else at that junction.
-	func _end_free(half: Half, metres: float, last_m: float, at: Variant = null) -> Half:
+	func _end_free(half: Half, metres: float, last_m: float, way: Vector2, at: Variant = null) -> Half:
 		if metres - last_m < FREE_END_M + SPARE_M:
 			return _cut_back(half)
 		if at != null and metres > half.length():
 			half.add(at, metres)
 		else:
 			half.cut_to(metres)
+		# Not just short of a line straight ahead: it ends on that line, or at its last junction. What it must keep
+		# out of may lie between, and then it stays where it is.
+		var end := half.points[half.points.size() - 1]
+		var ahead := _first_crossing(end, end + way * (SHORT_OF_M + SPARE_M), 0.05, false)
+		if not ahead.is_empty() and _first_crossing(end, ahead["at"], 0.0, true).is_empty() and not _kept_out(ahead["at"]):
+			var met := _meet(half, ahead, way, half.length() + ahead["m"], last_m, true)
+			if met.is_empty():
+				return _cut_back(half)
+			if met.has("bend_from"):
+				half.cut_to(met["bend_from"])
+				met["own_m"] = half.length() + half.points[half.points.size() - 1].distance_to(met["at"])
+			half.add(met["at"], met["own_m"])
+			half.met.append(met)
+			half.end = JOINED
+			return half
 		half.end = FREE
 		return half
 
@@ -958,10 +1003,7 @@ class Laying:
 			var how := first_end if which == 1 else last_end
 			if how == FREE or how == WANTS:
 				free[index] |= which
-				var cell := Vector2i(floori(_end(index, which).x / CELL_M), floori(_end(index, which).y / CELL_M))
-				if not ends_in.has(cell):
-					ends_in[cell] = PackedInt32Array()
-				ends_in[cell].append(index * 2 + which - 1)
+				_file_end(index, which)
 			if how == WANTS:
 				wants[index] |= which
 		# Where it leaves the line it was set out from.
@@ -974,6 +1016,9 @@ class Laying:
 		var ends_here := parent_m <= SAME_M or parent_m >= _length(parent) - SAME_M
 		_add_join(index, at_start, kept[now_at[start]], _side(own_way, parent_way if parent_m <= SAME_M else -parent_way) \
 			if ends_here and absf(parent_way.dot(own_way)) <= sqrt(0.5) else 3)
+		# The free ends it passed just ahead of.
+		for drop: Dictionary in one.drops + other.drops:
+			_drop_tail(drop["line"], drop["which"])
 		# What it met on its way.
 		for entry in met:
 			var own_m: float = metres[now_at[entry["point"]]]
@@ -991,6 +1036,25 @@ class Laying:
 					_move_end(its, entry["which"], entry["at"], entry["m"])
 					_add_join(its, 0.0 if entry["which"] == 1 else _length(its), entry["at"], 3)
 					_add_join(index, own_m, entry["at"], entry["side"])
+
+	## Files a free end of a line by the cell it lies in.
+	func _file_end(index: int, which: int) -> void:
+		var cell := Vector2i(floori(_end(index, which).x / CELL_M), floori(_end(index, which).y / CELL_M))
+		if not ends_in.has(cell):
+			ends_in[cell] = PackedInt32Array()
+		ends_in[cell].append(index * 2 + which - 1)
+
+	## Takes away the part of a street beyond its last junction at a free end.
+	func _drop_tail(index: int, which: int) -> void:
+		if not free[index] & which or join_m[index].is_empty():
+			return
+		var last := join_m[index][0]
+		for m in join_m[index]:
+			last = minf(last, m) if which == 1 else maxf(last, m)
+		if (which == 1 and last > SAME_M) or (which == 2 and last < _length(index) - SAME_M):
+			_move_end(index, which, _place(index, last), last)
+		free[index] &= ~which
+		wants[index] &= ~which
 
 	## Moves a free end of a street to a place on its line or straight ahead of it, where another street now runs.
 	func _move_end(index: int, which: int, at: Vector2, metres: float) -> void:
