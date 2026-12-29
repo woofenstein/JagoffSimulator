@@ -186,7 +186,7 @@ func stopped_short() -> PackedStringArray:
 						edges += 1
 						if not is_ground or least - end.distance_to(crossing) > ALONG_M:
 							barred = true
-				if is_ground and edges == 0 and Geometry2D.is_point_in_polygon(end.lerp(ahead, least / SHORT_OF_M), ring):
+				if is_ground and edges == 0 and MapGeo.point_in_polygon(end.lerp(ahead, least / SHORT_OF_M), ring):
 					barred = true
 			if not barred:
 				out.append("%s stops %.1f m short of %s (%s)" % [_name(i), least, _name(nearest), end.round()])

@@ -73,6 +73,26 @@ func test_a_line_that_stops_short_of_the_other_does_not_cross_it() -> void:
 	assert_null(MapGeo.segment_crossing(Vector2(0, 0), Vector2(1000, 0), Vector2(400, 0.01), Vector2(400, 90)))
 	assert_not_null(MapGeo.segment_crossing(Vector2(0, 0), Vector2(1000, 0), Vector2(400, 0.0005), Vector2(400, 90)))
 
+func test_a_ring_kept_for_many_questions_answers_as_point_in_polygon_does() -> void:
+	# A wobbly ring of 400 points, 2 km across, asked at 4000 places in and around it: the same answer each time.
+	var ring := PackedVector2Array()
+	for i in 400:
+		var turn := TAU * i / 400.0
+		ring.append(Vector2.from_angle(turn) * (700.0 + 250.0 * sin(turn * 7.0) + 60.0 * sin(turn * 41.0)))
+	for closed: bool in [false, true]:
+		if closed:
+			ring.append(ring[0])
+		var kept := MapGeo.Ring.new(ring)
+		var differ := 0
+		var inside := 0
+		for n in 4000:
+			var p := Vector2(fmod(n * 617.31, 2400.0) - 1200.0, fmod(n * 389.17, 2400.0) - 1200.0)
+			inside += 1 if kept.has(p) else 0
+			differ += 1 if kept.has(p) != MapGeo.point_in_polygon(p, ring) else 0
+		assert_eq(differ, 0, "the first point repeated last: %s" % closed)
+		assert_between(inside, 1000, 3000, "some in, some out")
+	assert_false(MapGeo.Ring.new(PackedVector2Array()).has(Vector2.ZERO), "an empty ring holds nothing")
+
 func test_point_in_polygon_on_a_square_with_a_notch() -> void:
 	# A 10 m square with a notch cut down from the middle of its top edge to (5, 5).
 	var notched := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(5, 5), Vector2(6, 0),

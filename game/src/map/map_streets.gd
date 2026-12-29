@@ -181,10 +181,9 @@ class Laying:
 	var gone := PackedByteArray()        # 1 for a stretch of a street that was shortened
 	var cells: Dictionary = {}
 	var ends_in: Dictionary = {}    # cell -> PackedInt32Array of line * 2 + (0 for its start, 1 for its end), for free ends
-	var boxes: Array[Rect2] = []
+	var rings: Array[MapGeo.Ring] = []    # the outlines
 	var known := Rect2()
-	var closed: Array[PackedVector2Array] = []    # the closed rings to keep out of
-	var closed_boxes: Array[Rect2] = []
+	var closed: Array[MapGeo.Ring] = []    # the closed rings to keep out of
 	var axis := Vector2.RIGHT    # the way most of the seeds in the ground run
 
 	func _init(of: Ground) -> void:
@@ -192,21 +191,14 @@ class Laying:
 		field = of.field
 		block = of.block
 		for ring in ground.outlines:
-			var box := Rect2(ring[0], Vector2.ZERO)
-			for p in ring:
-				box = box.expand(p)
-			boxes.append(box)
-			known = box if boxes.size() == 1 else known.merge(box)
+			rings.append(MapGeo.Ring.new(ring))
+			known = rings[0].box if rings.size() == 1 else known.merge(rings[rings.size() - 1].box)
 		known = known.grow(KNOWN_M)
 		for line in ground.keep_out:
 			for i in range(1, line.size()):
 				_add_stretch(-1, line[i - 1], line[i], 0.0)
 			if line.size() > 3 and line[0] == line[line.size() - 1]:
-				closed.append(line)
-				var box := Rect2(line[0], Vector2.ZERO)
-				for p in line:
-					box = box.expand(p)
-				closed_boxes.append(box)
+				closed.append(MapGeo.Ring.new(line))
 		for line in ground.seeds:
 			if line.size() >= 2:
 				_add_line(line)
@@ -325,14 +317,14 @@ class Laying:
 		return 1 if way.cross(toward) > 0.0 else 2
 
 	func _inside(p: Vector2) -> bool:
-		for i in boxes.size():
-			if boxes[i].has_point(p) and Geometry2D.is_point_in_polygon(p, ground.outlines[i]):
+		for ring in rings:
+			if ring.has(p):
 				return true
 		return false
 
 	func _kept_out(p: Vector2) -> bool:
-		for i in closed.size():
-			if closed_boxes[i].has_point(p) and Geometry2D.is_point_in_polygon(p, closed[i]):
+		for ring in closed:
+			if ring.has(p):
 				return true
 		return false
 

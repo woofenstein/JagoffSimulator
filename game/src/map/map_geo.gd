@@ -71,6 +71,39 @@ static func points_to_keep(p: PackedVector2Array, slack: float) -> PackedInt32Ar
 			out.append(i)
 	return out
 
+## A ring kept for many point_in_polygon questions. `has` gives the same answers, and looks only at the edges
+## that are level with the point.
+class Ring:
+	const BAND_M := 40.0
+	var points: PackedVector2Array
+	var box := Rect2()
+	var _bands: Array[PackedInt32Array] = []    # for each band of BAND_M from the top of the box, the edges in it, by their second point
+
+	func _init(ring: PackedVector2Array) -> void:
+		points = ring
+		if ring.is_empty():
+			return
+		box = Rect2(ring[0], Vector2.ZERO)
+		for p in ring:
+			box = box.expand(p)
+		_bands.resize(floori(box.size.y / BAND_M) + 1)
+		for i in ring.size():
+			var a := ring[i - 1 if i > 0 else ring.size() - 1]
+			var b := ring[i]
+			for band in range(floori((minf(a.y, b.y) - box.position.y) / BAND_M), floori((maxf(a.y, b.y) - box.position.y) / BAND_M) + 1):
+				_bands[band].append(i)
+
+	func has(pt: Vector2) -> bool:
+		if _bands.is_empty() or not box.has_point(pt):
+			return false
+		var inside := false
+		for i in _bands[floori((pt.y - box.position.y) / BAND_M)]:
+			var a := points[i - 1 if i > 0 else points.size() - 1]
+			var b := points[i]
+			if (a.y > pt.y) != (b.y > pt.y) and pt.x < a.x + (b.x - a.x) * (pt.y - a.y) / (b.y - a.y):
+				inside = not inside
+		return inside
+
 ## The first point may be repeated last or not. A point exactly on the edge may read either way.
 static func point_in_polygon(pt: Vector2, poly: PackedVector2Array) -> bool:
 	if poly.is_empty():

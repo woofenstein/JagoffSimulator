@@ -112,7 +112,7 @@ func _assert_inside(streets: Array[PackedVector2Array], outlines: Array[PackedVe
 	var outside := 0
 	for line in streets:
 		for p in MapGeo.resample(line, 5.0):
-			if not outlines.any(func(ring: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(p, ring)) \
+			if not outlines.any(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(p, ring)) \
 					and outlines.all(func(ring: PackedVector2Array) -> bool: return MapGeo.distance_to_polyline(p, ring) > MapStreets.EDGE_REACH_M + 0.01):
 				outside += 1
 	assert_eq(outside, 0, "%s: places outside the ground" % what)
@@ -488,7 +488,7 @@ func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 	var crossings := 0
 	for line in streets:
 		for p in MapGeo.resample(line, 5.0):
-			in_park += 1 if Geometry2D.is_point_in_polygon(p, park) else 0
+			in_park += 1 if MapGeo.point_in_polygon(p, park) else 0
 		for i in range(1, line.size()):
 			for k in range(1, parkway.size()):
 				crossings += 1 if Geometry2D.segment_intersects_segment(line[i - 1], line[i], parkway[k - 1], parkway[k]) != null else 0
@@ -498,6 +498,13 @@ func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 	assert_eq(crossings, 0, "no street over the open line or the ring's edge")
 	_assert_no_faults(streets, [main], "with a park and a parkway")
 	assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0 - 260.0 * 170.0, FULL), "the rest of the ground is filled")
+
+func test_no_street_code_asks_the_engine_whether_a_point_is_in_a_ring() -> void:
+	# The engine's own test gives wrong answers on the long rings of the real map; MapGeo's is the one to use.
+	var name := "Geometry2D." + "is_point_in_polygon"
+	for path: String in ["res://src/map/map_streets.gd", "res://src/map/map_street_field.gd",
+			"res://test/helpers/street_rules.gd", "res://test/unit/test_map_streets.gd"]:
+		assert_false(FileAccess.get_file_as_string(path).contains(name), "%s uses %s" % [path, name])
 
 func test_the_rules_find_a_free_end_that_stops_just_short_of_a_line_ahead() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)

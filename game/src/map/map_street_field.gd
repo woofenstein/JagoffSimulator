@@ -30,7 +30,7 @@ const CELL_M := 80.0
 
 ## A neighborhood, or a piece of one, and which way its streets run at some places in it.
 class Place:
-	var ring: PackedVector2Array
+	var ring: MapGeo.Ring
 	var box: Rect2
 	var share: float
 	var by_hand := false    # its bearing is given by hand: no hillside pulls in it
@@ -141,11 +141,9 @@ static func _arrow(along: Vector2) -> Vector2:
 
 func _add_place(ring: PackedVector2Array, share: float) -> Place:
 	var place := Place.new()
-	place.ring = ring
+	place.ring = MapGeo.Ring.new(ring)
 	place.share = share
-	place.box = Rect2(ring[0], Vector2.ZERO)
-	for p in ring:
-		place.box = place.box.expand(p)
+	place.box = place.ring.box
 	for cell_x in range(floori(place.box.position.x / CELL_M), floori(place.box.end.x / CELL_M) + 1):
 		for cell_y in range(floori(place.box.position.y / CELL_M), floori(place.box.end.y / CELL_M) + 1):
 			var cell := Vector2i(cell_x, cell_y)
@@ -170,7 +168,7 @@ func _add_turned(ring: PackedVector2Array, ring_real: PackedVector2Array, bearin
 	for i in across:
 		for j in down:
 			var real := box.position + Vector2((i + 0.5) * box.size.x / across, (j + 0.5) * box.size.y / down)
-			if Geometry2D.is_point_in_polygon(real, ring_real):
+			if MapGeo.point_in_polygon(real, ring_real):
 				place.known_real.append(real)
 	if place.known_real.is_empty():
 		place.known_real.append(middle)
@@ -213,7 +211,7 @@ func _turned(place: Place, game: Vector2) -> Vector2:
 func _place_at(p: Vector2) -> Place:
 	var near: PackedInt32Array = _place_cells.get(Vector2i(floori(p.x / CELL_M), floori(p.y / CELL_M)), PackedInt32Array())
 	for i in near:
-		if _places[i].box.has_point(p) and Geometry2D.is_point_in_polygon(p, _places[i].ring):
+		if _places[i].ring.has(p):
 			return _places[i]
 	return null
 
