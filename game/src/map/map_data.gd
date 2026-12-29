@@ -276,7 +276,8 @@ func _check_area(e: Dictionary, where: String) -> void:
 			errors.append("%s: member %s is not in the reference" % [where, id])
 	_take_outline(e, where)
 
-## Turns an outline drawn by hand into a closed ring in real metres.
+## Turns an outline drawn by hand into a closed ring in real metres. One that is no ring is reported: it has fewer
+## than three different points, or it crosses itself.
 func _take_outline(e: Dictionary, where: String) -> void:
 	if not e.has("outline_real"):
 		return
@@ -285,6 +286,20 @@ func _take_outline(e: Dictionary, where: String) -> void:
 	if not outline.is_empty() and outline[0] != outline[outline.size() - 1]:
 		outline.append(outline[0])
 	e["outline_real"] = outline
+	if outline.is_empty():
+		return
+	var different := {}
+	for point in outline:
+		different[point] = true
+	if different.size() < 3:
+		errors.append("%s: outline_real: has fewer than 3 different points" % where)
+		return
+	for i in range(1, outline.size()):
+		for j in range(i + 2, outline.size()):
+			if MapGeo.segment_crossing(outline[i - 1], outline[i], outline[j - 1], outline[j]) != null:
+				errors.append("%s: outline_real: crosses itself, from point %d to point %d and from point %d to point %d" % [
+					where, i - 1, i, j - 1, j % (outline.size() - 1)])
+				return
 
 func _check_road(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", ROAD_KINDS, where)

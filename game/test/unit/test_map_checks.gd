@@ -637,12 +637,14 @@ func test_a_place_just_within_7000_m_is_near_enough() -> void:
 	_files["map"]["anchors"].back()["real"] = _ll(Vector2(0.0, -real - 10.0))
 	_assert_fails(_check(&"reach"), [["anchor near_enough"]])
 
-# --- river_floor ---
+# --- reach, of grounds and landmarks ---
 
 func test_a_ground_and_a_landmark_past_7000_m_are_named() -> void:
 	_of(_files["landmarks"], "bank_tower")["real"] = _ll(Vector2(40000.0, 0.0))
 	_of(_files["grounds"], "hill_cemetery")["outline_real"] = [_ll(Vector2(40000.0, 0.0)), _ll(Vector2(41000.0, 0.0)), _ll(Vector2(41000.0, 900.0))]
 	_assert_fails(_check(&"reach"), [["ground hill_cemetery", "the outline of Hill Cemetery"], ["landmark bank_tower", "Bony Melon"]])
+
+# --- river_floor ---
 
 func test_a_river_that_a_hand_move_narrows_is_named_by_the_nearest_anchor() -> void:
 	_add_anchor("south_shore", Vector2(3400.0, 1570.0), Vector2(0.0, 60.0))
