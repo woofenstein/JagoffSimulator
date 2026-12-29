@@ -142,12 +142,12 @@ func test_a_road_pulls_streets_into_line_with_it_with_weight_2_at_its_line_and_n
 	field.road_weight = 0.5
 	assert_almost_eq(_off(field.direction(Vector2.ZERO), 7.5), 0.0, 0.05, "the weight can be set: 1 at 0 and 0.5 at 120 give 30")
 
-func test_a_hillside_pulls_streets_along_it_from_10_percent_and_with_weight_2_from_25() -> void:
+func test_a_hillside_pulls_streets_along_it_from_13_percent_and_with_weight_2_from_25() -> void:
 	# The ground rises to the north, so the hillside's line runs east and west. The neighborhood is 20 degrees off it.
-	for case: Array in [[8.0, 20.0], [17.5, 10.0], [25.0, 20.0 / 3.0], [40.0, 20.0 / 3.0]]:
+	for case: Array in [[8.0, 20.0], [12.5, 20.0], [19.0, 10.0], [25.0, 20.0 / 3.0], [40.0, 20.0 / 3.0]]:
 		var field := _field(70.0, 1.0, [])
 		field.heights = _hillside(case[0], 0.0)
-		# At 17.5 % the hillside has weight 1: arrows of 1 at 0 and 1 at 80 degrees give 40, a quarter of which is 10
+		# At 19 % the hillside has weight 1: arrows of 1 at 0 and 1 at 80 degrees give 40, a quarter of which is 10
 		# off the hillside's line. From 25 % it has 2, which gives 26.4: 6.6 off.
 		assert_almost_eq(_off(field.direction(Vector2(40.0, 30.0)), 90.0), case[1], 1.5, "%s %%" % case[0])
 		assert_almost_eq(field.rise(Vector2(40.0, 30.0)).y, -case[0] / 100.0, 0.01, "it rises to the north")
@@ -156,6 +156,47 @@ func test_a_hillside_pulls_streets_along_it_from_10_percent_and_with_weight_2_fr
 	park.hill_weight = 3.0
 	assert_almost_eq(_off(park.direction(Vector2(40.0, 30.0)), 90.0), 0.0, 1.5, "with no neighborhood the hillside alone decides")
 	assert_almost_eq(park.height_at(Vector2(0.0, -100.0)) - park.height_at(Vector2.ZERO), 17.5, 0.5)
+
+func test_no_hillside_pulls_where_the_bearing_is_given_by_hand() -> void:
+	# The owner's word on how a grid runs holds on a slope too. Roads still pull there.
+	var main := _straight(Vector2.ZERO, 40.0)
+	var field := MapStreetField.new()
+	field.add_place(_box(Vector2.ZERO, Vector2(6000.0, 6000.0)), 70.0, 1.0, true)
+	field.add_road(main)
+	field.heights = _hillside(25.0, 0.0)
+	assert_true(field.is_by_hand(Vector2(300.0, 300.0)))
+	assert_almost_eq(_off(field.direction(Vector2(300.0, 300.0)), 70.0), 0.0, 0.05, "on a hillside of 25 % the bearing alone decides")
+	assert_almost_eq(_off(field.direction(Vector2.ZERO), 40.0), 7.5, 0.5, "at the road the road pulls with 2 against 1: arrows of 2 at 160 and 1 at 280 degrees give 190")
+	var measured := _field(70.0, 1.0, [])
+	measured.heights = _hillside(25.0, 0.0)
+	assert_false(measured.is_by_hand(Vector2(300.0, 300.0)))
+	assert_gt(_off(measured.direction(Vector2(300.0, 300.0)), 70.0), 10.0, "a measured bearing gives way to the hillside")
+
+func test_streets_run_straight_on_a_bearing_given_by_hand_over_a_hillside_and_the_slope_cap_still_stops_them() -> void:
+	# The ground rises to the north by 18 %, and the owner says the grid runs 30 degrees off the hillside's line.
+	for pct: float in [18.0, 32.0]:
+		var what := "a hillside of %s %%" % pct
+		# On the steep one the main street runs across the bearing, so that the streets set out from it run along it.
+		var main := _straight(Vector2.ZERO, 60.0 if pct < 25.0 else 150.0)
+		var field := MapStreetField.new()
+		field.add_place(_box(Vector2.ZERO, Vector2(6000.0, 6000.0)), 60.0, 1.0, true)
+		field.add_road(main)
+		field.heights = _hillside(pct, 0.0)
+		var outline := _box(Vector2.ZERO, Vector2(800.0, 600.0))
+		var streets := MapStreets.lay(_ground([outline], [main], field))
+		_assert_no_faults(streets, [main], what)
+		assert_lt(_most_off(streets, 60.0), 2.0, "%s: every street keeps to the bearing" % what)
+		var steepest := 0.0
+		for line in streets:
+			for i in range(1, line.size()):
+				if line[i].distance_to(line[i - 1]) > 5.0:
+					steepest = maxf(steepest, absf(field.height_at(line[i]) - field.height_at(line[i - 1])) / line[i].distance_to(line[i - 1]) * 100.0)
+		if pct < 25.0:
+			assert_gt(_length(streets), 0.8 * _whole(800.0 * 600.0, FULL), "%s: the ground is filled" % what)
+		else:
+			# Across the bearing a street would climb 32 % x cos 30 = 27.7 %, along it 16 %: only streets along are laid.
+			assert_lt(steepest, 26.0, "%s: no street climbs more than the 25 %% the ground allows" % what)
+			assert_gt(_length(streets), 0.8 * 800.0 * 600.0 / FULL.x, "%s: streets along the bearing are laid, a block's length apart" % what)
 
 ## The small map with the streets of its places measured, changed by `change`, which gets the map file's tables.
 func _small(change: Callable) -> BuiltMap:

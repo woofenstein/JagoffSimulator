@@ -410,7 +410,7 @@ class Laying:
 	func _hillside(p: Vector2) -> Vector3:
 		var up := field.rise(p)
 		var line := up.orthogonal().normalized()
-		return Vector3(line.x, line.y, up.length() * 100.0)
+		return Vector3(line.x, line.y, 0.0 if field.is_by_hand(p) else up.length() * 100.0)
 
 	## Whether a street going `way` at `p` climbs a hillside: the ground slopes, and it goes across the hillside's line.
 	func _climbs(p: Vector2, way: Vector2) -> bool:

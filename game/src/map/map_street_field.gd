@@ -4,13 +4,14 @@ extends RefCounted
 ## turned by a quarter is the same one. Three things pull at it, each with a weight:
 ##   - the bearing of the neighborhood the place is in, with the share of its streets that keep to it as weight;
 ##   - the nearest road drawn by hand, with `road_weight` at its line, falling to nothing at ROAD_REACH_M;
-##   - the line along the hillside, with nothing up to FLAT_PCT and `hill_weight` from STEEP_PCT.
+##   - the line along the hillside, with nothing up to FLAT_PCT and `hill_weight` from STEEP_PCT. It does not pull
+##     in a neighborhood whose bearing the map file gives by hand: that is the owner's word on how its grid runs.
 ## The pulls are added as arrows at four times their angle, which is what makes a quarter turn count for nothing.
 
 ## A road pulls no farther than this.
 const ROAD_REACH_M := 80.0
 ## Ground no steeper than this does not pull.
-const FLAT_PCT := 10.0
+const FLAT_PCT := 13.0
 ## From here up the hillside pulls with all its weight.
 const STEEP_PCT := 25.0
 ## Roads that no side street lines up with.
@@ -32,6 +33,7 @@ class Place:
 	var ring: PackedVector2Array
 	var box: Rect2
 	var share: float
+	var by_hand := false    # its bearing is given by hand: no hillside pulls in it
 	var arrow: Vector2    # a unit arrow at four times the angle of its streets, when they run one way all over
 	# For a bearing of the real ground: the bearing, some real places in it with where the warp puts them, and
 	# the arrow of each square of the game that was asked for.
@@ -64,7 +66,7 @@ static func make(map: BuiltMap) -> MapStreetField:
 		var members: Array[StringName] = area["members"]
 		if members.is_empty():
 			if by_hand:
-				field._add_turned(rings[0], area["outline_real"], area["streets"]["bearing_deg"], 1.0)
+				field._add_turned(rings[0], area["outline_real"], area["streets"]["bearing_deg"], 1.0).by_hand = true
 			continue
 		var next_piece := members.size()    # the rings are in the order MapBuild gives them
 		for i in members.size():
@@ -74,7 +76,7 @@ static func make(map: BuiltMap) -> MapStreetField:
 			for k in pieces.size():
 				var ring := rings[i] if k == 0 else rings[next_piece + k - 1]
 				if by_hand:
-					field._add_turned(ring, pieces[k], area["streets"]["bearing_deg"], 1.0)
+					field._add_turned(ring, pieces[k], area["streets"]["bearing_deg"], 1.0).by_hand = true
 				elif not measured.is_empty():
 					field._add_turned(ring, pieces[k], measured["bearing_deg"], measured["share"])
 			next_piece += pieces.size() - 1
@@ -83,9 +85,12 @@ static func make(map: BuiltMap) -> MapStreetField:
 			field.add_road(road.line)
 	return field
 
-## A neighborhood whose streets run on one compass bearing of the game all over. `ring` is its outline.
-func add_place(ring: PackedVector2Array, bearing_deg: float, share: float) -> void:
-	_add_place(ring, share).arrow = _arrow(_along(bearing_deg))
+## A neighborhood whose streets run on one compass bearing of the game all over. `ring` is its outline. `by_hand`
+## when the bearing is the owner's: no hillside pulls in it then.
+func add_place(ring: PackedVector2Array, bearing_deg: float, share: float, by_hand: bool = false) -> void:
+	var place := _add_place(ring, share)
+	place.arrow = _arrow(_along(bearing_deg))
+	place.by_hand = by_hand
 
 ## A road that streets line up with.
 func add_road(line: PackedVector2Array) -> void:
@@ -105,10 +110,15 @@ func add_road(line: PackedVector2Array) -> void:
 
 ## A unit arrow along the streets at `p`, or across them: any of the four may come. Vector2.ZERO where nothing pulls.
 func direction(p: Vector2) -> Vector2:
-	var sum := _place_pull(p) + _road_pull(p) + _hill_pull(p)
+	var sum := _place_pull(p) + _road_pull(p) + (Vector2.ZERO if is_by_hand(p) else _hill_pull(p))
 	if sum.length_squared() < 0.000001:
 		return Vector2.ZERO
 	return Vector2.from_angle(sum.angle() / 4.0)
+
+## Whether `p` is in a neighborhood whose bearing is given by hand. Streets are laid there as on level ground.
+func is_by_hand(p: Vector2) -> bool:
+	var place := _place_at(p)
+	return place != null and place.by_hand
 
 ## How the ground rises at `p`: metres up for each metre east and each metre south.
 func rise(p: Vector2) -> Vector2:
@@ -147,7 +157,7 @@ func _add_place(ring: PackedVector2Array, share: float) -> Place:
 
 ## A place whose bearing is measured on the real ground. The warp turns it, and not everywhere alike, so real
 ## places all over its outline are kept to find the real place behind any place of the game.
-func _add_turned(ring: PackedVector2Array, ring_real: PackedVector2Array, bearing_deg: float, share: float) -> void:
+func _add_turned(ring: PackedVector2Array, ring_real: PackedVector2Array, bearing_deg: float, share: float) -> Place:
 	var place := _add_place(ring, share)
 	place.bearing_deg = bearing_deg
 	var box := Rect2(ring_real[0], Vector2.ZERO)
@@ -166,6 +176,7 @@ func _add_turned(ring: PackedVector2Array, ring_real: PackedVector2Array, bearin
 		place.known_real.append(middle)
 	for real in place.known_real:
 		place.known_game.append(_warp.to_game(real))
+	return place
 
 func _place_pull(p: Vector2) -> Vector2:
 	var place := _place_at(p)
