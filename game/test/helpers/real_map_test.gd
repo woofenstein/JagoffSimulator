@@ -6,6 +6,9 @@ const DIR := "res://data/map"
 const NAMES := "res://data/names.json"
 ## Along a line, places are looked at no farther apart than this.
 const STEP_M := 5.0
+## The trails themselves, in the order a bike rides them from the Strip; the Passage is two entries. Every other road
+## of kind trail is a path from one of them to a street.
+const TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"]
 
 var _built: BuiltMap
 var _probed: BuiltMap    # the same map with the script's probes among its anchors, and no heights
@@ -44,6 +47,14 @@ func _entry(list: Array[Dictionary], id: StringName, what: String) -> Dictionary
 
 func _road(id: StringName) -> Dictionary:
 	return _entry(_built.data.roads, id, "road")
+
+## A road of a built map, or null with the test failed.
+func _built_road_of(built: BuiltMap, id: StringName) -> MapRoads.Road:
+	for road in built.roads.roads:
+		if road.id == id:
+			return road
+	fail_test("there is no road %s" % id)
+	return null
 
 func _ground(id: StringName) -> Dictionary:
 	return _entry(_built.data.grounds, id, "ground")

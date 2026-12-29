@@ -41,8 +41,6 @@ const BRIDGES: Dictionary = {&"thirty_first_street_bridge": ["31st Street Bridge
 	&"west_end_bridge": ["West End Bridge", &"west_end_bridge"], &"tenth_street_bridge": ["10th Street Bridge", &"south_tenth_st"],
 	&"hot_metal_trail_bridge": ["Hot Metal Bridge (trail)", &"great_allegheny_passage"],
 	&"riverton_bridge": ["Riverton Bridge", &"great_allegheny_passage_south"]}
-## The trails of the owner's notes 6 and 7, in the order a bike rides them from the Strip. The Passage is two entries.
-const TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"]
 const BY_TRAIL: Array[StringName] = [&"trail"]
 ## The row of the Passage in the reference, and the last of its points that the map keeps.
 const PASSAGE_ROW := &"road:great-allegheny-passage"

@@ -401,8 +401,6 @@ func test_the_trail_ends_where_it_did() -> void:
 
 # --- The owner's message: the ways onto the trails ---
 
-## The trails themselves. Every other road of kind trail is a path from one of them to a street.
-const TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"]
 ## Each path, with the trail and the street it joins.
 const PATHS: Dictionary = {
 	&"thirty_first_st_access": [&"strip_trail", &"thirty_first_st"],
@@ -432,13 +430,6 @@ const LOT_PATH_CLEAR_M := 3.0
 ## It is no farther than this from a street that a car may use, and no farther than this from its own path.
 const LOT_REACH_M := 40.0
 const LOT_PATH_REACH_M := 10.0
-
-func _built_road_of(built: BuiltMap, id: StringName) -> MapRoads.Road:
-	for road in built.roads.roads:
-		if road.id == id:
-			return road
-	fail_test("there is no road %s" % id)
-	return null
 
 ## False, with the test failed, when the map did not load or a path is missing.
 func _has_paths() -> bool:
