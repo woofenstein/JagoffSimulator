@@ -455,7 +455,8 @@ func _sound(line: PackedVector2Array, skip: int, least: float) -> PackedVector2A
 			var from := MapStreets.metres_on(line, bad_places[0])
 			var to := MapStreets.metres_on(line, bad_places[1])
 			bad = Vector2(minf(from, to), maxf(from, to))
-		cut_notes.append("cut where %s" % why)
+		if not cut_notes.has("cut where %s" % why):
+			cut_notes.append("cut where %s" % why)
 		# Where it meets itself, one of the two places is enough to take out: it is cut short of where it
 		# comes back, or starts after where it first passes.
 		line = _without(line, Vector2(bad.y, bad.x) if not joined.is_empty() else bad, skip)
