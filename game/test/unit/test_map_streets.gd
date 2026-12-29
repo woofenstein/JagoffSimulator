@@ -1885,6 +1885,7 @@ func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_
 		for key: String in ["id", "name", "area", "why", "what"]:
 			assert_true(entry.has(key), "what is left out has its %s" % key)
 		assert_ne(entry["why"], "", "%s says why" % entry["id"])
+		assert_false(String(entry["why"]).contains("only 0 m"), "%s says that nothing is left: %s" % [entry["id"], entry["why"]])
 		assert_true(_built.data.areas.any(func(area: Dictionary) -> bool: return area["id"] == entry["area"]), "%s is of an area" % entry["id"])
 		if entry["what"] == &"pin":
 			out[String(entry["id"])] = out.get(String(entry["id"]), 0) + 1
@@ -1922,10 +1923,11 @@ func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_
 		in_part[String(entry["id"])] = true
 		if entry.has("street"):
 			continue
-		# A pin in part says how many metres of it are laid, and they are: and why the rest is not.
+		# A pin in part says how many metres of it are laid, and they are, but never more than it has: a bend at an
+		# end may make it a little longer. And it says why the rest is not laid.
 		var found := metres_said.search(entry["what"])
 		var id := String(entry["id"])
-		if found == null or absf(float(found.get_string(1)) - laid_m.get(id, 0.0)) > 0.6 or (table_m[id] > 0.0 and absf(float(found.get_string(2)) - table_m[id]) > 0.6):
+		if found == null or absf(float(found.get_string(1)) - minf(laid_m.get(id, 0.0), float(found.get_string(2)))) > 0.6 or (table_m[id] > 0.0 and absf(float(found.get_string(2)) - table_m[id]) > 0.6):
 			said.append("%s: %.0f m of %.0f are laid, and it says: %s" % [id, laid_m.get(id, 0.0), table_m[id], entry["what"]])
 		var what := String(entry["what"])
 		if not (what.contains("cut ") or what.contains("left out") or what.contains("are not laid") or what.contains("stops at that line")):
@@ -1993,6 +1995,16 @@ func test_a_block_left_out_is_kept_with_its_line_for_the_steps_of_a_later_task()
 				fail_test("%s is laid and left out" % entry["id"])
 	assert_gt(blocks, 20, "the hills leave blocks out")
 	assert_gt(too_steep, 0, "some of them for their slope")
+
+func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception() -> void:
+	if not _has_layer():
+		return
+	var states := {}
+	for result in MapChecks.run(_built, 3):
+		states[result["id"]] = result["state"]
+		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
+	assert_has(states, &"local_streets")
+	assert_does_not_have(states.values(), "later", "round 3 leaves no check for later")
 
 func test_the_side_streets_add_no_more_than_twenty_seconds_to_the_building_of_the_map() -> void:
 	if not _has_layer():

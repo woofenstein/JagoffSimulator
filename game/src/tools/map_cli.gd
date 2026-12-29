@@ -196,8 +196,8 @@ func _report_streets(built: BuiltMap) -> void:
 	for entry in layer.changed:
 		pins.erase(entry["id"])
 	print("\nStreets pinned by name: %d are laid whole, where the reference table has them" % pins.size())
-	var groups := pin_groups(layer, built.data)
-	var titles: Array[String] = ["laid in part or moved", "laid as one street with another of the same name", "left out"]
+	var groups := pin_groups(layer, built.data, built.ref.pins())
+	var titles: Array[String] = ["laid with a change", "laid as one street with another of the same name", "left out"]
 	for i in titles.size():
 		print("  %d %s%s" % [groups[i].size(), titles[i], ":" if groups[i].size() > 0 else ""])
 		for line in groups[i]:
@@ -217,18 +217,32 @@ static func area_line(area: Dictionary, layer: MapStreets, fill: Dictionary) -> 
 		MapFindings.rounded(fill["share"], MapFindings.GROUND, MapFindings.Worse.LOWER),
 		", as it has no usable ground" if fill["places"] == 0 else " <- UNDER %.2f" % least if fill["share"] < least else ""]
 
-## The pins that are not laid as the reference table has them, in words and in order of their names: those laid in part
-## or moved, those laid as one street with another, and those left out.
-static func pin_groups(layer: MapStreets, data: MapData) -> Array[PackedStringArray]:
+## The pins that are not laid as the reference table has them, in words and in order of their names: those laid with a
+## change, those laid as one street with another, and those left out. `pins` are those of the table: where two in one
+## area share a name, each says which of the area's own neighborhoods it lies in.
+static func pin_groups(layer: MapStreets, data: MapData, pins: Array[Dictionary]) -> Array[PackedStringArray]:
 	var area_names := {}
+	var area_with := {}    # a place of the table -> the id of the area it is in
 	for area in data.areas:
 		area_names[area["id"]] = area["name"]
+		for member: StringName in area["members"]:
+			area_with[member] = area["id"]
+	var namesakes := {}    # [an area's id, a street's name] -> the pins it has of that name
+	for pin in pins:
+		if pin["kind"] == &"street" and area_with.has(pin["of"]):
+			var key := [area_with[pin["of"]], pin["name"]]
+			namesakes[key] = namesakes.get(key, []) + [pin]
+	var labels := {}    # the id of a pin that shares its name -> what tells it apart
+	for key: Array in namesakes:
+		if namesakes[key].size() > 1:
+			for pin: Dictionary in namesakes[key]:
+				labels[pin["id"]] = " (%s)" % String(pin["of"]).get_slice(":", 1)
 	var area_of := {}    # the id of a pin that has a street -> its area
 	for street in layer.streets:
 		area_of[street.id] = street.area
 	var out: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray(), PackedStringArray()]
 	for entry in layer.changed:
-		var pin := "%s, %s: " % [entry["name"], area_names[entry["area"]]]
+		var pin := "%s, %s%s: " % [entry["name"], area_names[entry["area"]], labels.get(entry["id"], "")]
 		if entry.has("street"):
 			var with: StringName = area_of[entry["street"]]
 			out[1].append(pin + "laid as one street with its %s" % ("other part there" if with == entry["area"] else "part in " + area_names[with]))
@@ -236,7 +250,7 @@ static func pin_groups(layer: MapStreets, data: MapData) -> Array[PackedStringAr
 			out[0].append(pin + ("in part: " if entry["is_part"] else "") + entry["what"])
 	for entry in layer.left_out:
 		if entry["what"] == &"pin":
-			out[2].append("%s, %s: %s" % [entry["name"], area_names[entry["area"]], entry["why"]])
+			out[2].append("%s, %s%s: %s" % [entry["name"], area_names[entry["area"]], labels.get(entry["id"], ""), entry["why"]])
 	for group in out:
 		group.sort()
 	return out

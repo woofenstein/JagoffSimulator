@@ -1266,6 +1266,15 @@ func test_a_figure_just_under_the_line_does_not_read_as_if_it_were_on_it() -> vo
 	assert_eq(MapFindings.rounded(325.96, "m", MapFindings.Worse.LOWER), 325.9)
 	assert_eq(MapFindings.rounded(231.52, "s", MapFindings.Worse.HIGHER), 231.6)
 
+func test_a_figure_that_needs_no_rounding_stays_as_it_is() -> void:
+	for hundredths in range(0, 101):
+		for worse: MapFindings.Worse in [MapFindings.Worse.LOWER, MapFindings.Worse.HIGHER]:
+			assert_eq(MapFindings.rounded(hundredths / 100.0, MapFindings.GROUND, worse), hundredths / 100.0)
+	for tenths in range(0, 3000):
+		for worse: MapFindings.Worse in [MapFindings.Worse.LOWER, MapFindings.Worse.HIGHER]:
+			if MapFindings.rounded(tenths / 10.0, "m", worse) != tenths / 10.0:
+				fail_test("%.1f m becomes %.1f m" % [tenths / 10.0, MapFindings.rounded(tenths / 10.0, "m", worse)])
+
 func test_an_exception_for_a_thin_area_holds_down_to_its_limit() -> void:
 	var built := _field()
 	_put_street(built, 200.0)
@@ -1341,8 +1350,36 @@ func test_the_report_puts_the_pins_that_are_not_laid_whole_in_three_groups_by_na
 		{"id": &"pin:z", "name": "Yew Street", "area": &"downtown", "what": &"pin", "why": "it runs beside Main Street"},
 		{"id": &"pin:d", "name": "Dogwood Street", "area": &"downtown", "what": &"pin", "why": "no road can be reached from it"},
 	]
-	assert_eq(MapCli.pin_groups(layer, built.data), [
+	var no_pins: Array[Dictionary] = []
+	assert_eq(MapCli.pin_groups(layer, built.data, no_pins), [
 		PackedStringArray(["Ash Street, Southview: in part: 90 m of its 200 m laid", "Cedar Street, The Hill: moved 5 m to the east, away from Main Street"]),
 		PackedStringArray(["Beech Street, Highland Park: laid as one street with its other part there", "Beech Street, The Hill: laid as one street with its part in Highland Park"]),
 		PackedStringArray(["Dogwood Street, Downtown: no road can be reached from it", "Yew Street, Downtown: it runs beside Main Street"]),
+	])
+
+func test_the_report_tells_two_pins_of_one_name_in_one_neighborhood_apart_by_the_part_they_lie_in() -> void:
+	var built := _built()
+	var layer := MapStreets.new()
+	var street := MapStreets.Street.new()
+	street.id = &"pin:u"
+	street.name = "Elm Street"
+	street.area = &"the_hill"
+	layer.streets = [street]
+	layer.changed = [
+		{"id": &"pin:u", "name": "Elm Street", "area": &"the_hill", "what": "moved 5 m to the east, away from Main Street", "is_part": false},
+		{"id": &"pin:l", "name": "Elm Street", "area": &"the_hill", "what": "laid as one street with pin:u, its part in the_hill", "is_part": false, "street": &"pin:u"},
+		{"id": &"pin:o", "name": "Oak Street", "area": &"the_hill", "what": "moved 5 m to the east, away from Main Street", "is_part": false},
+	]
+	layer.left_out = [{"id": &"pin:d", "name": "Elm Street", "area": &"downtown", "what": &"pin", "why": "it runs beside Main Street"}]
+	var pins: Array[Dictionary] = [
+		{"id": &"pin:u", "name": "Elm Street", "of": &"nb:Upper Hill", "kind": &"street"},
+		{"id": &"pin:l", "name": "Elm Street", "of": &"nb:Lower Hill", "kind": &"street"},
+		{"id": &"pin:o", "name": "Oak Street", "of": &"nb:Upper Hill", "kind": &"street"},
+		{"id": &"pin:s", "name": "Oak Street", "of": &"nb:Lower Hill", "kind": &"steps"},
+		{"id": &"pin:d", "name": "Elm Street", "of": &"nb:Downtown", "kind": &"street"},
+	]
+	assert_eq(MapCli.pin_groups(layer, built.data, pins), [
+		PackedStringArray(["Elm Street, The Hill (Upper Hill): moved 5 m to the east, away from Main Street", "Oak Street, The Hill: moved 5 m to the east, away from Main Street"]),
+		PackedStringArray(["Elm Street, The Hill (Lower Hill): laid as one street with its other part there"]),
+		PackedStringArray(["Elm Street, Downtown: it runs beside Main Street"]),
 	])

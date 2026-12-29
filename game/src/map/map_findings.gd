@@ -10,6 +10,8 @@ enum Takes {ANY, ROOM, NONE}    # any at all; one whose reason has the word "roo
 enum Worse {HIGHER, LOWER}
 ## The unit of a figure that is a share of an area's usable ground, from 0 to 1.
 const GROUND := "of its usable ground"
+## So much of the last place shown is taken for an error of the arithmetic: 0.29 * 100 comes to a little under 29.
+const ROUNDING_ERROR := 0.000001
 
 var built: BuiltMap
 ## {key: String, text: String, takes: Takes}, in the order found. One that has a figure also has {figure: float,
@@ -35,7 +37,7 @@ func add_measured(key: String, text: String, figure: float, unit: String, worse:
 ## it holds when it is written as the limit.
 static func rounded(figure: float, unit: String, worse: Worse) -> float:
 	var parts := 100.0 if unit == GROUND else 10.0
-	return (floorf(figure * parts) if worse == Worse.LOWER else ceilf(figure * parts)) / parts
+	return (floorf(figure * parts + ROUNDING_ERROR) if worse == Worse.LOWER else ceilf(figure * parts - ROUNDING_ERROR)) / parts
 
 ## The one thing found by a check that could not be made.
 func could_not_check(key: String, why: String) -> void:
