@@ -37,6 +37,9 @@ const A5_LINKS: Dictionary = {"Fort Pitt Tunnel": &"tunnel", "Liberty Tunnel": &
 	"Highland Park Bridge": &"bridge"}
 ## The bridges that round 2 added to the list: the owner's round 1 note 5, and two known gaps.
 const ROUND_2_LINKS: Dictionary = {"31st Street Bridge": &"bridge", "West End Bridge": &"bridge", "10th Street Bridge": &"bridge"}
+## The bridges that carry the Great Allegheny Passage and no road, for the owner's round 1 note 7. They are spans of
+## a trail, and no part of the owner's list of links.
+const TRAIL_LINKS: Dictionary = {"Hot Metal Bridge (trail)": &"bridge", "Riverton Bridge": &"bridge"}
 const A5_ROADS: Array[String] = ["Parkway East", "Route 28", "Bigelow Boulevard", "Fifth Avenue", "Forbes Avenue",
 	"Penn Avenue", "Butler Street", "Carson Street"]
 const CITY: Array[StringName] = [&"downtown_centre", &"highland_park_entrance"]
@@ -402,17 +405,25 @@ func test_the_ground_checks_pass() -> void:
 
 ## The end of a bridge, the mouth of a tunnel and the station of an incline say where they stand:
 ## "<its row>, D m from it: the <which> end|mouth|station, <how it was found on a road row>".
+## The end of a trail's own span, which no road row carries: "<its row>, D m from it: the <which> end of the trail's
+## span, <how it was found on the river bank>".
 func test_the_ends_of_bridges_tunnels_and_inclines_say_where_they_stand_and_stand_there() -> void:
 	if not _is_loaded():
 		return
 	var statement := RegEx.create_from_string("^(?<row>wd:Q\\d+), (?<off>\\d+) m from it: the [a-z]+ (?<what>end|mouth|station), (?<how>.*?(?<road>road:[a-z0-9-]+).*)$")
 	var level := RegEx.create_from_string("at (the )?(?<m>\\d+) m")
+	var of_a_trail := RegEx.create_from_string("^(?<row>wd:Q\\d+), (?<off>\\d+) m from it: the [a-z]+ end of the trail's span, (?<how>.+)$")
 	var held := 0
 	for id: StringName in _built.data.anchors:
 		var anchor: Dictionary = _built.data.anchors[id]
 		if not anchor["kind"] in LINK_ENDS:
 			continue
 		assert_false(anchor["routable"], "%s is no place to drive to" % id)
+		var on_a_trail := of_a_trail.search(anchor["source"])
+		if on_a_trail != null:
+			_assert_is_an_end_of_a_trail_s_span(id, on_a_trail)
+			held += 1
+			continue
 		var found := statement.search(anchor["source"])
 		assert_not_null(found, "%s does not say where it stands: %s" % [id, anchor["source"]])
 		if found == null:
@@ -444,13 +455,34 @@ func test_the_ends_of_bridges_tunnels_and_inclines_say_where_they_stand_and_stan
 					if other != id and _built.data.anchors[other]["name"] == anchor["name"]:
 						assert_almost_eq(float(_built.data.anchors[other]["height_real_m"]), float(anchor["height_real_m"]), 1.0, "%s and %s stand level" % [id, other])
 		held += 1
-	assert_eq(held, 50, "two ends of 23 bridges and tunnels, and of 2 inclines")
+	assert_eq(held, 54, "two ends of 23 bridges and tunnels, of 2 inclines and of 2 spans of a trail")
+
+## Such an end is the row's point as far off as its source says, stands on the river bank, and is an end of a span
+## of a trail.
+func _assert_is_an_end_of_a_trail_s_span(id: StringName, said: RegExMatch) -> void:
+	var anchor: Dictionary = _built.data.anchors[id]
+	assert_eq(said.get_string("row"), str(anchor["ref"]), "%s: the row it begins with is its ref" % id)
+	if not _built.ref.has(anchor["ref"]):
+		fail_test("%s: %s is not in the reference" % [id, anchor["ref"]])
+		return
+	var real := _built.data.real_of(id)
+	assert_almost_eq(real.distance_to(_built.ref.real(anchor["ref"])), said.get_string("off").to_float(), 1.0, "%s: metres from %s" % [id, anchor["ref"]])
+	var from_shore := INF
+	for shore: PackedVector2Array in _built.banks_game:
+		from_shore = minf(from_shore, MapGeo.distance_to_polyline(_built.anchors_game[id], shore))
+	assert_lt(from_shore, 1.0, "%s: metres from the shore" % id)
+	var is_an_end := false
+	for road in _built.data.roads:
+		for span: Dictionary in road["spans"]:
+			for end: int in [span["from"], span["to"]]:
+				is_an_end = is_an_end or (road["kind"] == &"trail" and real.distance_to(road["points_real"][end]) < 0.5)
+	assert_true(is_an_end, "%s is an end of a span of a trail" % id)
 
 ## A bridge or a tunnel is a stretch of its road between the two anchors that bear its name.
 func test_every_bridge_and_tunnel_runs_between_its_two_ends() -> void:
 	if not _is_loaded():
 		return
-	assert_eq(_built.data.links.size(), 25, "23 bridges and tunnels and 2 inclines")
+	assert_eq(_built.data.links.size(), 27, "23 bridges and tunnels, 2 inclines and 2 spans of a trail")
 	for link in _built.data.links:
 		var ends: Array = _built.data.anchors.keys().filter(func(id: StringName) -> bool:
 			return _built.data.anchors[id]["name"] == link["name"] and _built.data.anchors[id]["kind"] in LINK_ENDS)
@@ -488,7 +520,9 @@ func test_every_link_of_a5_is_listed() -> void:
 		assert_eq(kinds.get(name), A5_LINKS[name], name)
 	for name: String in ROUND_2_LINKS:
 		assert_eq(kinds.get(name), ROUND_2_LINKS[name], name)
-	assert_eq(kinds.size(), 25, "links, each with a name of its own")
+	for name: String in TRAIL_LINKS:
+		assert_eq(kinds.get(name), TRAIL_LINKS[name], name)
+	assert_eq(kinds.size(), 27, "links, each with a name of its own")
 	var roads := _built.data.roads.map(func(road: Dictionary) -> String: return road["name"])
 	for name in A5_ROADS:
 		assert_has(roads, name)
@@ -497,6 +531,54 @@ func test_every_link_of_a5_is_listed() -> void:
 ## The roads that are drawn by hand, each by a ruling, where the reference has no line. Every other road is on rows
 ## of the reference.
 const HAND_ROADS: Array[StringName] = [&"squirrel_hill_ramp"]
+## The trails that are drawn by hand along a river bank, where the reference has no line: the owner's round 1 notes 6
+## and 7. Each with the words its source begins with, and the roads that run so near that bank that the trail cannot
+## keep its distance from it: beside one of those it runs between the bank and the road.
+const HAND_TRAILS: Dictionary = {
+	&"strip_trail": ["hand: the owner's round 1 note 6, along the bank of river:allegheny", []],
+	&"great_allegheny_passage": ["hand: the owner's round 1 note 7, along the bank of river:monongahela", [&"parkway_east", &"second_ave"]]}
+## Such a trail runs this far back from the bank, in real metres, give or take the second figure, and its points are
+## no nearer each other than the third.
+const BANK_OFF_M := 15.0
+const BANK_SLACK_M := 4.5
+const TRAIL_STEP_M := 25.0
+## A road within this of a point of the trail is beside it, and the trail then keeps at least the second figure from
+## the bank.
+const BESIDE_M := 30.0
+const BANK_LEAST_M := 4.0
+
+## A trail drawn by hand names the owner's note and the river, and every point of it is on land BANK_OFF_M from the
+## bank, but for the ends of its span, which stand on the bank, and the points beside a road it names.
+func _assert_is_a_trail_along_the_bank(road: Dictionary) -> void:
+	var id: StringName = road["id"]
+	var points: PackedVector2Array = road["points_real"]
+	assert_eq(road["kind"], &"trail", "%s: its kind" % id)
+	assert_string_starts_with(road["source"], HAND_TRAILS[id][0])
+	var span_ends: Array[int] = []
+	for span: Dictionary in road["spans"]:
+		assert_eq(span["to"], span["from"] + 1, "%s: a span runs straight from bank to bank" % id)
+		span_ends.append_array([span["from"], span["to"]])
+	var beside := 0
+	for i in points.size():
+		if i > 0:
+			assert_gte(points[i].distance_to(points[i - 1]), TRAIL_STEP_M - 0.1, "%s: metres from point %d to point %d" % [id, i - 1, i])
+		var from_bank := INF
+		for bank in _built.ref.banks_real():
+			from_bank = minf(from_bank, MapGeo.distance_to_polyline(points[i], bank))
+		if i in span_ends:
+			assert_lt(from_bank, 1.0, "%s: metres from the bank to the end of its span at point %d" % [id, i])
+			continue
+		assert_false(_built.ref.is_water(points[i]), "%s: point %d is on land" % [id, i])
+		if absf(from_bank - BANK_OFF_M) <= BANK_SLACK_M:
+			continue
+		var from_road := INF
+		for other in _built.data.roads:
+			if other["id"] in HAND_TRAILS[id][1]:
+				from_road = minf(from_road, MapGeo.distance_to_polyline(points[i], other["points_real"]))
+		assert_lt(from_road, BESIDE_M, "%s: point %d is %.1f m from the bank, and metres from a road it may run beside" % [id, i, from_bank])
+		assert_between(from_bank, BANK_LEAST_M, BANK_OFF_M, "%s: metres from the bank to point %d, beside a road" % [id, i])
+		beside += 1
+	assert_eq(beside > 0, not HAND_TRAILS[id][1].is_empty(), "%s: whether it runs beside a road it names" % id)
 
 ## A road drawn by hand is a ramp under 60 m (real) that runs from a road's row of the reference to a parkway's line,
 ## and its source gives its length.
@@ -531,6 +613,7 @@ func test_every_road_names_its_reference_line() -> void:
 	var row := RegEx.create_from_string("(road|lane):[a-z0-9-]+")
 	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
 	var by_hand_roads := 0
+	var by_hand_trails := 0
 	for road in _built.data.roads:
 		var source: String = road["source"]
 		var lines: Array[PackedVector2Array] = []
@@ -542,6 +625,10 @@ func test_every_road_names_its_reference_line() -> void:
 		if road["id"] in HAND_ROADS:
 			by_hand_roads += 1
 			_assert_is_a_short_ramp_drawn_by_hand(road)
+			continue
+		if road["id"] in HAND_TRAILS:
+			by_hand_trails += 1
+			_assert_is_a_trail_along_the_bank(road)
 			continue
 		assert_true((source.begins_with("road:") or source.begins_with("lane:")) and not lines.is_empty(),
 			"%s: its source begins with a road or a lane of the reference: %s" % [road["id"], source])
@@ -558,6 +645,7 @@ func test_every_road_names_its_reference_line() -> void:
 				off += points[i].distance_to(points[i + 1])
 		assert_almost_eq(off, allowed, 1.5, "%s: metres of its line that are not on the rows it names: %s" % [road["id"], source])
 	assert_eq(by_hand_roads, HAND_ROADS.size(), "roads of the list of those drawn by hand that are in the map")
+	assert_eq(by_hand_trails, HAND_TRAILS.size(), "trails of the list of those drawn by hand along a bank that are in the map")
 
 func test_every_live_check_passes_or_is_a_listed_exception() -> void:
 	if not _is_loaded():

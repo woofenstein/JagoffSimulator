@@ -26,6 +26,10 @@ const PROBES: Dictionary = {
 	"ohio_river_blvd_far_end": [40.483094, -80.04884],
 	"on_carson_st_west_of_tenth_st": [40.428657, -79.9909],
 	"on_second_ave_east_of_tenth_st": [40.434559, -79.9871],
+	"on_the_strip_trail_at_thirty_first_st": [40.462507, -79.974743],
+	"on_the_trails_at_the_point": [40.441578, -80.013162],
+	"on_the_passage_by_homestead": [40.411487, -79.915241],
+	"the_last_point_of_the_passage": [40.297225, -79.80754],
 }
 ## The cemetery's lanes, each with the row of the reference table it is.
 const LANES: Dictionary = {&"cemetery_through": &"lane:cemetery-through", &"cemetery_north": &"lane:cemetery-north",
@@ -35,7 +39,19 @@ const SIDES: Dictionary = {&"south_commons": ["South Commons", "road:commons"], 
 	&"north_commons": ["North Commons", "road:commons"], &"west_commons": ["West Commons", "road:west-commons"]}
 ## The bridges that round 2 adds, each with the name the page shows and the road that carries it.
 const BRIDGES: Dictionary = {&"thirty_first_street_bridge": ["31st Street Bridge", &"thirty_first_st"],
-	&"west_end_bridge": ["West End Bridge", &"west_end_bridge"], &"tenth_street_bridge": ["10th Street Bridge", &"south_tenth_st"]}
+	&"west_end_bridge": ["West End Bridge", &"west_end_bridge"], &"tenth_street_bridge": ["10th Street Bridge", &"south_tenth_st"],
+	&"hot_metal_trail_bridge": ["Hot Metal Bridge (trail)", &"great_allegheny_passage"],
+	&"riverton_bridge": ["Riverton Bridge", &"great_allegheny_passage_south"]}
+## The trails of the owner's notes 6 and 7, in the order a bike rides them from the Strip. The Passage is two entries.
+const TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"]
+const BY_TRAIL: Array[StringName] = [&"trail"]
+## The row of the Passage in the reference, and the last of its points that the map keeps.
+const PASSAGE_ROW := &"road:great-allegheny-passage"
+const PASSAGE_LAST := 31
+## The trail's own span keeps at least this far from the line of the road bridge beside it, in metres of the game.
+const SPAN_APART_M := 6.0
+## A trail and a road that cross on the level are no further apart in height than this.
+const LEDGE_M := 0.5
 ## The streets that round 2 adds from the list of known gaps: the name shown, the kind, the row of the reference table
 ## each is the whole of, and the roads it joins.
 const GAP_STREETS: Dictionary = {
@@ -957,6 +973,243 @@ func test_a_drive_to_oakland_shadyside_or_lawrenceville_ends_on_its_main_street(
 		assert_false(legs.is_empty(), "there is a way from Downtown to %s" % area["name"])
 		if not legs.is_empty():
 			assert_eq(legs[legs.size() - 1].road.id, area["main_street"], "the street a drive to %s ends on" % area["name"])
+
+# --- Notes 6 and 7: the trails ---
+
+func _has_trails() -> bool:
+	for id in TRAILS:
+		if _road(id).is_empty():
+			return false
+	return true
+
+## The trails a bike takes from one probe to another, in order.
+func _ride(from: StringName, to: StringName) -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for leg in _probed.roads.legs(from, to, BY_TRAIL):
+		# Where two trails meet end to end, the place is on both: a leg of no length is no ride.
+		if absf(leg.to_m - leg.from_m) > 0.01:
+			ids.append(leg.road.id)
+	return ids
+
+func _length_of(id: StringName) -> float:
+	return _probed.roads.roads.filter(func(road: MapRoads.Road) -> bool: return road.id == id)[0].length()
+
+func test_note_6_the_strip_bike_trail_runs_from_thirty_first_street_down_the_allegheny_to_the_point() -> void:
+	if not _is_loaded():
+		return
+	var trail := _road(&"strip_trail")
+	if trail.is_empty():
+		return
+	assert_eq(trail["name"], "Strip Bike Trail")
+	assert_eq(trail["kind"], &"trail")
+	assert_string_starts_with(trail["source"], "hand: the owner's round 1 note 6, along the bank of river:allegheny")
+	var points: PackedVector2Array = trail["points_real"]
+	assert_lt(MapGeo.distance_to_polyline(points[0], _road(&"thirty_first_st")["points_real"]), 3.0, "metres from the line of 31st Street to where it starts")
+	assert_lt(points[0].distance_to(_built.data.real_of(&"thirty_first_street_bridge_south")), 30.0, "metres from the south end of the bridge to where it starts")
+	assert_lt(points[points.size() - 1].distance_to(_built.data.real_of(&"the_point")), 30.0, "metres from the tip of the Point to where it ends")
+	assert_eq(trail["spans"].size(), 0, "it crosses no river")
+	for i in points.size():
+		assert_false(_built.ref.is_water(points[i]), "point %d is on land" % i)
+
+func test_note_7_the_passage_is_two_entries_that_bear_its_name() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var bank := _road(&"great_allegheny_passage")
+	var far := _road(&"great_allegheny_passage_south")
+	for entry: Dictionary in [bank, far]:
+		assert_eq(entry["name"], "Great Allegheny Passage", str(entry["id"]))
+		assert_eq(entry["kind"], &"trail", str(entry["id"]))
+	assert_string_starts_with(bank["source"], "hand: the owner's round 1 note 7, along the bank of river:monongahela")
+	assert_string_starts_with(far["source"], str(PASSAGE_ROW))
+	var bank_points: PackedVector2Array = bank["points_real"]
+	var far_points: PackedVector2Array = far["points_real"]
+	assert_lt(bank_points[bank_points.size() - 1].distance_to(far_points[0]), 0.5, "metres from the end of the one to the start of the other")
+	assert_eq(_junctions_of(&"great_allegheny_passage", &"great_allegheny_passage_south").size(), 1, "places where the two join")
+
+func test_notes_6_and_7_the_two_trails_meet_at_the_point() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var strip: PackedVector2Array = _road(&"strip_trail")["points_real"]
+	var passage: PackedVector2Array = _road(&"great_allegheny_passage")["points_real"]
+	assert_lt(strip[strip.size() - 1].distance_to(passage[0]), 0.5, "metres from the end of the Strip trail to the start of the Passage")
+	assert_lt(passage[0].distance_to(_built.data.real_of(&"the_point")), 30.0, "metres from the tip of the Point to where the Passage starts")
+	var joins := _junctions_of(&"strip_trail", &"great_allegheny_passage")
+	assert_eq(joins.size(), 1, "places where the two join")
+	if joins.size() == 1:
+		assert_almost_eq(joins[0]["m"], _built_road(&"strip_trail").length(), 1.0, "metres along the Strip trail to the join")
+
+func test_note_7_the_passage_crosses_the_monongahela_on_a_span_of_its_own_beside_the_hot_metal_bridge() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	_assert_lands_on_both_banks(&"hot_metal_trail_bridge")
+	var trail := _built_road(&"great_allegheny_passage")
+	var bridge := _built_road(&"hot_metal_bridge")
+	assert_eq(trail.spans.size(), 1, "spans of the piece along the banks")
+	if trail.spans.size() != 1:
+		return
+	var span := trail.piece(trail.spans[0][0], trail.spans[0][1])
+	var road_span := bridge.piece(bridge.spans[0][0], bridge.spans[0][1])
+	var apart := INF
+	var farthest := 0.0
+	for p in _along(span):
+		apart = minf(apart, MapGeo.distance_to_polyline(p, bridge.line))
+		farthest = maxf(farthest, MapGeo.distance_to_polyline(p, road_span))
+	assert_gte(apart, SPAN_APART_M, "metres in the game from the trail's span to the line of the Hot Metal Bridge, at the least")
+	assert_lt(farthest, 3.0 * SPAN_APART_M, "metres in the game from the trail's span to the bridge, at the most: it is beside it")
+	assert_string_contains(_road(&"great_allegheny_passage")["source"], "upstream of the Hot Metal Bridge")
+	assert_eq(_junctions_of(&"great_allegheny_passage", &"hot_metal_bridge").size(), 0, "the trail's span is no way onto the road bridge")
+
+func test_note_7_the_passage_crosses_the_monongahela_again_on_the_riverton_bridge() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	_assert_lands_on_both_banks(&"riverton_bridge")
+	var far := _road(&"great_allegheny_passage_south")
+	var points: PackedVector2Array = far["points_real"]
+	var row := _built.ref.real(&"wd:Q14629074")
+	var span: Dictionary = far["spans"][0]
+	assert_eq([span["from"], span["to"]], [1, 2], "the span is its second stretch")
+	var nearest := Geometry2D.get_closest_point_to_segment(row, points[1], points[2])
+	assert_lt(row.distance_to(nearest), 60.0, "metres from the bridge's place in the reference to the span")
+
+func test_note_7_the_passage_goes_on_by_the_fifteenth_avenue_bridge_to_the_census_line_and_along_it() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var far := _road(&"great_allegheny_passage_south")
+	var points: PackedVector2Array = far["points_real"]
+	var row := _built.ref.line_real(PASSAGE_ROW)
+	var by_hand := points.size() - PASSAGE_LAST - 1
+	assert_gt(by_hand, 4, "points by hand before the row's first %d: more than the bridge's two ends and the two places" % (PASSAGE_LAST + 1))
+	for i in PASSAGE_LAST + 1:
+		if points[by_hand + i].distance_to(row[i]) > 0.5:
+			fail_test("point %d is not the row's point %d" % [by_hand + i, i])
+			break
+	# By hand it runs from the bridge over the Monongahela to the place of the bridge over the Youghiogheny and on
+	# to the row.
+	var at_bridge := -1
+	for i in range(3, by_hand):
+		if points[i].distance_to(_built.ref.real(&"wd:Q5447445")) < 0.5:
+			at_bridge = i
+		assert_gte(points[i].distance_to(points[i - 1]), 24.9, "metres from point %d to point %d" % [i - 1, i])
+	assert_gt(at_bridge, 3, "the point that is the Fifteenth Avenue Bridge's place")
+	for named: String in ["wd:Q5447445", "wd:Q14629074", "Fifteenth Avenue Bridge", "Riverton Bridge", "Youghiogheny"]:
+		assert_string_contains(far["source"], named)
+
+func test_note_7_the_passage_ends_at_the_last_point_of_its_row_within_7000_m_of_the_point() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var row := _built.ref.line_real(PASSAGE_ROW)
+	var line := _built_road(&"great_allegheny_passage_south").line
+	assert_lt(line[line.size() - 1].distance_to(_built.warp.to_game(row[PASSAGE_LAST])), 0.5, "metres in the game from the row's point %d to its end" % PASSAGE_LAST)
+	assert_lte(line[line.size() - 1].length(), MapPlaceChecks.FARTHEST_M, "metres in the game from the Point to its end")
+	assert_gt(_built.warp.to_game(row[PASSAGE_LAST + 1]).length(), MapPlaceChecks.FARTHEST_M, "metres in the game from the Point to the row's next point")
+	for p in line:
+		if p.length() > MapPlaceChecks.FARTHEST_M:
+			fail_test("the Passage is %.0f m from the Point at (%.0f, %.0f)" % [p.length(), p.x, p.y])
+			break
+
+func test_notes_6_and_7_each_trail_stays_on_land_but_for_its_span() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var spans := 0
+	for id in TRAILS:
+		var trail := _built_road(id)
+		spans += trail.spans.size()
+		var deepest := 0.0
+		var at := Vector2.ZERO
+		var metres := 0.0
+		while metres <= trail.length():
+			if not trail.in_span(metres, -MapRoads.TOUCH_M):
+				var depth := MapRoadChecks.out_from_shore(_built, trail.at(metres))
+				if depth > deepest:
+					deepest = depth
+					at = trail.at(metres)
+			metres += STEP_M
+		assert_lt(deepest, MapRoadChecks.DRY_SLACK_M, "%s: metres out from the shore at (%.0f, %.0f), off its span" % [id, at.x, at.y])
+	assert_eq(spans, 2, "the Passage crosses the Monongahela twice, and no trail crosses a river anywhere else")
+
+func test_notes_6_and_7_a_bike_rides_from_the_strip_to_homestead() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var from := &"on_the_strip_trail_at_thirty_first_st"
+	var to := &"on_the_passage_by_homestead"
+	assert_eq(_ride(from, to), [&"strip_trail", &"great_allegheny_passage"] as Array[StringName])
+	var seconds := _probed.roads.drive_time(from, to, BY_TRAIL)
+	assert_almost_eq(seconds, _probed.roads.route_length(from, to, BY_TRAIL) / MapRoads.SPEED[&"trail"], 0.01, "at a bike's speed")
+	assert_gt(_probed.roads.route_length(from, to, BY_TRAIL), _length_of(&"strip_trail") - 1.0, "the whole of the Strip trail is ridden")
+	# Homestead for a rider is where the trail passes the middle of the borough nearest.
+	var stop: Vector2 = _probed.anchors_game[to]
+	var centre: Vector2 = _probed.anchors_game[&"homestead_centre"]
+	assert_lt(MapGeo.distance_to_polyline(stop, _built_road(&"great_allegheny_passage").line), 1.0, "metres from the Passage to the stop")
+	assert_almost_eq(stop.distance_to(centre), MapGeo.distance_to_polyline(centre, _built_road(&"great_allegheny_passage").line), 5.0,
+		"the stop is the place on the Passage nearest the middle of Homestead")
+	assert_lt(stop.distance_to(centre), 250.0, "metres in the game from the middle of Homestead to the stop")
+	assert_eq(_probed.roads.drive_time(from, to), _probed.roads.drive_time(from, to, MapRoads.CAR_KINDS), "a car there goes by the streets")
+
+func test_note_7_a_bike_rides_the_passage_unbroken_from_the_point_to_its_last_point() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var from := &"on_the_trails_at_the_point"
+	var to := &"the_last_point_of_the_passage"
+	assert_eq(_ride(from, to), [&"great_allegheny_passage", &"great_allegheny_passage_south"] as Array[StringName])
+	var whole := _length_of(&"great_allegheny_passage") + _length_of(&"great_allegheny_passage_south")
+	assert_almost_eq(_probed.roads.route_length(from, to, BY_TRAIL), whole, 1.0, "metres ridden, and the length of the two pieces")
+	assert_eq(_ride(&"on_the_strip_trail_at_thirty_first_st", to), TRAILS, "and from the Strip it is all three")
+
+func test_notes_6_and_7_no_listed_drive_changes_when_the_trails_are_taken_out() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var tables := {}
+	for file: String in MapData.FILES + MapData.OPTIONAL_FILES:
+		if FileAccess.file_exists("%s/%s.json" % [DIR, file]):
+			tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [DIR, file]))
+	tables["roads"] = tables["roads"].filter(func(road: Dictionary) -> bool: return road["kind"] != "trail")
+	tables["map"]["links"] = tables["map"]["links"].filter(func(link: Dictionary) -> bool: return not StringName(link.get("road", "")) in TRAILS)
+	var without := MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref)
+	assert_eq(without.data.errors, PackedStringArray())
+	if not without.data.errors.is_empty():
+		return
+	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - TRAILS.size(), "roads without the trails")
+	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	for target in _built.data.targets:
+		var drive := "%s > %s" % [target["from"], target["to"]]
+		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),
+			without.roads.drive_time(target["from"], target["to"], target["kinds"]), 0.001, drive)
+		assert_almost_eq(_built.roads.route_length(target["from"], target["to"], target["kinds"]),
+			without.roads.route_length(target["from"], target["to"], target["kinds"]), 0.01, drive)
+		assert_eq(_built.roads.legs(target["from"], target["to"], target["kinds"]).map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id),
+			without.roads.legs(target["from"], target["to"], target["kinds"]).map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id), drive)
+
+func test_notes_6_and_7_a_trail_crosses_a_parkway_only_where_a_pass_is_declared() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	var crossed := 0
+	for id in TRAILS:
+		var trail := _built_road(id)
+		var declared: Array = _road(id)["passes"].map(func(other: Dictionary) -> StringName: return other["with"])
+		for road in _built.roads.roads:
+			if not road.kind in MapRoads.NO_LEVEL_CROSSING:
+				continue
+			var crosses := false
+			for i in range(1, trail.line.size()):
+				for j in range(1, road.line.size()):
+					crosses = crosses or MapGeo.segment_crossing(trail.line[i - 1], trail.line[i], road.line[j - 1], road.line[j]) != null
+			if crosses:
+				crossed += 1
+				assert_has(declared, road.id, "%s crosses %s" % [id, road.id])
+			assert_eq(_junctions_of(id, road.id).size(), 0, "%s joins %s" % [id, road.id])
+	assert_gt(crossed, 0, "the trails cross the parkways at the Point")
+	for open in _built.roads.unjoined_crossings():
+		assert_false(open["a"] in TRAILS or open["b"] in TRAILS, "left open: %s" % str(open))
+
+func test_notes_6_and_7_a_rider_meets_no_ledge_where_a_trail_crosses_a_road_on_the_level() -> void:
+	if not _is_loaded() or not _has_trails():
+		return
+	for crossing in _built.roads.level_crossings():
+		assert_lte(absf(crossing["trail_m"] - crossing["road_m"]), LEDGE_M, "%s and %s at (%.0f, %.0f): metres between them in height" % [
+			crossing["trail"], crossing["road"], crossing["at"].x, crossing["at"].y])
+	for id in TRAILS:
+		assert_lte(_built.roads.steepest_pct(id), MapRoads.CAP_PCT[&"trail"], "%s: its steepest slope" % id)
+		assert_lte(_built.roads.deepest_cut(id)["depth_m"], MapRoads.CUT_LIMIT_M[&"trail"], "%s: its deepest cut or fill" % id)
 
 # --- All the notes together ---
 
