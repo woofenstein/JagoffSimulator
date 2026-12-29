@@ -6,8 +6,9 @@ extends RefCounted
 ## The arrays handed out are the table's own: do not change them.
 
 const FILES: Array[String] = ["neighborhoods", "municipalities", "landmarks", "points", "roads", "water"]
-## A table may do without these.
-const OPTIONAL_FILES: Array[String] = ["lanes"]
+## A table may do without these. They come after FILES, whose places the last two name.
+const OPTIONAL_FILES: Array[String] = ["lanes", "patterns", "pins"]
+const PIN_KINDS: Array[String] = ["street", "steps", "drive"]
 const MICRO := 1000000.0
 
 ## Every fault found, each naming its file and entry. Complete once loading returns.
@@ -23,6 +24,8 @@ var _island_rings: Array[PackedFloat64Array] = []    # as filed; the shores are 
 var _islands: Array[PackedFloat64Array] = []
 var _banks: Array[PackedFloat64Array] = []
 var _touches: Dictionary = {}       # id -> Array[StringName]
+var _patterns: Dictionary = {}      # id of a place -> {bearing_deg, share, km}
+var _pins: Array[Dictionary] = []   # {id, of, name, kind}; their lines are in _lines
 
 var _origin_lat := 0.0
 var _origin_lon := 0.0
@@ -121,7 +124,7 @@ func real(id: StringName) -> Vector2:
 		return Vector2.ZERO
 	return _points_real[id]
 
-## An outline (its first point repeated last), or the line of a road or a lane. A place in several pieces
+## An outline (its first point repeated last), or the line of a road, a lane or a pin. A place in several pieces
 ## has the largest here and the others in more_real().
 func line_real(id: StringName) -> PackedVector2Array:
 	if not _lines_real.has(id):
@@ -139,6 +142,21 @@ func more_real(id: StringName) -> Array[PackedVector2Array]:
 
 func touches(id: StringName) -> Array[StringName]:
 	return _touches.get(id, [] as Array[StringName])
+
+## Which way the streets of a neighborhood or municipality run, as {bearing_deg, share, km}, all floats: the
+## bearing, from 0 up to 90 degrees east of north, that most of their length runs along or across, the share of
+## it that does, and the length of all of them. Empty for a place without one.
+func pattern(id: StringName) -> Dictionary:
+	return _patterns.get(id, {})
+
+## The real side streets, steps and park drives to draw by name, in the order of the table: in each neighborhood
+## the one to draw first comes first. Each is {id: StringName, of: StringName, name: String, kind: StringName,
+## line: PackedVector2Array}, `of` the place it lies in, `kind` one of PIN_KINDS, and the line in real metres.
+func pins() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for pin in _pins:
+		out.append(pin.merged({"line": line_real(pin["id"])}))
+	return out
 
 ## The outer shore of all the water taken together: closed loops, the first point repeated last.
 ## Where two stretches of water meet at a single point, one loop passes through it twice.
@@ -240,6 +258,10 @@ func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 		_take_point(item, "at", id, where)
 	elif file == "roads" or file == "lanes":
 		_lines[id] = _flat(item.get("line"), 2, where + ": line")
+	elif file == "patterns":
+		_take_pattern(item, where)
+	elif file == "pins":
+		_take_pin(item, id, where)
 	elif file == "water":
 		_rings[id] = _take_rings(item, "polygons", where)
 		_island_rings.append_array(_take_rings(item, "islands", where))
@@ -262,6 +284,47 @@ func _take_touches(item: Dictionary, id: StringName, ids: Dictionary, where: Str
 		else:
 			errors.append("%s: touches: %s is not an id of this file" % [where, other])
 	_touches[id] = touching
+
+func _take_pattern(item: Dictionary, where: String) -> void:
+	if not _names_a_place(item, where):
+		return
+	var of := StringName(item["of"])
+	if _patterns.has(of):
+		errors.append("%s: of: %s has a pattern already" % [where, of])
+		return
+	var bearing: Variant = item.get("bearing_deg")
+	var share: Variant = item.get("share")
+	var km: Variant = item.get("km")
+	if not ((bearing is float or bearing is int) and bearing >= 0.0 and bearing < 90.0):
+		errors.append("%s: bearing_deg is not a number from 0 up to 90" % where)
+	elif not ((share is float or share is int) and share > 0.0 and share <= 1.0):
+		errors.append("%s: share is not a number above 0 and up to 1" % where)
+	elif not ((km is float or km is int) and km > 0.0):
+		errors.append("%s: km is not a number above 0" % where)
+	else:
+		_patterns[of] = {"bearing_deg": float(bearing), "share": float(share), "km": float(km)}
+
+func _take_pin(item: Dictionary, id: StringName, where: String) -> void:
+	if not _names_a_place(item, where):
+		return
+	if not item.get("name") is String or item["name"] == "":
+		errors.append("%s: name is missing" % where)
+		return
+	if not item.get("kind") in PIN_KINDS:
+		errors.append("%s: kind is none of %s" % [where, ", ".join(PIN_KINDS)])
+		return
+	var line := _flat(item.get("line"), 2, where + ": line")
+	if line.is_empty():
+		return
+	_lines[id] = line
+	_pins.append({"id": id, "of": StringName(item["of"]), "name": item["name"], "kind": StringName(item["kind"])})
+
+func _names_a_place(item: Dictionary, where: String) -> bool:
+	# Only a place has both a centroid and an outline.
+	if item.get("of") is String and _points.has(StringName(item["of"])) and _lines.has(StringName(item["of"])):
+		return true
+	errors.append("%s: of: %s is no place of the table" % [where, item.get("of")])
+	return false
 
 func _take_point(item: Dictionary, field: String, id: StringName, where: String) -> void:
 	if is_latlon(item.get(field)):

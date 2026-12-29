@@ -261,6 +261,78 @@ func test_a_table_without_lanes_is_no_fault() -> void:
 	assert_eq(_small().ids("lane:"), [] as Array[StringName])
 	assert_false(_has_error(MapReference.load_from("res://test/fixtures/no_such_place").errors, ["lanes.json"]))
 
+## A table of two neighborhoods with these patterns and pins.
+func _side_streets(patterns: Array, pins: Array) -> MapReference:
+	return MapReference.from_tables({
+		"neighborhoods": {"items": [_neighborhood("nb:A", {"touches": []}), _neighborhood("nb:B", {"touches": []})]},
+		"patterns": {"items": patterns}, "pins": {"items": pins}})
+
+func _pattern(more: Dictionary) -> Dictionary:
+	return {"id": "pt:A", "of": "nb:A", "bearing_deg": 75, "share": 0.93, "km": 16.2}.merged(more, true)
+
+func _pin(more: Dictionary) -> Dictionary:
+	return {"id": "pin:a-main-street", "of": "nb:A", "name": "Main Street", "kind": "street",
+		"line": [[40.0, -80.0], [40.01, -80.0]]}.merged(more, true)
+
+func test_a_place_hands_out_which_way_its_streets_run() -> void:
+	var ref := _side_streets([_pattern({})], [])
+	assert_eq(ref.errors, PackedStringArray())
+	assert_eq(ref.pattern(&"nb:A"), {"bearing_deg": 75.0, "share": 0.93, "km": 16.2})
+	assert_eq(ref.pattern(&"nb:B"), {}, "a place without one")
+
+func test_pins_come_in_the_order_of_the_table_with_their_lines_in_real_metres() -> void:
+	var ref := _side_streets([], [_pin({}), _pin({"id": "pin:b-hill-street-steps", "of": "nb:B", "name": "Hill Street", "kind": "steps"})])
+	assert_eq(ref.errors, PackedStringArray())
+	ref.project(40.0, -80.0)
+	var pins := ref.pins()
+	assert_eq(pins.size(), 2)
+	assert_eq(pins[0].keys(), ["id", "of", "name", "kind", "line"])
+	assert_eq([pins[0]["id"], pins[0]["of"], pins[0]["name"], pins[0]["kind"]], [&"pin:a-main-street", &"nb:A", "Main Street", &"street"])
+	assert_almost_eq(pins[0]["line"][1], _at(0, 10), Vector2(0.01, 0.01))
+	assert_eq([pins[1]["id"], pins[1]["kind"]], [&"pin:b-hill-street-steps", &"steps"])
+	assert_eq(ref.line_real(&"pin:a-main-street"), pins[0]["line"])
+
+func test_a_bad_pattern_is_reported() -> void:
+	for bad: Dictionary in [{"of": "nb:Nowhere"}, {"bearing_deg": 90}, {"bearing_deg": -5}, {"bearing_deg": "north"},
+			{"share": 1.2}, {"share": 0}, {"km": 0}, {"km": null}]:
+		var ref := _side_streets([_pattern(bad)], [])
+		assert_eq(ref.errors.size(), 1, str(bad))
+		assert_true(_has_error(ref.errors, ["patterns.json", "pt:A", bad.keys()[0]]), str(ref.errors))
+		assert_eq(ref.pattern(&"nb:A"), {}, str(bad))
+	var twice := _side_streets([_pattern({}), _pattern({"id": "pt:Again"})], [])
+	assert_true(_has_error(twice.errors, ["patterns.json", "pt:Again", "nb:A"]), str(twice.errors))
+
+func test_a_bad_pin_is_reported_and_left_out() -> void:
+	for bad: Dictionary in [{"of": "nb:Nowhere"}, {"name": ""}, {"name": 7}, {"kind": "road"}, {"line": [[40.0, -80.0]]}]:
+		var ref := _side_streets([], [_pin(bad), _pin({"id": "pin:good"})])
+		assert_eq(ref.errors.size(), 1, str(bad))
+		assert_true(_has_error(ref.errors, ["pins.json", "pin:a-main-street", bad.keys()[0]]), str(ref.errors))
+		ref.project(40.0, -80.0)
+		assert_eq(ref.pins().map(func(pin: Dictionary) -> StringName: return pin["id"]), [&"pin:good"])
+
+func test_a_table_without_patterns_and_pins_is_no_fault() -> void:
+	for file: String in ["patterns", "pins"]:
+		assert_false(FileAccess.file_exists("%s/%s.json" % [SMALL, file]))
+		assert_false(_has_error(MapReference.load_from("res://test/fixtures/no_such_place").errors, [file + ".json"]))
+	assert_eq(_small().pattern(&"nb:Downtown"), {})
+	assert_eq(_small().pins(), [] as Array[Dictionary])
+
+func test_the_real_table_has_a_pattern_for_every_area_s_places_and_the_pins() -> void:
+	var ref := MapReference.load_from(REAL)
+	ref.project(40.441559, -80.013367)
+	var areas: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/map/areas.json"))
+	for area: Dictionary in areas:
+		for member: String in area["members"]:
+			assert_false(ref.pattern(StringName(member)).is_empty(), member)
+	assert_between(ref.pattern(&"nb:Manchester")["bearing_deg"], 75.0, 80.0)
+	assert_gt(ref.pattern(&"nb:Manchester")["share"], 0.9)
+	var counts := {}
+	for pin in ref.pins():
+		counts[pin["kind"]] = counts.get(pin["kind"], 0) + 1
+	assert_eq(counts, {&"street": 194, &"drive": 6, &"steps": 24})
+	assert_eq(ref.pins()[0]["name"], "Fort Duquesne Boulevard")
+	assert_between(MapGeo.polyline_length(ref.line_real(&"pin:central-lawrenceville-44th-street")), 1230.0, 1260.0)
+
 func test_the_real_table_has_the_cemetery_s_lanes_and_the_detached_pieces() -> void:
 	var ref := MapReference.load_from(REAL)
 	ref.project(40.441559, -80.013367)
