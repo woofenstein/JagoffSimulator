@@ -657,6 +657,21 @@ class Round2Test(unittest.TestCase):
                 self.assertFalse(any(inside(place, item["outline"]) for place in ring), item["id"])
 
 
+class Round3Test(unittest.TestCase):
+    """What the owner's notes on the second drawing brought into the committed table."""
+
+    def test_bunkerhill_street_starts_east_of_negley_avenue_and_crosses_highland_avenue_by_its_north_end(self):
+        roads = {road: item["line"] for road, item in by_id("roads.json").items()}
+        street, highland = roads["road:bunkerhill-st"], roads["road:north-highland-ave"]
+        self.assertLess(apart_m(street[0], (40.4798, -79.919679)), 5)
+        self.assertLess(apart_m(street[-1], (40.477967, -79.913987)), 5)
+        self.assertTrue(0.98 * 528 <= length_m(street) <= 1.005 * 528, length_m(street))
+        self.assertAlmostEqual(apart_m(street[0], roads["road:north-negley-ave"][-1]), 219, delta=3)
+        crossing = min(along(street), key=lambda place: distance_to_line_m(place, highland))
+        self.assertLess(distance_to_line_m(crossing, highland), 2)
+        self.assertAlmostEqual(apart_m(crossing, highland[-1]), 43, delta=3)
+
+
 class CemeteryLanesTest(unittest.TestCase):
     """The lanes of Allegheny Cemetery in the committed table."""
 

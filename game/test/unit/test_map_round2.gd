@@ -9,6 +9,7 @@ const PROBES: Dictionary = {
 	"on_bates_st_below_the_boulevard": [40.433403, -79.958319],
 	"on_beechwood_blvd_east_of_the_ramp": [40.428168, -79.929762],
 	"on_stanton_ave": [40.469869, -79.921578],
+	"stanton_ave_east_end": [40.475216, -79.910809],
 	"lake_dr_far_end": [40.48463, -79.920069],
 	"reservoir_dr_far_side": [40.484539, -79.915252],
 	"reservoir_dr_west_side": [40.481455, -79.916912],
@@ -151,7 +152,8 @@ func test_note_1_lake_drive_is_a_local_road_on_the_whole_of_its_census_line() ->
 	assert_eq(road["name"], "Lake Drive")
 	assert_eq(road["kind"], &"local")
 	assert_string_starts_with(road["source"], "road:lake-dr")
-	assert_string_contains(road["source"], "stops beside the zoo")
+	assert_string_contains(road["source"], "carries on to North Negley Avenue")
+	assert_false(str(road["source"]).contains("dead end"), "the owner's round 2 note 1 says where it comes out")
 	assert_false(str(road["source"]).contains("behind"), "the reference does not show it running behind the zoo")
 	var row := _built.ref.line_real(&"road:lake-dr")
 	var points: PackedVector2Array = road["points_real"]
@@ -159,26 +161,35 @@ func test_note_1_lake_drive_is_a_local_road_on_the_whole_of_its_census_line() ->
 	assert_lt(points[points.size() - 1].distance_to(row[row.size() - 1]), 0.5, "metres from the row's south end")
 	assert_almost_eq(MapGeo.polyline_length(points), MapGeo.polyline_length(row), 1.0, "metres long")
 
+## Since round 3 there is a quicker way to the far end, by North Negley Avenue. So the drive is taken in two: along
+## Stanton Avenue by main streets to where it ends, and on from there by local ones.
 func test_note_1_a_car_can_drive_from_stanton_avenue_onto_lake_drive_to_its_far_end() -> void:
 	if not _is_loaded() or _road(&"lake_dr").is_empty():
 		return
-	assert_eq(_way(&"on_stanton_ave", &"lake_dr_far_end"), [&"stanton_ave", &"lake_dr"] as Array[StringName])
-	assert_eq(_way(&"lake_dr_far_end", &"on_stanton_ave"), [&"lake_dr", &"stanton_ave"] as Array[StringName])
-	var legs := _probed.roads.legs(&"on_stanton_ave", &"lake_dr_far_end")
-	if legs.size() != 2:
+	for drive: Array in [[&"on_stanton_ave", &"stanton_ave_east_end", &"main", &"stanton_ave"],
+			[&"stanton_ave_east_end", &"lake_dr_far_end", &"local", &"lake_dr"]]:
+		var kinds: Array[StringName] = [drive[2]]
+		for ends: Array in [[drive[0], drive[1]], [drive[1], drive[0]]]:
+			var way: Array = _probed.roads.legs(ends[0], ends[1], kinds).map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id)
+			assert_eq(way, [drive[3]], "from %s to %s" % ends)
+	var joins := _junctions_of(&"stanton_ave", &"lake_dr")
+	assert_eq(joins.size(), 1, "places where the two join")
+	if joins.size() == 1:
+		assert_almost_eq(joins[0]["m"], _built_road(&"stanton_ave").length(), 0.5, "a car leaves Stanton Avenue where that ends")
+	var legs := _probed.roads.legs(&"stanton_ave_east_end", &"lake_dr_far_end", [&"local"] as Array[StringName])
+	if legs.size() != 1:
 		return
-	assert_almost_eq(legs[0].to_m, legs[0].road.length(), 0.5, "it leaves Stanton Avenue where that ends")
 	var far_end := _probed.warp.to_game(_probed.data.real_of(&"lake_dr_far_end"))
-	assert_lt(legs[1].road.at(legs[1].to_m).distance_to(far_end), 1.0, "metres from Lake Drive's far end, where the drive stops")
-	assert_almost_eq(absf(legs[1].to_m - legs[1].from_m), legs[1].road.length(), 0.5, "the whole of Lake Drive is driven")
+	assert_lt(legs[0].road.at(legs[0].to_m).distance_to(far_end), 1.0, "metres from Lake Drive's far end, where the drive stops")
+	assert_almost_eq(absf(legs[0].to_m - legs[0].from_m), legs[0].road.length(), 0.5, "the whole of Lake Drive is driven")
 
-func test_note_1_lake_drive_ends_within_150_m_of_the_zoo() -> void:
+func test_note_1_lake_drive_s_census_line_ends_within_150_m_of_the_zoo() -> void:
 	if not _is_loaded() or _road(&"lake_dr").is_empty() or _ground(&"zoo").is_empty():
 		return
 	var far_end: Vector2 = _road(&"lake_dr")["points_real"][0]
 	var zoo: PackedVector2Array = _ground(&"zoo")["outline_real"]
 	assert_lt(MapGeo.distance_to_polyline(far_end, zoo), 150.0, "real metres from Lake Drive's far end to the zoo")
-	assert_false(MapGeo.point_in_polygon(far_end, zoo), "Lake Drive stops beside the zoo, not inside it")
+	assert_false(MapGeo.point_in_polygon(far_end, zoo), "its end is beside the zoo, not inside it")
 
 # --- Note 2: Reservoir Drive is a small loop at the end of Highland Avenue, round the reservoir ---
 

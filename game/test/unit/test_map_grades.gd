@@ -817,7 +817,7 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 			"fill" if deepest["is_fill"] else "cut", deepest["at"].x, deepest["at"].y,
 			"  PAST ITS LIMIT" if deepest["depth_m"] > MapRoads.CUT_LIMIT_M[road.kind] else ""])
 		assert_lt(_real.steepest_pct(road.id), MapRoads.CAP_PCT[road.kind] + 0.1, str(road.id))
-	assert_eq(depths.size(), 107, "every road of the table: 32 at first, 36 main streets added for the areas, 23 streets added for round 1's roads, and 16 for round 2's")
+	assert_eq(depths.size(), 108, "every road of the table: 32 at first, 36 main streets added for the areas, 23 streets added for round 1's roads, 16 for round 2's, and Bunkerhill Street for round 3's")
 	assert_eq(_real.uneven_junctions(), [] as Array[Dictionary])
 	# Worked out roughly by other means, which left out the water, the shore and the tunnels.
 	for figure: Array in [["i-376", 22.0], ["route-28", 12.0], ["mcknight-rd", 10.0]]:

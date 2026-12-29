@@ -918,6 +918,14 @@
    "box": [40.2672, -79.9044, 40.3888, -79.8364],
    "through": [],
    "brings_no_places": "A bike trail: it runs through Lincoln borough and Elizabeth township, which the map does not hold. Taking them in would add two suburbs and change which places Clairton and Jefferson Hills touch, for a road no car uses."
+  },
+  {
+   "slug": "bunkerhill-st",
+   "names": ["Bunkerhill St"],
+   "kind": "local",
+   "box_from": ["nb:Highland Park"],
+   "box": [40.467, -79.9286, 40.4882, -79.9061],
+   "through": ["nb:Highland Park"]
   }
  ],
  "crossings": [

@@ -1126,7 +1126,8 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 		# 36 among the 32 roads the table held at first, 37 more with the 36 main streets added for the areas,
 		# and 61 more with the 23 streets added for round 1's roads and the five bridges that now run on
 		# down their streets. 32 more with the 16 rows of round 2; Python finds these too.
-		assert_eq(total, 166)
+		# One more where Bunkerhill Street, round 3's row, crosses North Highland Avenue.
+		assert_eq(total, 167)
 		assert_gt(near_misses, 5)
 
 func test_penn_avenue_is_as_long_as_the_condensing_makes_it() -> void:
