@@ -450,8 +450,8 @@ From the owner's six notes and message on the round 2 drawing (`docs/stage2a-mar
 - **Suburbs get side streets only near their main roads. [Call]** Within 250 m. Beyond that a suburb is wooded hills.
 - **Pinned streets are chosen from the longest real ones the map does not have, about a block apart in the game. [Call]** 44th,
   45th and 46th Street would lie 22 m apart, so not all of a run can be drawn. The owner named none; any can be swapped.
-- **Stadiums take about half their real footprint, and parody names. [Call]** Football stadium, first choice first: Catsup
-  Field; Accursed Stadium. The ballpark's stays Pay-N-See Park, a candidate.
+- **Stadiums take about half their real footprint, and parody names. [Call]** The football stadium's name is the
+  owner's: Accursed Stadium. The ballpark's stays Pay-N-See Park, a candidate.
 
 ## 12. Left to the builder
 
