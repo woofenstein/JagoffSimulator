@@ -432,7 +432,7 @@ From the owner's six notes and message on the round 2 drawing (`docs/stage2a-mar
 
 - **Section 10's streets round is split once more. [Call]** Round 3 is the owner's notes, the side streets, and city
   steps and park paths. Round 4 is a landmark for every neighborhood, room between roads that pass over each other, sharp
-  parkway curves, and the record for 2b.
+  parkway curves, the main roads that stop short, and the record for 2b.
 - **Note 4 is read as Frick Park. [Call]** Its words say Schenley Park, but it was dropped at Frick Park, and note 3
   already covers Schenley.
 - **"Stop the GAP trail where you have it" is read as: it ends where it is drawn to end. [Call]** It is made no longer and
@@ -442,13 +442,14 @@ From the owner's six notes and message on the round 2 drawing (`docs/stage2a-mar
 - **Trails join streets at trailheads and access paths. [Call]** On the flat map only there; in 2b a player can get on or
   off a trail anywhere the ground allows, on foot or by bike.
 - **Each neighborhood's street direction is measured, not stated by hand. [Call]** It is the direction most of its real
-  street length runs in, from the Census file. Where the ground is steep the streets turn to follow the hillside.
+  street length runs in, from the Census file. A direction or block size in the map file wins over it. Where the ground is steep the streets turn to follow the hillside.
 - **Only pinned side streets have names. [Call]** The rest of the pattern stands for streets that did not fit, so a name
   on one would be wrong to a local.
 - **Side streets do not count in drive times. [Call]** The listed times stay those of the roads the owner has approved. A
   player can use the side streets, and may find a quicker way by them.
 - **Suburbs get side streets only near their main roads. [Call]** Within 250 m. Beyond that a suburb is wooded hills.
-- **Pinned streets are the longest real ones the map does not have yet. [Call]** The owner named none; any can be swapped.
+- **Pinned streets are chosen from the longest real ones the map does not have, about a block apart in the game. [Call]** 44th,
+  45th and 46th Street would lie 22 m apart, so not all of a run can be drawn. The owner named none; any can be swapped.
 - **Stadiums take about half their real footprint, and parody names. [Call]** Football stadium, first choice first: Catsup
   Field; Accursed Stadium. The ballpark's stays Pay-N-See Park, a candidate.
 
