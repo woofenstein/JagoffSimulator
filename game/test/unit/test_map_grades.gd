@@ -142,6 +142,24 @@ func test_a_pass_gives_the_height_of_each_road_where_there_is_least_room() -> vo
 			assert_almost_eq(found["over_m"], cases[how][3], 0.05, how)
 			assert_almost_eq(found["under_m"], cases[how][4], 0.05, how)
 
+# --- Level crossings ---
+
+func test_a_level_crossing_gives_the_height_of_the_trail_and_of_the_road_it_crosses() -> void:
+	# The trail crosses a twice with nothing declared, 3 m over it to the west and level with it to the east.
+	var a := _street("main", [-300, -100, 100, 300], {"y_overrides": {"1": 2.0, "2": 2.0}})
+	var t := _road("t", "trail", [-100, -200, -100, 0, -100, 200, 100, 200, 100, 0, 100, -200], {"y_overrides": {"1": 5.0, "4": 2.0}})
+	for list: Array in [[a, t], [t, a]]:
+		var found := _roads(list, _level).level_crossings()
+		assert_eq(found.size(), 2)
+		if found.size() != 2:
+			continue
+		found.sort_custom(func(one: Dictionary, two: Dictionary) -> bool: return one["at"].x < two["at"].x)
+		for i in 2:
+			assert_eq([found[i]["trail"], found[i]["road"]], [&"t", &"a"])
+			assert_almost_eq(found[i]["at"], [Vector2(-100, 0), Vector2(100, 0)][i], Vector2(0.1, 0.1))
+			assert_almost_eq(found[i]["trail_m"], [5.0, 2.0][i], 0.05)
+			assert_almost_eq(found[i]["road_m"], 2.0, 0.05)
+
 # --- Following the ground ---
 
 func test_a_road_up_a_10_percent_slope_reports_10_percent() -> void:

@@ -863,6 +863,24 @@ func test_a_trail_may_cross_all_but_parkways_and_ramps_with_nothing_declared() -
 			_assert_listed(_roads([road, trail.merged(_passing("a"))]), [])
 			_assert_listed(_roads([road, trail.merged(_join("a"))]), [])
 
+func test_a_level_crossing_is_a_trail_and_a_road_that_cross_with_nothing_declared() -> void:
+	var street := _road("a", "main", [-100, 0, 100, 0])
+	var trail := _road("t", "trail", [30, -100, 30, 100])
+	for pair: Array in [[street, trail], [trail, street]]:
+		var found := _roads(pair).level_crossings()
+		assert_eq(found.size(), 1)
+		if found.size() == 1:
+			assert_eq([found[0]["trail"], found[0]["road"]], [&"t", &"a"])
+			assert_lt(Vector2(30, 0).distance_to(found[0]["at"]), NEAR)
+			assert_eq([found[0]["trail_m"], found[0]["road_m"]], [0.0, 0.0], "without heights")
+	var none: Array[Dictionary] = []
+	assert_eq(_roads([street, trail.merged(_join("a"))]).level_crossings(), none, "joined")
+	assert_eq(_roads([street, trail.merged(_passing("a"))]).level_crossings(), none, "declared to pass")
+	assert_eq(_roads([_road("a", "parkway", [-100, 0, 100, 0]), trail]).level_crossings(), none, "a parkway: that is listed as left open")
+	assert_eq(_roads([_road("a", "main", [-100, 0, 0, 0, 60, 0, 100, 0], _span(1, 2)), trail]).level_crossings(), none, "under a bridge")
+	assert_eq(_roads([street, _road("t", "trail", [30, 12, 30, 100])]).level_crossings(), none, "a trail that stops short of the street")
+	assert_eq(_roads([street, _road("b", "local", [30, -100, 30, 100], _join("a"))]).level_crossings(), none, "two streets")
+
 func test_a_trail_joins_a_street_only_where_it_says_so() -> void:
 	var places := {"west": Vector2(-100, 0), "south": Vector2(30, 100)}
 	var street := _road("a", "main", [-100, 0, 100, 0])

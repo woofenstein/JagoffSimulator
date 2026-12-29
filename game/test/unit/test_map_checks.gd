@@ -947,6 +947,17 @@ func test_the_report_says_of_each_pass_which_road_is_over_and_how_much_room_ther
 	found["at"] = null
 	assert_eq(MapCli.pass_line(found, words), "Main Street over Bridge Street: they never come near each other")
 
+func test_the_report_says_of_each_level_crossing_how_high_the_two_are_and_marks_a_step_over_half_a_metre() -> void:
+	var words := MapFindings.new(_small)
+	var found := {"trail": &"main_st", "road": &"bridge_st", "at": Vector2(10.2, -20.4), "trail_m": 12.34, "road_m": 6.21}
+	assert_eq(MapCli.level_line(found, words), "Main Street at 12.3 m and Bridge Street at 6.2 m: a step of 6.1 m at (10, -20) <- MORE THAN 0.5 m")
+	found["trail_m"] = 5.6
+	assert_eq(MapCli.level_line(found, words), "Main Street at 5.6 m and Bridge Street at 6.2 m: a step of 0.6 m at (10, -20) <- MORE THAN 0.5 m")
+	found["trail_m"] = 5.72
+	assert_eq(MapCli.level_line(found, words), "Main Street at 5.7 m and Bridge Street at 6.2 m: a step of 0.5 m at (10, -20)")
+	found["trail_m"] = 6.21
+	assert_eq(MapCli.level_line(found, words), "Main Street at 6.2 m and Bridge Street at 6.2 m: a step of 0.0 m at (10, -20)")
+
 func test_a_road_that_meets_itself_is_named() -> void:
 	_road("southview_rd")["points_real"].append_array([[39.960, -79.976], [39.960, -79.985], [39.970, -79.985]])
 	_assert_fails(_check(&"crossings"), [["southview_rd x southview_rd", "Southview Road meets itself at (", "split it in two"]])

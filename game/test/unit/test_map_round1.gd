@@ -494,9 +494,6 @@ func test_every_link_of_a5_is_listed() -> void:
 		assert_has(roads, name)
 	assert_true(_built.data.anchors.has(&"the_point"), "the Point")
 
-## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
-## row's, or another row's that the source names. What was drawn by hand is said in metres, and no more than that is
-## off the rows.
 ## The roads that are drawn by hand, each by a ruling, where the reference has no line. Every other road is on rows
 ## of the reference.
 const HAND_ROADS: Array[StringName] = [&"squirrel_hill_ramp"]
@@ -524,6 +521,9 @@ func _assert_is_a_short_ramp_drawn_by_hand(road: Dictionary) -> void:
 		on_a_parkway = on_a_parkway or (other["kind"] == &"parkway" and MapGeo.distance_to_polyline(points[points.size() - 1], other["points_real"]) < 1.0)
 	assert_true(on_a_parkway, "%s: its last point is on a parkway's line" % id)
 
+## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
+## row's, or another row's that the source names. What was drawn by hand is said in metres, and no more than that is
+## off the rows.
 func test_every_road_names_its_reference_line() -> void:
 	if not _is_loaded():
 		return

@@ -8,7 +8,7 @@ extends RefCounted
 ## pass, or when it is on a bridge or in a tunnel; and is otherwise listed by unjoined_crossings().
 ## An end that stops short of the other road by no more than JOIN_REACH_M counts as a meeting too.
 ## A trail may meet any road but a parkway or a ramp with nothing declared. That is a level crossing: it is not
-## listed, and there is no way from the one to the other there.
+## listed, and there is no way from the one to the other there. level_crossings() tells how high each runs there.
 ## A road is a single line with no way across from one part of it to another, so one that crosses or
 ## touches itself is listed as well: it has to be split in two in the map file, and the two joined. An
 ## end that only comes near its own line is not, as the legs of any hairpin do that.
@@ -133,6 +133,7 @@ var _index: Dictionary = {}    # road id -> index
 var _cells: Dictionary = {}    # Vector2i -> Array[Vector2i] of (road index, i) for the stretch from point i - 1 to point i
 var _unjoined: Array[Dictionary] = []
 var _passes: Array[Dictionary] = []    # {over, under: Road, places: metres along each, count, is_touching}
+var _level: Array[Dictionary] = []    # {a, b: Road, places: metres along each}, for each meeting of a level crossing
 var _anchor_at: Dictionary = {}    # id of each routable anchor -> Vector2
 var _places: Dictionary = {}    # kinds, as bits -> {anchor id: MapGraph.Place, or null when no road is near}
 var _graph: MapGraph
@@ -276,6 +277,28 @@ func passes() -> Array[Dictionary]:
 		out.append(found)
 	return out
 
+## The level crossings: the places where a trail and a road meet off bridges and tunnels with neither a join nor a pass
+## declared, in the order of unjoined_crossings(), as {trail, road: StringName, at: Vector2, trail_m, road_m: float}.
+## `trail_m` and `road_m` are how high the two run there, which nothing holds to one height. Of a stretch that the two
+## share it is the place where they differ most. Of two trails, `trail` is the earlier in the map file.
+func level_crossings() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for meeting in _level:
+		var a: Road = meeting["a"]
+		var b: Road = meeting["b"]
+		var found := {}
+		var most := -1.0
+		for place: Vector2 in meeting["places"]:
+			var a_m := _grades.height_at(a, place.x)
+			var b_m := _grades.height_at(b, place.y)
+			if absf(a_m - b_m) > most:
+				most = absf(a_m - b_m)
+				found = {"trail": a.id, "road": b.id, "at": a.at(place.x), "trail_m": a_m, "road_m": b_m}
+				if a.kind != &"trail":
+					found.merge({"trail": b.id, "road": a.id, "trail_m": b_m, "road_m": a_m}, true)
+		out.append(found)
+	return out
+
 ## Seconds by the quickest route on roads of these kinds, or of CAR_KINDS when none is given. INF when
 ## there is none: also when a place is not a routable anchor, or has no such road within ANCHOR_REACH_M.
 func drive_time(from: StringName, to: StringName, kinds: Array[StringName] = []) -> float:
@@ -383,7 +406,10 @@ func _meet(entries: Array[Dictionary]) -> void:
 				_add_junction(a, b, end["a_m"], end["b_m"], joins[pair])
 			if junctions.size() == before:
 				_unjoined.append({"a": a.id, "b": b.id, "at": null})
-		elif not passes.has(pair) and not _may_cross_level(a.kind, b.kind):
+		elif not passes.has(pair) and _may_cross_level(a.kind, b.kind):
+			for meeting in meetings:
+				_level.append({"a": a, "b": b, "places": meeting})
+		elif not passes.has(pair):
 			for meeting in meetings:
 				_list(a, b, a.at(meeting[0].x))
 			for end in _near_ends(a, b, open):

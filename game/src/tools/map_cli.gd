@@ -10,6 +10,9 @@ const USAGE := "usage: bash tools/map.sh check|fit|report|draw [--dir <map folde
 
 ## The report marks a pass with less room than this between the two roads.
 const PASS_ROOM_M := 5.0
+## The report marks a level crossing where the trail and the road are more than this apart in height: a rider would
+## meet a ledge there.
+const LEVEL_STEP_M := 0.5
 
 const MONTHS: Array[String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
 	"November", "December"]
@@ -157,6 +160,15 @@ func _report(dir: String) -> void:
 		print("  ", line)
 	print("  %d of %d have less than %.0f m of room or are the wrong way up. No check fails for it yet." % [marked, roads.passes().size(), PASS_ROOM_M])
 
+	print("\nLevel crossings: where a trail crosses a road with nothing declared, and how high each is there")
+	var stepped := 0
+	for found in roads.level_crossings():
+		var line := level_line(found, words)
+		stepped += int(line.contains("<-"))
+		print("  ", line)
+	print("  %d of %d have a step of more than %.1f m: declare a join there, or give the trail a height. No check fails for it." % [
+		stepped, roads.level_crossings().size(), LEVEL_STEP_M])
+
 	print("\nDrives: cruising, and the least possible time (the same way at top speed)")
 	for target in built.data.targets:
 		var least := roads.route_length(target["from"], target["to"], target["kinds"]) / MapRoads.TOP_SPEED
@@ -174,6 +186,13 @@ static func pass_line(found: Dictionary, words: MapFindings) -> String:
 		MapFindings.spot(found["at"]), "" if found["is_touching"] else ", where they are nearest, as they never cross",
 		MapFindings.of_several("the least", found["places"]),
 		" <- THE WRONG WAY UP" if room < 0.0 else " <- LESS THAN %.0f m" % PASS_ROOM_M if room < PASS_ROOM_M else ""]
+
+## One of MapRoads.level_crossings(), in words. A mark follows when the step is over LEVEL_STEP_M.
+static func level_line(found: Dictionary, words: MapFindings) -> String:
+	var step := snappedf(absf(found["trail_m"] - found["road_m"]), 0.1)
+	return "%s at %.1f m and %s at %.1f m: a step of %.1f m %s%s" % [words.road_name(found["trail"]), found["trail_m"],
+		words.road_name(found["road"]), found["road_m"], step, MapFindings.spot(found["at"]),
+		" <- MORE THAN %.1f m" % LEVEL_STEP_M if step > LEVEL_STEP_M else ""]
 
 func _depth(deepest: Dictionary) -> String:
 	if deepest["depth_m"] < 0.05:
