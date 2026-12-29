@@ -386,7 +386,7 @@ func test_a_place_a_target_runs_between_is_marked_and_named_at_every_zoom() -> v
 	# the places only close in. tools/mappage/try_page.mjs looks at what is laid.
 	var first := _page.find("const ends = data.places.filter((place) => place.ends_drive);")
 	assert_gt(first, 0, "the page picks them out")
-	assert_between(_page.find("fitTogether(spots, MOST_TRIES)"), first, _page.find("if (layers.rivers) {", first), "and names them before the rest")
+	assert_between(_page.find("names.forEach((k, n) => {"), first, _page.find("if (layers.rivers) {", first), "and names them before the rest")
 
 func test_a_target_with_no_way_is_embedded_as_no_way() -> void:
 	assert_null(_data_of(_write(_with_targets(), [], "targets.html"))["targets"][2]["drive"])

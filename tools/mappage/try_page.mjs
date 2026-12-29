@@ -71,14 +71,18 @@ function lossesToDrive(page) {
 }
 
 // What is wrong with the names of the two ends of the drive on the map, or "": each is there, on the map, and next to
-// its own dot but not on it, and they are apart.
+// its own dot but not on it, and they are apart. On a phone the map may be too small for a name to keep off the other
+// end's dot as well.
 function faultOfEnds(page) {
 	const labels = page.run(`labelsNow().filter((label) => label.ink === "route").map((label) => textBoxes(...toScreen(label.x, label.y),
 		label.width, label.lines.length * label.size * 1.12, 0)[0])`);
 	const dots = page.run("[trip.start, trip.end].map((place) => toScreen(...place.at))");
+	const half = page.run("END_DOT_ACROSS") / 2;
 	const [left, top, right, bottom] = page.run("[...toScreen(LEFT, TOP), ...toScreen(RIGHT, BOTTOM)]");
 	if (labels.length !== 2) return `${labels.length} of the two are named`;
 	if (meet(...labels)) return "their names meet";
+	const isOn = (box, [x, y]) => meet(box, [x - half, y - half, x + half, y + half]);
+	if (!page.run("isTouch") && (isOn(labels[0], dots[1]) || isOn(labels[1], dots[0]))) return "a name is on the other end's dot";
 	if (labels.some((box) => box[0] < left || box[1] < top || box[2] > right || box[3] > bottom)) return "a name leaves the map";
 	const gaps = labels.map((box, i) => Math.hypot(Math.max(box[0] - dots[i][0], 0, dots[i][0] - box[2]), Math.max(box[1] - dots[i][1], 0, dots[i][1] - box[3])));
 	return gaps.every((gap) => gap >= 10 && gap <= 16) ? "" : `the names are ${gaps.map(Math.round).join(" and ")} pixels from their dots`;

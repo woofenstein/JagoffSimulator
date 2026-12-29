@@ -49,7 +49,8 @@ const LAYOUTS = [
 	{ full: 11, other: 10, aside: 0.5 },
 ];
 const MOST_TRIES = 400;    // to find that room, for each of them
-const END_DOT = 20;    // pixels across the dot at an end of the drive that is shown
+const END_DOT = { radius: 8, line: 4 };    // pixels, of the dot at an end of the drive that is shown
+const END_DOT_ACROSS = 2 * END_DOT.radius + END_DOT.line;
 
 const colors = {};
 for (const name of ["table", "land", "water", "shore", "water-ink", "parkway", "parkway-edge", "boulevard", "boulevard-edge", "main",
@@ -467,10 +468,10 @@ function drawTripEnds() {
 		if (!place) continue;
 		const [x, y] = toScreen(...place.at);
 		ctx.beginPath();
-		ctx.arc(x, y, 8, 0, 2 * Math.PI);
+		ctx.arc(x, y, END_DOT.radius, 0, 2 * Math.PI);
 		ctx.fillStyle = place === trip.start ? "#ffffff" : colors.route;
 		ctx.strokeStyle = colors.route;
-		ctx.lineWidth = 4;
+		ctx.lineWidth = END_DOT.line;
 		ctx.fill();
 		ctx.stroke();
 	}
@@ -558,13 +559,13 @@ function labelsNow() {
 			const x = isHeld ? Math.min(Math.max(sideX, left + halfWidth), right - halfWidth) : sideX;
 			const y = isHeld ? Math.min(Math.max(sideY, top + halfHeight), bottom - halfHeight) : sideY;
 			return { label, x, y, box: boxesOf(label, x, y, 0)[0] };
-		}).filter(({ box }) => !boxesMeet([box], [dotBox(place.at, END_DOT)]));
+		}).filter(({ box }) => !boxesMeet([box], [dotBox(place.at, END_DOT_ACROSS)]));
 	};
 	// The ways to lay the labels of both ends. If need be one may hide the other end's dot, and on a map that is too
 	// small for that, run off its edge.
 	const waysOfEnds = () => {
 		const held = tripEnds.map((place) => endSpots(place, true));
-		const endDots = tripEnds.map((place) => dotBox(place.at, END_DOT));
+		const endDots = tripEnds.map((place) => dotBox(place.at, END_DOT_ACROSS));
 		const plain = held.map((spots) => spots.filter(({ box }) => !boxesMeet([box], endDots)));
 		return [plain, held, tripEnds.map((place) => endSpots(place, false))].map(clearChoices).find((ways) => ways.length);
 	};
@@ -655,19 +656,24 @@ function labelsNow() {
 		}
 		return null;
 	};
+	// How to lay these names and the drive's end labels: { endLabels, i, names, found }, of which `i` is the layout,
+	// `names` are those of `first` to lay now, and `found` is a spot for each, or null when there is not room for all.
 	// A drive may make the letters one size smaller. Its end labels go where that is enough for every name, over
 	// their dots if they can. Failing that the letters may be smaller still, and at last a name that the end labels
 	// leave none of its spots waits until the rest are laid.
-	const endWays = waysOfEnds();
-	let room = findRoom([[]], layoutNumbers, every);
-	if (room && tripEnds.length) {
-		const isNear = (i) => LAYOUTS[i].full >= LAYOUTS[room.i].full - 1;
-		const smaller = layoutNumbers.slice(room.i);
+	const chooseRoom = () => {
+		const endWays = waysOfEnds();
+		const tooFarOut = { endLabels: endWays[0], i: LAYOUTS.length - 1, names: every, found: null };
+		const withoutEnds = findRoom([[]], layoutNumbers, every);
+		if (!withoutEnds) return tooFarOut;
+		if (!tripEnds.length) return withoutEnds;
+		const isNear = (i) => LAYOUTS[i].full >= LAYOUTS[withoutEnds.i].full - 1;
+		const smaller = layoutNumbers.slice(withoutEnds.i);
 		const hasSpot = (k) => spotsPerLayout.some((perName) => clearOf(endWays[0], perName[k]).length > 0);
-		room = findRoom(endWays, smaller.filter(isNear), every) || findRoom(endWays, smaller.filter((i) => !isNear(i)), every)
-			|| findRoom(endWays.slice(0, 1), layoutNumbers, every.filter(hasSpot));
-	}
-	const { endLabels, i: layoutNumber, names, found } = room || { endLabels: endWays[0], i: LAYOUTS.length - 1, names: every };
+		return findRoom(endWays, smaller.filter(isNear), every) || findRoom(endWays, smaller.filter((i) => !isNear(i)), every)
+			|| findRoom(endWays.slice(0, 1), layoutNumbers, every.filter(hasSpot)) || tooFarOut;
+	};
+	const { endLabels, i: layoutNumber, names, found } = chooseRoom();
 	layout = LAYOUTS[layoutNumber];
 	const tryOne = (spots) => spots.some(({ label, x, y }) => tryAt(label, x, y, 0));
 	endLabels.forEach((spot) => tryOne([spot]));
