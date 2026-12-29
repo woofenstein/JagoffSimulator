@@ -1,0 +1,482 @@
+extends GutTest
+## Side streets: which way they run at a place, and how they are laid into a piece of ground. The ground is made up
+## in the test, about an origin at 40 N, 80 W where the warp changes nothing.
+
+const Rules := preload("res://test/helpers/street_rules.gd")
+const SMALL := "res://test/fixtures/map_small"
+const LAT := 40.0
+const LON := -80.0
+const RIVER_LEVEL := 216.0
+const FULL := Vector2(100.0, 70.0)
+
+# --- Making up ground ---
+
+## A closed ring round a box.
+func _box(middle: Vector2, size: Vector2) -> PackedVector2Array:
+	var half := size / 2.0
+	return PackedVector2Array([middle - half, middle + Vector2(half.x, -half.y), middle + half, middle + Vector2(-half.x, half.y), middle - half])
+
+## A unit arrow on a compass bearing: x east, y south.
+func _way(bearing_deg: float) -> Vector2:
+	return Vector2(sin(deg_to_rad(bearing_deg)), -cos(deg_to_rad(bearing_deg)))
+
+## A straight line through `through` on a bearing, `length` long.
+func _straight(through: Vector2, bearing_deg: float, length: float = 3000.0) -> PackedVector2Array:
+	return PackedVector2Array([through - _way(bearing_deg) * length / 2.0, through + _way(bearing_deg) * length / 2.0])
+
+## Level ground where the streets run on one bearing all over, with these roads.
+func _field(bearing_deg: float, share: float, roads: Array[PackedVector2Array]) -> MapStreetField:
+	var field := MapStreetField.new()
+	field.add_place(_box(Vector2.ZERO, Vector2(6000.0, 6000.0)), bearing_deg, share)
+	for road in roads:
+		field.add_road(road)
+	return field
+
+func _ground(outlines: Array[PackedVector2Array], seeds: Array[PackedVector2Array], field: MapStreetField, block: Vector2 = FULL) -> MapStreets.Ground:
+	var ground := MapStreets.Ground.new()
+	ground.outlines = outlines
+	ground.seeds = seeds
+	ground.field = field
+	ground.block = block
+	ground.most_pct = 25.0
+	return ground
+
+## Ground that rises towards a compass bearing all over, by `pct` metres in a hundred of the game.
+func _hillside(pct: float, up_bearing_deg: float) -> MapHeights:
+	var up := _way(up_bearing_deg)
+	# The game's ground is half as high as the real one, and the table holds whole metres.
+	var real := func(p: Vector2) -> float: return RIVER_LEVEL + 800.0 + 2.0 * pct / 100.0 * p.dot(up)
+	var step := 3
+	var half := roundi(0.02 * 3600.0 / step)
+	var side := 2 * half + 1
+	var bytes := PackedByteArray()
+	bytes.resize(side * side * 2)
+	for row in side:
+		for col in side:
+			bytes.encode_s16((row * side + col) * 2, roundi(real.call(
+				MapGeo.to_real(LAT + (half - row) * step / 3600.0, LON + (col - half) * step / 3600.0, LAT, LON))))
+	var edge := half * step / 3600.0
+	var ref := MapReference.from_tables({"heights": {"north": LAT + edge, "south": LAT - edge, "west": LON - edge, "east": LON + edge,
+		"step_arcsec": step, "cols": side, "rows": side}}, bytes)
+	var data := MapData.from_tables({"map": {
+		"origin": {"lat": LAT, "lon": LON, "source": "made up for the test"}, "river_level_real_m": RIVER_LEVEL,
+		"condense": {"centre_radius_real_m": 2000.0, "centre_factor": 1.0, "city_factor": 1.0,
+			"sectors": [{"bearing_deg": 0.0, "city_radius_real_m": 9000.0, "outer_factor": 1.0}]},
+		"anchors": [], "required_places": [], "targets": [], "links": [], "exceptions": []}}, ref)
+	assert_eq(data.errors, PackedStringArray())
+	var warp := MapWarp.make(data, ref)
+	assert_almost_eq(warp.to_game(Vector2(300.0, -200.0)), Vector2(300.0, -200.0), Vector2(0.001, 0.001), "the warp changes nothing here")
+	var heights := MapHeights.make(data, ref, warp, Rect2(-800.0, -800.0, 1600.0, 1600.0))
+	assert_almost_eq((heights.height_at(up * 100.0) - heights.height_at(up * -100.0)) / 2.0, pct, 0.5, "the hillside is as steep as asked")
+	return heights
+
+# --- Measuring ---
+
+## How far a direction is from a compass bearing or from across it, in degrees: 0 to 45.
+func _off(way: Vector2, bearing_deg: float) -> float:
+	var apart := fposmod(rad_to_deg(way.angle_to(_way(bearing_deg))), 90.0)
+	return minf(apart, 90.0 - apart)
+
+## How far a direction is from a line on a compass bearing, either way along it, in degrees: 0 to 90.
+func _off_line(way: Vector2, bearing_deg: float) -> float:
+	var apart := fposmod(rad_to_deg(way.angle_to(_way(bearing_deg))), 180.0)
+	return minf(apart, 180.0 - apart)
+
+func _length(lines: Array[PackedVector2Array]) -> float:
+	var total := 0.0
+	for line in lines:
+		total += MapGeo.polyline_length(line)
+	return total
+
+## The metres of street that a ground of this size holds when it is laid out in whole blocks.
+func _whole(square_metres: float, block: Vector2) -> float:
+	return square_metres * (1.0 / block.x + 1.0 / block.y)
+
+## The most that any stretch of any of the lines is off a bearing, or off across it.
+func _most_off(lines: Array[PackedVector2Array], bearing_deg: float) -> float:
+	var most := 0.0
+	for line in lines:
+		for i in range(1, line.size()):
+			if line[i].distance_to(line[i - 1]) >= 1.0:
+				most = maxf(most, _off(line[i] - line[i - 1], bearing_deg))
+	return most
+
+func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVector2Array], what: String) -> Rules:
+	var rules := Rules.new(streets, seeds)
+	var faults := rules.faults()
+	assert_eq(faults.size(), 0, "%s: %s" % [what, ", ".join(faults.slice(0, 6))])
+	return rules
+
+## Whether every place of every line is in one of the outlines, or no farther out than a street may go to meet a road.
+func _assert_inside(streets: Array[PackedVector2Array], outlines: Array[PackedVector2Array], what: String) -> void:
+	var outside := 0
+	for line in streets:
+		for p in MapGeo.resample(line, 5.0):
+			if not outlines.any(func(ring: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(p, ring)) \
+					and outlines.all(func(ring: PackedVector2Array) -> bool: return MapGeo.distance_to_polyline(p, ring) > MapStreets.EDGE_REACH_M + 0.01):
+				outside += 1
+	assert_eq(outside, 0, "%s: places outside the ground" % what)
+
+# --- Which way streets run ---
+
+func test_streets_run_on_the_bearing_of_their_neighborhood_or_across_it() -> void:
+	var field := MapStreetField.new()
+	field.add_place(_box(Vector2.ZERO, Vector2(400.0, 400.0)), 30.0, 0.8)
+	field.add_place(_box(Vector2(400.0, 0.0), Vector2(400.0, 400.0)), 75.0, 0.4)
+	assert_almost_eq(_off(field.direction(Vector2(50.0, -120.0)), 30.0), 0.0, 0.01)
+	assert_almost_eq(_off(field.direction(Vector2(350.0, 120.0)), 75.0), 0.0, 0.01)
+	assert_almost_eq(field.direction(Vector2(50.0, -120.0)).length(), 1.0, 0.0001)
+	assert_eq(field.direction(Vector2(50.0, 900.0)), Vector2.ZERO, "nothing pulls outside every neighborhood, on level ground far from a road")
+
+func test_a_road_pulls_streets_into_line_with_it_with_weight_2_at_its_line_and_none_from_80_m() -> void:
+	# The neighborhood runs north and east with weight 1, the road on a bearing of 30 degrees through the origin.
+	var field := _field(0.0, 1.0, [_straight(Vector2.ZERO, 30.0)])
+	var across := _way(120.0)
+	# Arrows at four times the angle: 1 at 0 degrees and 2 at 120 give one at 90, a quarter of which is 22.5.
+	assert_almost_eq(_off(field.direction(Vector2.ZERO), 22.5), 0.0, 0.05)
+	# Halfway out the road has weight 1: 1 at 0 and 1 at 120 give 60, a quarter of which is 15.
+	assert_almost_eq(_off(field.direction(across * 40.0), 15.0), 0.0, 0.05)
+	assert_almost_eq(_off(field.direction(across * -40.0), 15.0), 0.0, 0.05)
+	assert_almost_eq(_off(field.direction(across * 80.0), 0.0), 0.0, 0.05)
+	assert_almost_eq(_off(field.direction(across * 300.0), 0.0), 0.0, 0.05)
+	field.road_weight = 0.5
+	assert_almost_eq(_off(field.direction(Vector2.ZERO), 7.5), 0.0, 0.05, "the weight can be set: 1 at 0 and 0.5 at 120 give 30")
+
+func test_a_hillside_pulls_streets_along_it_from_10_percent_and_with_weight_2_from_25() -> void:
+	# The ground rises to the north, so the hillside's line runs east and west. The neighborhood is 20 degrees off it.
+	for case: Array in [[8.0, 20.0], [17.5, 10.0], [25.0, 20.0 / 3.0], [40.0, 20.0 / 3.0]]:
+		var field := _field(70.0, 1.0, [])
+		field.heights = _hillside(case[0], 0.0)
+		# At 17.5 % the hillside has weight 1: arrows of 1 at 0 and 1 at 80 degrees give 40, a quarter of which is 10
+		# off the hillside's line. From 25 % it has 2, which gives 26.4: 6.6 off.
+		assert_almost_eq(_off(field.direction(Vector2(40.0, 30.0)), 90.0), case[1], 1.5, "%s %%" % case[0])
+		assert_almost_eq(field.rise(Vector2(40.0, 30.0)).y, -case[0] / 100.0, 0.01, "it rises to the north")
+	var park := MapStreetField.new()
+	park.heights = _hillside(17.5, 0.0)
+	park.hill_weight = 3.0
+	assert_almost_eq(_off(park.direction(Vector2(40.0, 30.0)), 90.0), 0.0, 1.5, "with no neighborhood the hillside alone decides")
+	assert_almost_eq(park.height_at(Vector2(0.0, -100.0)) - park.height_at(Vector2.ZERO), 17.5, 0.5)
+
+## The small map with the streets of its places measured, changed by `change`, which gets the map file's tables.
+func _small(change: Callable) -> BuiltMap:
+	var files := {}
+	for file in MapData.FILES + MapData.OPTIONAL_FILES:
+		files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
+	var tables := {}
+	for file: String in MapReference.FILES + (["heights"] as Array[String]):
+		tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/reference/%s.json" % [SMALL, file]))
+	tables["patterns"] = {"source": "made up for the test", "items": [
+		{"id": "pt:Lower Hill", "of": "nb:Lower Hill", "bearing_deg": 70.0, "share": 0.5, "km": 9.0},
+		{"id": "pt:Upper Hill", "of": "nb:Upper Hill", "bearing_deg": 55.0, "share": 0.5, "km": 12.0}]}
+	change.call(files)
+	var ref := MapReference.from_tables(tables, FileAccess.get_file_as_bytes(SMALL + "/reference/heights.bin"))
+	var map := MapBuild.build_from(MapData.from_tables(files, ref), ref, false)
+	assert_eq(map.data.errors, PackedStringArray())
+	return map
+
+## The direction in the game of a compass bearing on the real ground at a real place.
+func _turned(map: BuiltMap, real: Vector2, bearing_deg: float) -> Vector2:
+	return map.warp.to_game(real + _way(bearing_deg) * 10.0) - map.warp.to_game(real - _way(bearing_deg) * 10.0)
+
+func _apart(a: Vector2, b: Vector2) -> float:
+	var apart := fposmod(rad_to_deg(a.angle_to(b)), 90.0)
+	return minf(apart, 90.0 - apart)
+
+func test_the_field_of_a_map_takes_each_members_measured_bearing_and_turns_it_as_the_warp_does() -> void:
+	var map := _small(func(_files: Dictionary) -> void: pass)
+	var field := MapStreetField.make(map)
+	# Both are members of one area, The Hill, and far from every road.
+	var lower := MapGeo.to_real(39.997, -79.98, LAT, LON) - Vector2(250.0, 0.0)
+	var upper := MapGeo.to_real(39.995, -79.9675, LAT, LON)
+	assert_almost_eq(_apart(field.direction(map.warp.to_game(lower)), _turned(map, lower, 70.0)), 0.0, 0.5)
+	assert_almost_eq(_apart(field.direction(map.warp.to_game(upper)), _turned(map, upper, 55.0)), 0.0, 0.5)
+	assert_gt(_apart(_turned(map, upper, 55.0), _way(55.0)), 3.0, "the warp does turn a bearing here, or the test would show nothing")
+	var downtown := MapGeo.to_real(40.003, -79.988, LAT, LON)
+	assert_eq(field.direction(map.warp.to_game(downtown + Vector2(0.0, 250.0))), Vector2.ZERO, "a place with no measured streets pulls nowhere")
+
+func test_a_bearing_given_by_hand_wins_over_the_measured_one_with_weight_1() -> void:
+	var by_hand := MapStreetField.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"bearing_deg": 48.0}))
+	var map := _small(func(files: Dictionary) -> void: files["areas"][3]["streets"] = {"bearing_deg": 48.0})
+	var upper := MapGeo.to_real(39.995, -79.9675, LAT, LON)
+	assert_almost_eq(_apart(by_hand.direction(map.warp.to_game(upper)), _turned(map, upper, 48.0)), 0.0, 0.5, "in every member of the area")
+	var lower := MapGeo.to_real(39.997, -79.98, LAT, LON) - Vector2(250.0, 0.0)
+	assert_almost_eq(_apart(by_hand.direction(map.warp.to_game(lower)), _turned(map, lower, 48.0)), 0.0, 0.5)
+	# An area drawn by hand has no measured streets: what the file gives is all there is.
+	var southview := MapGeo.to_real(39.968, -79.986, LAT, LON)
+	assert_almost_eq(_apart(MapStreetField.make(map).direction(map.warp.to_game(southview)), _turned(map, southview, 48.0)), 0.0, 0.5)
+	# Bridge Street runs north and south through Lower Hill. Beside it, a bearing by hand holds its own better
+	# against the road than the same bearing measured with a share of a half.
+	var measured := MapStreetField.make(_small(func(_files: Dictionary) -> void: pass))
+	var same := MapStreetField.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"bearing_deg": 70.0}))
+	var beside := map.warp.to_game(MapGeo.to_real(39.997, -79.98, LAT, LON) + Vector2(25.0, 0.0))
+	var real_beside := MapGeo.to_real(39.997, -79.98, LAT, LON) + Vector2(25.0, 0.0)
+	assert_gt(_apart(measured.direction(beside), _turned(map, real_beside, 70.0)), _apart(same.direction(beside), _turned(map, real_beside, 70.0)) + 1.0)
+
+func test_no_street_lines_up_with_a_parkway() -> void:
+	var map := _small(func(_files: Dictionary) -> void: pass)
+	var field := MapStreetField.make(map)
+	# On the north parkway in Upper Hill, more than 80 m from every other road.
+	var on_parkway := MapGeo.to_real(40.019, -79.97, LAT, LON)
+	assert_lt(MapGeo.distance_to_polyline(map.warp.to_game(on_parkway), map.roads.line(&"north_parkway")), 5.0)
+	assert_almost_eq(_apart(field.direction(map.warp.to_game(on_parkway)), _turned(map, on_parkway, 55.0)), 0.0, 0.5)
+
+func test_a_block_is_as_big_as_the_level_of_its_area_says_unless_the_file_gives_its_size() -> void:
+	var map := _small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"block_m": [130.0, 90.0]})
+	assert_eq(MapStreets.block_of(map.data.areas[0]), Vector2(100.0, 70.0), "full")
+	assert_eq(MapStreets.block_of(map.data.areas[2]), Vector2(120.0, 80.0), "recognizable")
+	assert_eq(MapStreets.block_of(map.data.areas[3]), Vector2(140.0, 100.0), "suburb")
+	assert_eq(MapStreets.block_of(map.data.areas[1]), Vector2(130.0, 90.0), "given by hand")
+
+# --- Laying ---
+
+## The streets of a level box of 800 by 600 m with one straight main street through its middle on the bearing.
+func _laid_on_the_level(bearing_deg: float, block: Vector2) -> Dictionary:
+	var main := _straight(Vector2.ZERO, bearing_deg)
+	var outline := _box(Vector2.ZERO, Vector2(800.0, 600.0))
+	var streets := MapStreets.lay(_ground([outline], [main], _field(bearing_deg, 1.0, [main]), block))
+	return {"streets": streets, "seeds": [main] as Array[PackedVector2Array], "outline": outline}
+
+func _assert_blocks(bearing_deg: float, block: Vector2) -> void:
+	var what := "bearing %s, blocks of %s" % [bearing_deg, block]
+	var laid := _laid_on_the_level(bearing_deg, block)
+	var streets: Array[PackedVector2Array] = laid["streets"]
+	assert_gt(_length(streets), 0.8 * _whole(800.0 * 600.0, block), "%s: the ground is filled" % what)
+	assert_lt(_most_off(streets, bearing_deg), 2.0, "%s: every street keeps to the bearing" % what)
+	var rules := _assert_no_faults(streets, laid["seeds"], what)
+	_assert_inside(streets, [laid["outline"]], what)
+	# Along the main street and the streets beside it, a cross street every block's length; along a cross street, a
+	# street every block's depth.
+	var wrong := PackedStringArray()
+	var counted := 0
+	for gap in rules.junctions[0].size() - 1:
+		counted += 1
+		if absf(rules.junctions[0][gap + 1] - rules.junctions[0][gap] - block.x) > 0.15 * block.x:
+			wrong.append("the main street: %.1f" % (rules.junctions[0][gap + 1] - rules.junctions[0][gap]))
+	for i in streets.size():
+		var is_along := _off_line(streets[i][streets[i].size() - 1] - streets[i][0], bearing_deg) < 45.0
+		for gap in rules.gaps(i):
+			counted += 1
+			if absf(gap - (block.x if is_along else block.y)) > 0.15 * (block.x if is_along else block.y):
+				wrong.append("street %d, %s: %.1f" % [i, "along" if is_along else "across", gap])
+	assert_gt(counted, 60, what)
+	assert_eq(wrong.size(), 0, "%s: blocks that are not within 15 %% of their size: %s" % [what, ", ".join(wrong.slice(0, 8))])
+
+func test_on_level_ground_streets_keep_to_the_bearing_and_blocks_to_their_size() -> void:
+	for bearing: float in [90.0, 0.0, 30.0, 65.0]:
+		_assert_blocks(bearing, FULL)
+
+func test_a_block_size_given_by_hand_is_the_size_of_the_blocks() -> void:
+	_assert_blocks(48.0, Vector2(130.0, 90.0))
+	_assert_blocks(90.0, Vector2(80.0, 50.0))
+
+func test_on_a_hillside_the_long_streets_keep_to_the_hillsides_line() -> void:
+	# The ground rises to the north by 20 %: the hillside's line runs east and west. The neighborhood's streets
+	# would run 30 degrees off it. The main street runs along the hillside, or straight up it.
+	var heights := _hillside(20.0, 0.0)
+	for main_bearing: float in [90.0, 0.0]:
+		var what := "main street on a bearing of %s" % main_bearing
+		var main := _straight(Vector2.ZERO, main_bearing)
+		var field := _field(60.0, 0.6, [main])
+		field.heights = heights
+		var outline := _box(Vector2.ZERO, Vector2(800.0, 600.0))
+		var streets := MapStreets.lay(_ground([outline], [main], field))
+		_assert_no_faults(streets, [main], what)
+		_assert_inside(streets, [outline], what)
+		assert_gt(_length(streets), 0.6 * _whole(800.0 * 600.0, FULL), "%s: the ground is filled" % what)
+		var long_m := 0.0
+		var most := 0.0
+		for line in streets:
+			if MapGeo.polyline_length(line) > 200.0:
+				long_m += MapGeo.polyline_length(line)
+				for i in range(1, line.size()):
+					if line[i].distance_to(line[i - 1]) >= 1.0:
+						most = maxf(most, _off_line(line[i] - line[i - 1], 90.0))
+		assert_lt(most, 20.0, "%s: no street over 200 m leaves the hillside's line by 20 degrees" % what)
+		assert_gt(long_m, 0.5 * _length(streets), "%s: most of the streets' length is in long streets" % what)
+		assert_lt(long_m, 0.9 * _length(streets), "%s: short streets climb from one long street to the next" % what)
+
+func test_no_street_climbs_more_steeply_than_the_ground_allows() -> void:
+	# The main street goes straight up a hillside of 30 %. Streets along the hillside are set out from it, and
+	# none from them, as they would climb like the main street.
+	var heights := _hillside(30.0, 0.0)
+	var main := _straight(Vector2.ZERO, 0.0)
+	var field := _field(90.0, 1.0, [main])
+	field.heights = heights
+	var streets := MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], [main], field))
+	var steepest := 0.0
+	for line in streets:
+		var places := MapGeo.resample(line, 10.0)
+		for i in range(1, places.size()):
+			if places[i].distance_to(places[i - 1]) > 5.0:
+				steepest = maxf(steepest, absf(heights.height_at(places[i]) - heights.height_at(places[i - 1])) / places[i].distance_to(places[i - 1]) * 100.0)
+	assert_lt(steepest, 26.0, "the ground allows 25 %, and straight up the hill it is 30")
+	assert_gt(_length(streets), 0.8 * 800.0 * 600.0 / FULL.y, "streets along the hillside are laid all the same, a block's depth apart")
+
+## A main street that comes from the west, bends at the origin by `bend_deg` to its right, and goes on.
+func _bent(bend_deg: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(-1200.0, 0.0), Vector2.ZERO, _way(90.0 + bend_deg) * 1200.0])
+
+func test_a_bent_main_street_makes_no_slivers() -> void:
+	for bend: float in [30.0, 15.0, 45.0, 60.0, -30.0, -75.0]:
+		for bearing: float in [90.0, 70.0]:
+			var what := "a bend of %s degrees, the neighborhood on a bearing of %s" % [bend, bearing]
+			var main := _bent(bend)
+			var outline := _box(Vector2.ZERO, Vector2(900.0, 800.0))
+			var streets := MapStreets.lay(_ground([outline], [main], _field(bearing, 0.8, [main])))
+			_assert_no_faults(streets, [main], what)
+			_assert_inside(streets, [outline], what)
+			assert_gt(_length(streets), 0.6 * _whole(900.0 * 800.0, FULL), "%s: the ground is filled" % what)
+
+func test_two_main_streets_that_meet_at_a_sharp_angle_make_no_slivers() -> void:
+	for angle: float in [25.0, 40.0, 70.0]:
+		var what := "main streets %s degrees apart" % angle
+		var seeds: Array[PackedVector2Array] = [_straight(Vector2.ZERO, 90.0), _straight(Vector2.ZERO, 90.0 + angle)]
+		var outline := _box(Vector2.ZERO, Vector2(900.0, 800.0))
+		var streets := MapStreets.lay(_ground([outline], seeds, _field(90.0, 0.8, seeds)))
+		_assert_no_faults(streets, seeds, what)
+		assert_gt(_length(streets), 0.5 * _whole(900.0 * 800.0, FULL), "%s: the ground is filled" % what)
+
+## Two neighborhoods side by side, the western one on a bearing of 90 degrees and the eastern one `apart_deg` off it.
+## Their outlines share the edge at x = 0, or leave `gap_m` between them there, or overlap by it when it is below 0.
+func _two_fields(apart_deg: float, gap_m: float, roads: Array[PackedVector2Array]) -> Dictionary:
+	var west := _box(Vector2(-250.0 - gap_m / 2.0, 0.0), Vector2(500.0, 700.0))
+	var east := _box(Vector2(250.0 + gap_m / 2.0, 0.0), Vector2(500.0, 700.0))
+	var field := MapStreetField.new()
+	field.add_place(west, 90.0, 0.8)
+	field.add_place(east, 90.0 + apart_deg, 0.8)
+	for road in roads:
+		field.add_road(road)
+	return {"west": west, "east": east, "field": field}
+
+## Main streets for two neighborhoods side by side: one through both, one in each, or one along their shared edge.
+func _mains(which: int) -> Array[PackedVector2Array]:
+	match which:
+		0:
+			return [_straight(Vector2(0.0, 30.0), 90.0)]
+		1:
+			return [_straight(Vector2(-260.0, 0.0), 0.0), _straight(Vector2(240.0, 0.0), 20.0)]
+		_:
+			return [_straight(Vector2.ZERO, 0.0)]
+
+func test_two_neighborhoods_in_one_ground_that_share_an_edge_make_no_slivers() -> void:
+	for apart: float in [40.0, 20.0, 45.0]:
+		for which in 3:
+			var what := "bearings %s degrees apart, main streets %d" % [apart, which]
+			var seeds := _mains(which)
+			var made := _two_fields(apart, 0.0, seeds)
+			var outlines: Array[PackedVector2Array] = [made["west"], made["east"]]
+			var streets := MapStreets.lay(_ground(outlines, seeds, made["field"]))
+			_assert_no_faults(streets, seeds, what)
+			_assert_inside(streets, outlines, what)
+			assert_gt(_length(streets), 0.6 * _whole(1000.0 * 700.0, FULL), "%s: the ground is filled" % what)
+
+func test_two_grounds_laid_in_turn_that_share_an_edge_make_no_slivers_across_it() -> void:
+	for apart: float in [40.0, 20.0]:
+		for gap: float in [0.0, 4.0, -4.0]:
+			for which in 3:
+				var what := "bearings %s degrees apart, %s m between the outlines, main streets %d" % [apart, gap, which]
+				var seeds := _mains(which)
+				var made := _two_fields(apart, gap, seeds)
+				var west := MapStreets.lay(_ground([made["west"]], seeds, made["field"]))
+				# The second ground is laid knowing the streets of the first, as it knows the roads.
+				var east := MapStreets.lay(_ground([made["east"]], seeds + west, made["field"]))
+				_assert_no_faults(west + east, seeds, what)
+				_assert_inside(west, [made["west"]], what + ", the western ground")
+				_assert_inside(east, [made["east"]], what + ", the eastern ground")
+				assert_gt(_length(west), 0.6 * _whole(500.0 * 700.0, FULL), "%s: the western ground is filled" % what)
+				assert_gt(_length(east), 0.5 * _whole(500.0 * 700.0, FULL), "%s: the eastern ground is filled" % what)
+
+func test_a_street_that_ends_at_the_edge_is_carried_on_in_the_ground_laid_next() -> void:
+	var seeds := _mains(1)
+	var made := _two_fields(0.0, 0.0, seeds)
+	var west := MapStreets.lay(_ground([made["west"]], seeds, made["field"]))
+	var east := MapStreets.lay(_ground([made["east"]], seeds + west, made["field"]))
+	var rules := Rules.new(west + east, seeds)
+	var carried := 0
+	var ended := 0
+	for i in west.size():
+		for at_start: bool in [true, false]:
+			var end := west[i][0] if at_start else west[i][west[i].size() - 1]
+			if absf(end.x) < 1.0:
+				ended += 1
+				carried += 0 if rules.is_free(i, at_start) else 1
+	assert_gt(ended, 5, "streets of the western ground end at the shared edge")
+	assert_eq(carried, ended, "and each of them is met there by a street of the eastern ground")
+
+func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
+	var main := _straight(Vector2.ZERO, 90.0)
+	var park := _box(Vector2(150.0, -180.0), Vector2(260.0, 170.0))
+	var parkway := PackedVector2Array([Vector2(-420.0, 330.0), Vector2(-100.0, 120.0), Vector2(420.0, 160.0)])
+	var ground := _ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], [main], _field(90.0, 1.0, [main]))
+	ground.keep_out = [park, parkway]
+	var streets := MapStreets.lay(ground)
+	var in_park := 0
+	var crossings := 0
+	for line in streets:
+		for p in MapGeo.resample(line, 5.0):
+			in_park += 1 if Geometry2D.is_point_in_polygon(p, park) else 0
+		for i in range(1, line.size()):
+			for k in range(1, parkway.size()):
+				crossings += 1 if Geometry2D.segment_intersects_segment(line[i - 1], line[i], parkway[k - 1], parkway[k]) != null else 0
+			for k in range(1, park.size()):
+				crossings += 1 if Geometry2D.segment_intersects_segment(line[i - 1], line[i], park[k - 1], park[k]) != null else 0
+	assert_eq(in_park, 0, "no street in the closed ring")
+	assert_eq(crossings, 0, "no street over the open line or the ring's edge")
+	_assert_no_faults(streets, [main], "with a park and a parkway")
+	assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0 - 260.0 * 170.0, FULL), "the rest of the ground is filled")
+
+func test_a_street_has_a_point_wherever_it_meets_another_and_ends_on_what_it_meets() -> void:
+	var seeds: Array[PackedVector2Array] = [_bent(30.0)]
+	var streets := MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(900.0, 800.0))], seeds, _field(70.0, 0.8, seeds)))
+	var rules := Rules.new(streets, seeds)
+	var without := 0
+	var junctions := 0
+	for i in streets.size():
+		var along := PackedFloat32Array([0.0])
+		for k in range(1, streets[i].size()):
+			along.append(along[k - 1] + streets[i][k - 1].distance_to(streets[i][k]))
+		for metres in rules.junctions[seeds.size() + i]:
+			junctions += 1
+			var nearest := INF
+			for at in along:
+				nearest = minf(nearest, absf(at - metres))
+			without += 1 if nearest > 0.01 else 0
+	assert_gt(junctions, 100)
+	assert_eq(without, 0, "junctions of a street that are not at one of its points")
+
+func test_a_road_just_outside_the_ground_still_has_streets_set_out_from_it() -> void:
+	# The outline's northern edge is 6 m south of the road, as where two outlines do not quite meet on a road.
+	var main := _straight(Vector2(0.0, -306.0), 90.0)
+	var outline := _box(Vector2.ZERO, Vector2(800.0, 600.0))
+	var streets := MapStreets.lay(_ground([outline], [main], _field(90.0, 1.0, [main])))
+	var rules := _assert_no_faults(streets, [main], "a road 6 m outside")
+	assert_gt(rules.junctions[0].size(), 5, "cross streets start on the road")
+	assert_gt(_length(streets), 0.8 * _whole(800.0 * 600.0, FULL))
+	_assert_inside(streets, [outline], "a road 6 m outside")
+
+func test_ground_with_no_seed_in_reach_gets_no_streets() -> void:
+	var far := _straight(Vector2(0.0, -2000.0), 90.0)
+	assert_eq(MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], [far], _field(90.0, 1.0, [far]))).size(), 0)
+	assert_eq(MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], [], _field(90.0, 1.0, []))).size(), 0)
+
+func test_the_same_ground_laid_twice_gives_the_same_streets() -> void:
+	var heights := _hillside(14.0, 20.0)
+	var laid: Array = []
+	for time in 2:
+		var seeds: Array[PackedVector2Array] = [_bent(30.0), _straight(Vector2(200.0, 0.0), 10.0)]
+		var made := _two_fields(40.0, 0.0, seeds)
+		made["field"].heights = heights
+		laid.append(MapStreets.lay(_ground([made["west"], made["east"]], seeds, made["field"])))
+	assert_gt(laid[0].size(), 20)
+	assert_eq(laid[0], laid[1])
+
+func test_a_square_kilometre_is_laid_in_a_few_seconds() -> void:
+	var seeds: Array[PackedVector2Array] = [_bent(20.0), _straight(Vector2(100.0, 0.0), 5.0)]
+	var field := _field(80.0, 0.7, seeds)
+	field.heights = _hillside(6.0, 40.0)
+	var started := Time.get_ticks_msec()
+	var streets := MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(1000.0, 1000.0))], seeds, field))
+	var seconds := (Time.get_ticks_msec() - started) / 1000.0
+	gut.p("a square kilometre: %d streets, %.0f m, %.2f s" % [streets.size(), _length(streets), seconds])
+	assert_gt(_length(streets), 0.6 * _whole(1000.0 * 1000.0, FULL))
+	assert_lt(seconds, 6.0, "the city is 16 of these, and the whole map may take 120 s")
