@@ -239,7 +239,6 @@
 	"exceptions": [
 		{"check": "room", "entry": "highland_park", "reason": "North Highland Avenue is the street a local means by Highland Park's main street, and the part of it inside the neighborhood, about three quarters of a mile in reality, comes out shorter than 400 m on this map; Stanton Avenue close by is longer but runs along the neighborhood's edge.", "limit": 325.9},
 		{"check": "targets", "entry": "downtown_centre > highland_park_entrance", "reason": "The East End is drawn large enough to give Shadyside and East Liberty room for their main streets, which makes the drive out to Highland Park longer than three minutes.", "limit": 231.6},
-		{"check": "local_streets", "entry": "east_hills", "reason": "The hill south and east of Frankstown Avenue is gentle enough for streets on top. But the hillsides below it are in part steeper than 35 %, and no side street on this map is laid over ground that steep, so none gets up to it.", "limit": 0.32},
-		{"check": "local_streets", "entry": "millvale", "reason": "Most of what has no streets is the narrow upper valley, past the north end of Grant Avenue. The suburb's blocks, 140 by 100 m, are too big for it, so no street gets far up it; blocks of 60 by 70 m would fill it. The rest is a strip by the river on the far side of Route 28.", "limit": 0.61}
+		{"check": "local_streets", "entry": "east_hills", "reason": "The hill south and east of Frankstown Avenue is gentle enough for streets on top. But the hillsides below it are in part steeper than 35 %, and no side street on this map is laid over ground that steep, so none gets up to it.", "limit": 0.32}
 	]
 }

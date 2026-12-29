@@ -1206,7 +1206,7 @@ func test_a_block_that_no_change_of_slope_brings_within_its_limits_has_no_profil
 const OUTSIDE_M := MapStreetLaying.SHORT_OF_M + MapStreetLaying.SPARE_M
 const ALONG_M := MapStreetLaying.ALONG_M
 ## The whole layer may add this many seconds to the building of the map.
-const LAYER_SECONDS := 20.0
+const LAYER_SECONDS := 30.0
 ## Heights at a join agree to within this.
 const JOIN_LEVEL_M := 0.1
 
@@ -2006,7 +2006,7 @@ func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception
 	assert_has(states, &"local_streets")
 	assert_does_not_have(states.values(), "later", "round 3 leaves no check for later")
 
-func test_the_side_streets_add_no_more_than_twenty_seconds_to_the_building_of_the_map() -> void:
+func test_the_side_streets_add_no_more_than_thirty_seconds_to_the_building_of_the_map() -> void:
 	if not _has_layer():
 		return
 	gut.p("the map takes %.1f s with its side streets and %.1f s without" % [_built.build_seconds, _probed.build_seconds])

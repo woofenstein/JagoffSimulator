@@ -67,7 +67,7 @@
 	{"id": "mt_lebanon", "name": "Mt. Lebanon", "level": "suburb", "members": ["mu:Mount Lebanon"], "centre": "mt_lebanon_centre", "main_street": "washington_rd"},
 	{"id": "green_tree", "name": "Green Tree", "level": "suburb", "members": ["mu:Green Tree"], "centre": "green_tree_centre", "main_street": "route_121"},
 	{"id": "homestead", "name": "Homestead", "level": "suburb", "members": ["mu:Homestead"], "centre": "homestead_centre", "main_street": "route_837", "streets": {"block_m": [100, 70]}},
-	{"id": "millvale", "name": "Millvale", "level": "suburb", "members": ["mu:Millvale"], "centre": "millvale_centre", "main_street": "grant_ave"},
+	{"id": "millvale", "name": "Millvale", "level": "suburb", "members": ["mu:Millvale"], "centre": "millvale_centre", "main_street": "grant_ave", "streets": {"block_m": [60, 70]}},
 	{"id": "sharpsburg", "name": "Sharpsburg", "level": "suburb", "members": ["mu:Sharpsburg"], "centre": "sharpsburg_centre", "main_street": "main_st_sharpsburg"},
 	{"id": "aspinwall", "name": "Aspinwall", "level": "suburb", "members": ["mu:Aspinwall"], "centre": "aspinwall_centre", "main_street": "freeport_rd"},
 	{"id": "monroeville", "name": "Monroeville", "level": "suburb", "members": ["mu:Monroeville"], "centre": "monroeville_centre", "main_street": "william_penn_hwy", "streets": {"block_m": [120, 100]}},
