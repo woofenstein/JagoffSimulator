@@ -300,6 +300,12 @@ func test_a_trail_is_on_the_page_and_no_drive_takes_it() -> void:
 	assert_lt(_farthest_off(built.roads.roads[6].line, _line(trail["line"])), 1.0)
 	assert_false(data["pieces"].any(func(piece: Array) -> bool: return data["roads"][piece[0]]["kind"] == "trail"))
 
+func test_a_landmark_that_lies_aslant_is_drawn_turned_to_the_nearest_side_of_the_map() -> void:
+	for case: Array in [[77.0, [40.0, 30.0]], [166.0, [30.0, 40.0]], [270.0, [40.0, 30.0]], [340.0, [30.0, 40.0]]]:
+		_files["landmarks"][0].merge({"kind": "stadium", "footprint_m": [40.0, 30.0], "bearing_deg": case[0]}, true)
+		var landmarks: Array = _data_of(_write(_built(), [], "aslant.html"))["landmarks"]
+		assert_eq(landmarks[0]["footprint"], case[1], "bearing %s" % case[0])
+
 func test_the_page_holds_no_more_of_a_ground_or_a_landmark_than_it_shows() -> void:
 	for ground: Dictionary in _data["grounds"]:
 		assert_eq(ground.keys(), ["at", "kind", "name", "rings"])

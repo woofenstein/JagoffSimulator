@@ -262,13 +262,15 @@ static func _well_inside(ring: PackedVector2Array) -> Variant:
 					best = [int(p.x), int(p.y)]
 	return best
 
-## `at` is the middle of the footprint. The page draws no landmark aslant yet, so `footprint` is the size of the box
-## round it: metres from west to east and from north to south.
+## `at` is the middle of the footprint, which is metres from west to east and from north to south. The page draws no
+## landmark aslant, so one that lies so is given as if turned to the nearest of the two.
 static func _landmarks(built: BuiltMap) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for landmark in built.data.landmarks:
 		var at: Vector2 = built.landmarks_game[landmark["id"]]
-		var size := _box_of(MapGroundChecks.footprint(at, landmark["footprint_m"], landmark["bearing_deg"])).size.snappedf(UNIT_M)
+		var size: Vector2 = landmark["footprint_m"]
+		if absf(cos(deg_to_rad(landmark["bearing_deg"]))) > absf(sin(deg_to_rad(landmark["bearing_deg"]))):
+			size = Vector2(size.y, size.x)
 		out.append({"name": landmark["name"], "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)], "footprint": [size.x, size.y]})
 	return out
 
