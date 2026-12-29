@@ -1,0 +1,313 @@
+extends GutTest
+## The owner's notes on the round 1 drawing (docs/stage2a-markup.md), as the real map file answers them. One test or
+## more for each note, named for it.
+
+const DIR := "res://data/map"
+const NAMES := "res://data/names.json"
+## Places for these tests to drive between, as [latitude, longitude]. Each is on the road it is named for.
+const PROBES: Dictionary = {
+	"on_stanton_ave": [40.469869, -79.921578],
+	"lake_dr_far_end": [40.48463, -79.920069],
+	"reservoir_dr_far_side": [40.484539, -79.915252],
+	"reservoir_dr_west_side": [40.481455, -79.916912],
+	"reservoir_dr_east_side": [40.480761, -79.912464],
+}
+## The zoo keeps this far from every road a car may use, in metres of the game.
+const ZOO_CLEAR_M := 15.0
+## Along an outline, places are looked at no farther apart than this.
+const STEP_M := 5.0
+
+var _built: BuiltMap
+var _probed: BuiltMap    # the same map with PROBES among its anchors, and no heights
+
+func before_all() -> void:
+	_built = MapBuild.build(DIR)
+	var tables := {}
+	for file: String in MapData.FILES + MapData.OPTIONAL_FILES:
+		if FileAccess.file_exists("%s/%s.json" % [DIR, file]):
+			tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [DIR, file]))
+	for id: String in PROBES:
+		tables["map"]["anchors"].append({"id": id, "name": id, "kind": "landmark", "ref": "hand", "real": PROBES[id], "height_real_m": 0.0,
+			"source": "hand: a place for a test to drive to", "routable": true})
+	_probed = MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref, false)
+
+## False, with the test failed, when the map did not load: nothing else can then be looked at.
+func _is_loaded() -> bool:
+	if _built.data.errors.is_empty() and _probed.data.errors.is_empty() and _built.warp != null:
+		return true
+	fail_test("the map file did not load: %s" % ", ".join((_built.data.errors + _probed.data.errors).slice(0, 5)))
+	return false
+
+## The entry with this id, or one with nothing in it and the test failed.
+func _entry(list: Array[Dictionary], id: StringName, what: String) -> Dictionary:
+	for entry in list:
+		if entry["id"] == id:
+			return entry
+	fail_test("there is no %s %s" % [what, id])
+	return {}
+
+func _road(id: StringName) -> Dictionary:
+	return _entry(_built.data.roads, id, "road")
+
+func _ground(id: StringName) -> Dictionary:
+	return _entry(_built.data.grounds, id, "ground")
+
+## The roads a car takes from one probe or anchor to another, in order.
+func _way(from: StringName, to: StringName) -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for leg in _probed.roads.legs(from, to):
+		ids.append(leg.road.id)
+	return ids
+
+## Places no more than STEP_M apart all along a line, its points among them.
+func _along(line: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(1, line.size()):
+		var steps := maxi(ceili(line[i - 1].distance_to(line[i]) / STEP_M), 1)
+		for k in steps:
+			out.append(line[i - 1].lerp(line[i], float(k) / steps))
+	out.append(line[line.size() - 1])
+	return out
+
+## The least distance between two lines that do not cross.
+func _gap(a: PackedVector2Array, b: PackedVector2Array) -> float:
+	var least := INF
+	for p in _along(a):
+		least = minf(least, MapGeo.distance_to_polyline(p, b))
+	for p in _along(b):
+		least = minf(least, MapGeo.distance_to_polyline(p, a))
+	return least
+
+func _name_of(parody: String) -> Dictionary:
+	for entry: Dictionary in JSON.parse_string(FileAccess.get_file_as_string(NAMES)):
+		if entry["id"] == parody:
+			return entry
+	fail_test("names.json has no %s" % parody)
+	return {}
+
+func test_the_map_file_loads_with_no_errors() -> void:
+	assert_eq(_built.data.errors, PackedStringArray())
+	assert_eq(_probed.data.errors, PackedStringArray())
+
+# --- Note 1: Stanton Avenue continues onto Lake Drive, which loops round the back of the park and behind the zoo ---
+
+func test_note_1_lake_drive_is_a_local_road_on_the_whole_of_its_census_line() -> void:
+	if not _is_loaded():
+		return
+	var road := _road(&"lake_dr")
+	if road.is_empty():
+		return
+	assert_eq(road["name"], "Lake Drive")
+	assert_eq(road["kind"], &"local")
+	assert_string_starts_with(road["source"], "road:lake-dr")
+	var row := _built.ref.line_real(&"road:lake-dr")
+	var points: PackedVector2Array = road["points_real"]
+	assert_lt(points[0].distance_to(row[0]), 0.5, "metres from the row's north end")
+	assert_lt(points[points.size() - 1].distance_to(row[row.size() - 1]), 0.5, "metres from the row's south end")
+	assert_almost_eq(MapGeo.polyline_length(points), MapGeo.polyline_length(row), 1.0, "metres long")
+
+func test_note_1_a_car_can_drive_from_stanton_avenue_onto_lake_drive_to_its_far_end() -> void:
+	if not _is_loaded() or _road(&"lake_dr").is_empty():
+		return
+	assert_eq(_way(&"on_stanton_ave", &"lake_dr_far_end"), [&"stanton_ave", &"lake_dr"] as Array[StringName])
+	assert_eq(_way(&"lake_dr_far_end", &"on_stanton_ave"), [&"lake_dr", &"stanton_ave"] as Array[StringName])
+	var legs := _probed.roads.legs(&"on_stanton_ave", &"lake_dr_far_end")
+	if legs.size() != 2:
+		return
+	assert_almost_eq(legs[0].to_m, legs[0].road.length(), 0.5, "it leaves Stanton Avenue where that ends")
+	var far_end := _probed.warp.to_game(_probed.data.real_of(&"lake_dr_far_end"))
+	assert_lt(legs[1].road.at(legs[1].to_m).distance_to(far_end), 1.0, "metres from Lake Drive's far end, where the drive stops")
+	assert_almost_eq(absf(legs[1].to_m - legs[1].from_m), legs[1].road.length(), 0.5, "the whole of Lake Drive is driven")
+
+func test_note_1_lake_drive_ends_within_150_m_of_the_zoo() -> void:
+	if not _is_loaded() or _road(&"lake_dr").is_empty() or _ground(&"zoo").is_empty():
+		return
+	var far_end: Vector2 = _road(&"lake_dr")["points_real"][0]
+	var zoo: PackedVector2Array = _ground(&"zoo")["outline_real"]
+	assert_lt(MapGeo.distance_to_polyline(far_end, zoo), 150.0, "real metres from Lake Drive's far end to the zoo")
+	assert_false(MapGeo.point_in_polygon(far_end, zoo), "Lake Drive runs behind the zoo, not into it")
+
+# --- Note 2: Reservoir Drive is a small loop at the end of Highland Avenue, round the reservoir ---
+
+func test_note_2_reservoir_drive_is_two_halves_that_share_both_ends() -> void:
+	if not _is_loaded():
+		return
+	var west := _road(&"reservoir_dr_west")
+	var east := _road(&"reservoir_dr_east")
+	if west.is_empty() or east.is_empty():
+		return
+	var avenue := _built.ref.line_real(&"road:north-highland-ave")
+	var avenue_end := avenue[avenue.size() - 1]
+	var row := _built.ref.line_real(&"road:reservoir-dr")
+	var far_side := avenue_end
+	for p in row:
+		if p.distance_to(avenue_end) > far_side.distance_to(avenue_end):
+			far_side = p
+	var total := 0.0
+	for half: Dictionary in [west, east]:
+		var points: PackedVector2Array = half["points_real"]
+		assert_eq(half["name"], "Reservoir Drive", str(half["id"]))
+		assert_eq(half["kind"], &"local", str(half["id"]))
+		assert_string_starts_with(half["source"], "road:reservoir-dr")
+		assert_lt(points[0].distance_to(avenue_end), 0.5, "%s: metres from the end of North Highland Avenue to its start" % half["id"])
+		assert_lt(points[points.size() - 1].distance_to(far_side), 0.5, "%s: metres from the point opposite to its end" % half["id"])
+		total += MapGeo.polyline_length(points)
+	assert_almost_eq(total, MapGeo.polyline_length(row), 1.0, "metres round the loop")
+	var west_line: PackedVector2Array = west["points_real"]
+	var east_line: PackedVector2Array = east["points_real"]
+	assert_lt(west_line[1].x, east_line[1].x, "the west half sets off to the west of the east half")
+
+func test_note_2_north_highland_avenue_runs_on_to_both_halves() -> void:
+	if not _is_loaded() or _road(&"reservoir_dr_west").is_empty() or _road(&"reservoir_dr_east").is_empty():
+		return
+	assert_eq(_way(&"highland_park_centre", &"reservoir_dr_west_side"), [&"north_highland_ave", &"reservoir_dr_west"] as Array[StringName])
+	assert_eq(_way(&"highland_park_centre", &"reservoir_dr_east_side"), [&"north_highland_ave", &"reservoir_dr_east"] as Array[StringName])
+
+## A loop is two roads, and a car goes round it by whichever side is shorter: no way between two places on it is
+## longer than half the loop.
+func test_note_2_a_car_goes_round_the_loop_by_the_shorter_side() -> void:
+	if not _is_loaded() or _road(&"reservoir_dr_west").is_empty() or _road(&"reservoir_dr_east").is_empty():
+		return
+	var around := _probed.roads.line(&"reservoir_dr_west")
+	var half := (MapGeo.polyline_length(around) + MapGeo.polyline_length(_probed.roads.line(&"reservoir_dr_east"))) / 2.0
+	var places: Array[StringName] = [&"highland_park_entrance", &"reservoir_dr_west_side", &"reservoir_dr_far_side", &"reservoir_dr_east_side"]
+	var local: Array[StringName] = [&"local"]
+	for from in places:
+		for to in places:
+			if from == to:
+				continue
+			var length := _probed.roads.route_length(from, to, local)
+			assert_true(is_finite(length), "there is a way from %s to %s" % [from, to])
+			assert_lte(length, half + 1.0, "metres from %s to %s, and half the loop is %.0f" % [from, to, half])
+	# From the west side to the east side it is past the avenue's end, which is nearer than the far side.
+	assert_eq(_way(&"reservoir_dr_west_side", &"reservoir_dr_east_side"), [&"reservoir_dr_west", &"reservoir_dr_east"] as Array[StringName])
+	var by_the_avenue := _probed.roads.legs(&"reservoir_dr_west_side", &"reservoir_dr_east_side")
+	if by_the_avenue.size() == 2:
+		assert_almost_eq(by_the_avenue[0].to_m, 0.0, 0.5, "metres along the west half where the car leaves it")
+
+func test_note_2_the_reservoir_is_a_basin_wholly_inside_the_loop() -> void:
+	if not _is_loaded() or _road(&"reservoir_dr_west").is_empty() or _road(&"reservoir_dr_east").is_empty():
+		return
+	var ground := _ground(&"highland_park_reservoir")
+	if ground.is_empty():
+		return
+	assert_eq(ground["name"], "Highland Park Reservoir")
+	assert_eq(ground["kind"], &"basin")
+	assert_eq(ground["ref"], &"lm:highland-park-reservoir")
+	var loop := _built.roads.line(&"reservoir_dr_west")
+	var back := _built.roads.line(&"reservoir_dr_east")
+	back.reverse()
+	loop.append_array(back)
+	var outside := 0
+	for p in _along(_built.grounds_game[&"highland_park_reservoir"]):
+		outside += int(not MapGeo.point_in_polygon(p, loop))
+	assert_eq(outside, 0, "places on the reservoir's outline that are outside Reservoir Drive")
+	assert_gt(_gap(_built.grounds_game[&"highland_park_reservoir"], loop), 2.0, "metres in the game between the water and the drive")
+
+func test_note_2_highland_park_is_a_park_with_its_census_outline() -> void:
+	if not _is_loaded():
+		return
+	var ground := _ground(&"highland_park")
+	if ground.is_empty():
+		return
+	assert_eq(ground["name"], "Highland Park")
+	assert_eq(ground["kind"], &"park")
+	assert_eq(ground["ref"], &"lm:highland-park")
+
+# --- Note 3: the zoo is around square V13, near Morningside ---
+
+func test_note_3_the_zoo_is_drawn_by_hand_and_shows_its_made_up_name() -> void:
+	if not _is_loaded():
+		return
+	var zoo := _ground(&"zoo")
+	if zoo.is_empty():
+		return
+	assert_eq(zoo["kind"], &"zoo")
+	assert_eq(zoo["parody"], &"zoo")
+	assert_eq(zoo["name"], _name_of("zoo").get("name"), "the name shown is the one in names.json")
+	assert_eq(zoo["ref"], &"", "its outline is drawn by hand")
+	assert_string_starts_with(zoo["source"], "hand: the owner's round 1 notes 1 and 3")
+
+func test_note_3_the_zoo_is_in_the_north_west_of_highland_park_between_lake_drive_and_butler_street() -> void:
+	if not _is_loaded() or _ground(&"zoo").is_empty() or _road(&"lake_dr").is_empty():
+		return
+	var zoo: PackedVector2Array = _ground(&"zoo")["outline_real"]
+	var park := _built.ref.line_real(&"lm:highland-park")
+	var outside := 0
+	var wet := 0
+	var middle := Vector2.ZERO
+	for p in _along(zoo):
+		outside += int(not MapGeo.point_in_polygon(p, park))
+		wet += int(_built.ref.is_water(p))
+		middle += p / _along(zoo).size()
+	assert_eq(outside, 0, "places on the zoo's outline that are outside Highland Park")
+	assert_eq(wet, 0, "places on the zoo's outline that are in the water")
+	var park_middle := _built.ref.real(&"lm:highland-park")
+	assert_lt(middle.x, park_middle.x - 300.0, "it is in the west of the park")
+	assert_lt(middle.y, park_middle.y - 300.0, "it is in the north of the park")
+	assert_lt(_gap(zoo, _road(&"lake_dr")["points_real"]), 150.0, "real metres to Lake Drive")
+	assert_lt(_gap(zoo, _road(&"butler_st")["points_real"]), 150.0, "real metres to Butler Street")
+	# The square of the owner's note, V13 on the page: 2500 to 3000 m east of the origin and 1500 to 2000 m north.
+	var in_square := 0
+	for p in _built.grounds_game[&"zoo"]:
+		in_square += int(Rect2(2500.0, -2000.0, 500.0, 500.0).has_point(p))
+	assert_gt(in_square, 0, "corners of the zoo in square V13")
+
+func test_note_3_the_zoo_is_clear_of_every_road() -> void:
+	if not _is_loaded() or _ground(&"zoo").is_empty():
+		return
+	var zoo: PackedVector2Array = _built.grounds_game[&"zoo"]
+	for road in _built.roads.roads:
+		if not MapRoads.CAR_KINDS.has(road.kind):
+			continue
+		var inside := 0
+		for p in road.line:
+			inside += int(MapGeo.point_in_polygon(p, zoo))
+		assert_eq(inside, 0, "points of %s inside the zoo" % road.id)
+		if inside == 0:
+			assert_gt(_gap(zoo, road.line), ZOO_CLEAR_M, "metres in the game between the zoo and %s" % road.id)
+
+func test_note_3_the_park_entrance_stays_the_end_of_the_drive() -> void:
+	if not _is_loaded():
+		return
+	var avenue := _built.ref.line_real(&"road:north-highland-ave")
+	assert_lt(_built.data.real_of(&"highland_park_entrance").distance_to(avenue[avenue.size() - 1]), 0.5, "metres from the avenue's north end")
+	assert_eq(_built.data.targets[0]["to"], &"highland_park_entrance")
+	var main: Array[StringName] = [&"main"]
+	for kinds: Array[StringName] in [main, [] as Array[StringName]]:
+		var legs := _built.roads.legs(&"downtown_centre", &"highland_park_entrance", kinds)
+		assert_false(legs.is_empty(), "there is a way")
+		if not legs.is_empty():
+			assert_eq(legs[legs.size() - 1].road.id, &"north_highland_ave", "the drive ends on the avenue, not on a road of the park")
+	assert_true(_built.data.roads.any(func(road: Dictionary) -> bool: return road["id"] == &"reservoir_dr_west"), "Reservoir Drive is there to choose")
+
+func test_the_zoo_has_the_first_name_put_to_the_owner_until_the_owner_chooses() -> void:
+	var zoo := _name_of("zoo")
+	assert_eq(zoo.get("name"), "The Yinzoo")
+	assert_eq(zoo.get("status"), "candidate")
+
+# --- All the notes together ---
+
+## The page's box is the map's extent, which takes no account of grounds or landmarks.
+func test_every_ground_and_landmark_lies_inside_the_page_s_box() -> void:
+	if not _is_loaded():
+		return
+	assert_gt(_built.data.grounds.size(), 0, "grounds")
+	for ground in _built.data.grounds:
+		for p in _built.grounds_game[ground["id"]]:
+			if not _built.extent.has_point(p):
+				fail_test("%s reaches outside the box at (%.0f, %.0f)" % [ground["id"], p.x, p.y])
+				break
+	for landmark in _built.data.landmarks:
+		for p in MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"]):
+			assert_true(_built.extent.has_point(p), "%s is inside the box" % landmark["id"])
+
+func test_every_check_of_round_2_passes_or_is_a_listed_exception() -> void:
+	if not _is_loaded():
+		return
+	var states := {}
+	for result in MapChecks.run(_built, 2):
+		states[result["id"]] = result["state"]
+		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
+	for id: StringName in [&"reachable", &"slopes", &"crossings", &"dry", &"landmarks_dry"]:
+		assert_eq(states.get(id), "pass", str(id))

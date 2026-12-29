@@ -15,5 +15,6 @@
 	{"id": "transit_agency", "real_kind": "Transit agency", "name": "Port Atrocity", "status": "candidate"},
 	{"id": "diner_chain", "real_kind": "Diner chain", "name": "Eat'n Dash", "status": "candidate"},
 	{"id": "convenience_chain", "real_kind": "Convenience chain", "name": "Sheesh", "status": "candidate"},
-	{"id": "tv_news", "real_kind": "TV news", "name": "KDOA-TV", "status": "candidate"}
+	{"id": "tv_news", "real_kind": "TV news", "name": "KDOA-TV", "status": "candidate"},
+	{"id": "zoo", "real_kind": "Zoo", "name": "The Yinzoo", "status": "candidate"}
 ]
