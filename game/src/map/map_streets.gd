@@ -2,8 +2,9 @@ class_name MapStreets
 extends RefCounted
 ## The side streets of the map: a layer of its own, which the roads drawn by hand and the drive times know nothing of.
 ## lay() fills one piece of ground with streets. They grow outward from the roads and streets that are there already,
-## the seeds: cross streets are set out from them at right angles, a block's length apart, then streets along them a
-## block's depth apart, and each follows the direction of the ground's field until it can go no farther.
+## the seeds: cross streets are set out from them a block's length apart, at right angles or in the direction of the
+## ground's field where that is near the right angle, then streets along them a block's depth apart. On level ground
+## a street holds its direction and turns only to one of the field that lasts; on a hillside it follows the field.
 ##
 ## What a line of lay() promises, so that its junctions can be found from the lines alone:
 ##   - a street that ends on a seed or on another street has its last point on that line, to within a centimetre;
@@ -100,7 +101,8 @@ class Ground:
 	## The length and the depth of a block.
 	var block := Vector2(100.0, 70.0)
 	var field: MapStreetField
-	## No street is laid where it would climb more steeply than this.
+	## No street is laid where the ground rises more steeply than this along it, in metres to the hundred, as the
+	## field measures the rise, over 40 m.
 	var most_pct: float = 25.0
 
 var streets: Array[Street] = []
