@@ -135,6 +135,18 @@ func test_a_road_drawn_by_hand_needs_a_reason_in_source() -> void:
 	_road("main_st")["source"] = "hand: the owner drew it"
 	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
 
+func test_a_road_s_source_may_be_a_lane_of_the_reference() -> void:
+	var ref := MapReference.from_tables({"lanes": {"items": [{"id": "lane:far", "line": [[40.0, -80.0], [40.01, -80.0]]}]}})
+	var road := {"id": "far_lane", "name": "Lanes", "kind": "local", "source": "lane:far", "lanes_each_way": 1,
+		"points_real": [[40.0, -80.0], [40.01, -80.0]]}
+	_files["roads"] = [road]
+	assert_false(_names_a_source_fault(ref))
+	road["source"] = "lane:near"
+	assert_true(_names_a_source_fault(ref))
+
+func _names_a_source_fault(ref: MapReference) -> bool:
+	return "\n".join(MapData.from_tables(_files, ref).errors).contains("source must begin with")
+
 func test_a_road_whose_source_names_no_reference_row_is_reported() -> void:
 	# The third begins with the letters of a real id, road:main-st, and is another word.
 	for source: String in ["road:typo", "from memory", "road:main-street", "see road:main-st"]:

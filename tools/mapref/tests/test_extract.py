@@ -580,7 +580,7 @@ class Round2Test(unittest.TestCase):
         rialto, lowrie = self.roads["road:rialto-st"], self.roads["road:lowrie-st"]
         self.assertAlmostEqual(length_m(rialto), 378, delta=5)
         self.assertLess(distance_to_line_m(rialto[0], self.roads["road:route-28"]), 30)
-        # It crosses Lowrie Street on the hilltop and goes on down the far side.
+        # It crosses Lowrie Street at the top of the climb and goes on across the hilltop.
         self.assertLess(distance_to_line_m((40.46573, -79.98125), rialto), 10)
         self.assertLess(distance_to_line_m((40.46573, -79.98125), lowrie), 10)
 
@@ -933,6 +933,14 @@ class DownloadsTest(unittest.TestCase):
             stored = table["road:" + entry["slug"]]["line"]
             self.assertEqual(stored[0], [round(chosen[0][1], 6), round(chosen[0][0], 6)], entry["slug"])
             self.assertEqual(stored[-1], [round(chosen[-1][1], 6), round(chosen[-1][0], 6)], entry["slug"])
+
+    def test_round_2_s_roads_are_as_long_as_the_census_has_them(self):
+        lengths = {"lake-dr": 1886, "reservoir-dr": 1798, "thirty-first-street-bridge": 520, "thirty-first-st": 512,
+                   "rialto-st": 378, "west-commons": 387}
+        listed = {entry["slug"]: entry for entry in self.listed["roads"]}
+        for slug, length in lengths.items():
+            line, _, _ = extract.select_listed(self.pieces, listed[slug])
+            self.assertAlmostEqual(extract._length_m(line), length, delta=1, msg=slug)
 
     def test_every_listed_lane_is_in_the_table_and_found_again(self):
         table = by_id("lanes.json")
