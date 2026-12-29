@@ -35,6 +35,12 @@ const BESIDE_DEG := 50.0
 ## A street is grown this far at a time, and turns no more than this in one such step.
 const STEP_M := 10.0
 const TURN_DEG := 8.0
+## A street runs straight while the field is no further off its direction than this: a bend is not worth so little.
+const HOLD_DEG := 12.0
+## On level ground it also runs straight where the field is further off than this. A quarter turn of the field
+## counts for nothing, so no direction is further off than 45 degrees, and one this far off is as near to the next
+## of the field's four: it is another grid, that of another road, and the street keeps to its own.
+const OTHER_GRID_DEG := 33.0
 const MOST_M := 4000.0
 ## A street stops this far short of what it must keep out of.
 const KEEP_CLEAR_M := 8.0
@@ -400,9 +406,8 @@ class Laying:
 			return absf(way.dot(Vector2(hill.x, hill.y))) >= sqrt(0.5)
 		return absf(way.dot(axis)) >= sqrt(0.5)
 
-	## The direction to go on in from `p`: that of the field's four that is nearest to `way`, or as near to it as
-	## one step may turn.
-	func _turned(way: Vector2, p: Vector2) -> Vector2:
+	## The direction of the field's four at `p` that is nearest to `way`, or `way` itself where nothing pulls.
+	func _wanted(way: Vector2, p: Vector2) -> Vector2:
 		var wanted := field.direction(p)
 		if wanted == Vector2.ZERO:
 			return way
@@ -410,9 +415,7 @@ class Laying:
 		for other: Vector2 in [-wanted, wanted.orthogonal(), -wanted.orthogonal()]:
 			if other.dot(way) > best.dot(way):
 				best = other
-		var turn := way.angle_to(best)
-		var most := deg_to_rad(TURN_DEG)
-		return best if absf(turn) <= most else way.rotated(signf(turn) * most)
+		return best
 
 	# --- Growing a street ---
 
@@ -448,7 +451,7 @@ class Laying:
 
 	## The lines that a street going `way` at `q` is near, of those that go the same way to within BESIDE_DEG, each
 	## -1 when there is none. x: one it would run beside, within BESIDE_M of it and level with `q`, not only ahead of
-	## it or behind. y: one within NEAR_M of it at all, as the end of a line that it passes: that may last a few steps.
+	## it or behind. y: one that it comes towards, with the line's end within NEAR_M ahead: that may last a few steps.
 	func _beside(q: Vector2, way: Vector2) -> Vector2i:
 		var same_way := cos(deg_to_rad(BESIDE_DEG))
 		var out := Vector2i(-1, -1)
@@ -462,7 +465,8 @@ class Laying:
 				continue
 			var level := (q - from[stretch]).dot(run) / length
 			if level < -STEP_M / 2.0 or level > length + STEP_M / 2.0:
-				if q.distance_to(Geometry2D.get_closest_point_to_segment(q, from[stretch], to[stretch])) < NEAR_M + SPARE_M / 2.0:
+				var tip := from[stretch] if level < 0.0 else to[stretch]
+				if q.distance_to(tip) < NEAR_M + SPARE_M / 2.0 and way.dot(tip - q) > 0.0:
 					out.y = line_of[stretch]
 				continue
 			var apart := absf((q - from[stretch]).cross(run)) / length
@@ -483,11 +487,16 @@ class Laying:
 		var rung := maxf(block.y, FREE_END_M + SPARE_M)    # how far a street that climbs a hillside goes with nothing to meet
 		var left := -1    # the line it met last: where it starts, every line there
 		var passing := 0    # how many steps on end it has been near a line that goes its way
+		var bends := false    # whether it is turning to the field's direction
 		var steps := 0
 		while walked < MOST_M and steps < 1000:
 			if steps > 0:
-				way = _turned(way, p)
 				left = -2 if left == -1 else left    # past its first step, no line but the one it met last
+				var wanted := _wanted(way, p)
+				var off := absf(way.angle_to(wanted))
+				if bends or (off > deg_to_rad(HOLD_DEG) and (off < deg_to_rad(OTHER_GRID_DEG) or _hillside(p).z > MapStreetField.FLAT_PCT)):
+					bends = off > deg_to_rad(TURN_DEG)
+					way = way.rotated(signf(way.angle_to(wanted)) * deg_to_rad(TURN_DEG)) if bends else wanted
 			steps += 1
 			var clear := 0.5 if steps == 1 else 0.05
 			var q := p + way * STEP_M
@@ -793,14 +802,28 @@ class Laying:
 
 	## Places for new streets on one side of a line: evenly in each gap between the places `taken` that holds two
 	## or more, and a spacing apart from the outermost of them to the line's ends. With none taken they are a spacing
-	## apart from the line's start, or from halfway between the first two streets of the other side.
+	## apart from the line's start. Where the streets of the other side have places of their own, `others`, and
+	## they are more than the places taken, the places are halfway between those instead, and `_set_out` drops the
+	## ones too near a place that is taken.
 	func _in_gaps(index: int, taken: PackedFloat32Array, others: PackedFloat32Array, length: float) -> PackedFloat32Array:
 		var out := PackedFloat32Array()
+		if others.size() > taken.size():
+			var first := others[0] - _spacing(index, others[0]) / 2.0
+			while first > 0.0:
+				out.append(first)
+				first -= _spacing(index, first)
+			for i in range(1, others.size()):
+				var gap := others[i] - others[i - 1]
+				var count := maxi(roundi(gap / _spacing(index, (others[i] + others[i - 1]) / 2.0)), 1)
+				for k in count:
+					out.append(others[i - 1] + gap * (k + 0.5) / count)
+			var last := others[others.size() - 1] + _spacing(index, others[others.size() - 1]) / 2.0
+			while last < length:
+				out.append(last)
+				last += _spacing(index, last)
+			return out
 		if taken.is_empty():
-			var spacing := _spacing(index, length / 2.0)
-			var first := 0.0 if others.is_empty() else others[0] + spacing / 2.0
-			first -= floorf(first / spacing) * spacing
-			var metres := first if first > 0.0 else spacing
+			var metres := _spacing(index, 0.0)
 			while metres < length:
 				out.append(metres)
 				metres += _spacing(index, metres)
@@ -860,6 +883,8 @@ class Laying:
 			for i in range(other.met.size() - 1, -1, -1):
 				var entry := other.met[i]
 				entry["point"] = start - other.at_m.bsearch(entry["own_m"] - 0.001)
+				if entry["how"] == THEIRS and entry["side"] != 3:
+					entry["side"] = 3 - int(entry["side"])    # its side of this street, which runs the other way now
 				met.append(entry)
 		points.append(one.points[0] if one.end != EMPTY else other.points[0])
 		if one.end != EMPTY:
