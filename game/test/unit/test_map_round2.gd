@@ -508,6 +508,36 @@ func test_the_museum_has_the_first_name_put_to_the_owner_until_the_owner_chooses
 	assert_eq(museum.get("name"), "Kids N'at Museum")
 	assert_eq(museum.get("status"), "candidate")
 
+# --- The centre of a place is somewhere a car would stop ---
+
+## A neighborhood's centroid may fall in a cemetery, as Central Lawrenceville's does in Allegheny Cemetery. Its centre
+## then stands by its main street, by hand.
+func test_no_centre_a_drive_ends_at_lies_in_a_cemetery_a_zoo_or_a_basin() -> void:
+	if not _is_loaded():
+		return
+	var centres := 0
+	for id: StringName in _built.data.anchors:
+		var anchor: Dictionary = _built.data.anchors[id]
+		if anchor["kind"] != &"centre" or not anchor["routable"]:
+			continue
+		centres += 1
+		for ground in _built.data.grounds:
+			if ground["kind"] in [&"cemetery", &"zoo", &"basin"]:
+				assert_false(MapGeo.point_in_polygon(_built.anchors_game[id], _built.grounds_game[ground["id"]]),
+					"%s lies in %s, a %s" % [id, ground["id"], ground["kind"]])
+	assert_gt(centres, 60, "centres a drive may end at")
+
+func test_a_drive_to_lawrenceville_ends_on_butler_street() -> void:
+	if not _is_loaded():
+		return
+	var legs := _built.roads.legs(&"downtown_centre", &"lawrenceville_centre")
+	assert_false(legs.is_empty(), "there is a way from Downtown to Lawrenceville")
+	if legs.is_empty():
+		return
+	assert_eq(legs[legs.size() - 1].road.id, &"butler_st")
+	for leg in legs:
+		assert_false(LANES.has(leg.road.id), "Downtown to Lawrenceville goes by %s" % leg.road.id)
+
 # --- All the notes together ---
 
 ## The page's box is the map's extent, which takes no account of grounds or landmarks.

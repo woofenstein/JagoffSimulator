@@ -135,11 +135,12 @@ func test_an_anchor_off_its_centroid_says_where_it_stands_and_stands_there() -> 
 			# Near enough the main street for a drive to start there whatever the city factor is fitted to.
 			assert_lt(off, 400.0, "%s: metres from its main street" % id)
 		held.append(id)
-	assert_eq(held.size(), 25, "23 centres, the airport and the north end of McKnight Road: %s" % [held])
+	assert_eq(held.size(), 26, "24 centres, the airport and the north end of McKnight Road: %s" % [held])
 	assert_has(held, &"airport")
 	assert_has(held, &"mcknight_road_north_end")
 	assert_has(held, &"station_square_centre")
 	assert_has(held, &"highland_park_centre")
+	assert_has(held, &"lawrenceville_centre")
 
 func test_station_square_and_highland_park_have_their_centres_where_a_local_means() -> void:
 	if not _is_loaded():
