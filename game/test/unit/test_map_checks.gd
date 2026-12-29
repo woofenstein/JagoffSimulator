@@ -5,6 +5,7 @@ const MapCli := preload("res://src/tools/map_cli.gd")
 const SMALL := "res://test/fixtures/map_small"
 const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
 	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry", &"landmarks_dry"]
+## Live from round 3.
 const LATER: Array[StringName] = [&"local_streets"]
 
 var _small: BuiltMap    # as it is, with heights
@@ -115,9 +116,6 @@ func test_rounds_1_and_2_report_local_streets_as_later() -> void:
 		var result := _result(_small, &"local_streets", round_number)
 		assert_eq(result["state"], "later")
 		assert_string_ends_with(result["message"], "from round 3")
-
-func test_from_round_3_a_check_that_is_not_written_fails_and_does_not_pass() -> void:
-	_assert_fails(_result(_small, &"local_streets", 3), [["check", "due from round 3", "not written"]])
 
 func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 	_files["roads"] = []
@@ -1125,3 +1123,226 @@ func test_a_basin_is_no_river() -> void:
 	assert_true(MapGeo.point_in_polygon(built.warp.to_game(MapGeo.to_real(40.02, -79.95, 40.0, -80.0)), built.grounds_game[&"hilltop_reservoir"]))
 	_assert_passes(_result(built, &"dry"))
 	_assert_passes(_result(built, &"landmarks_dry"))
+
+# --- local_streets ---
+
+## Ground that climbs to the east by `pct` metres in a hundred.
+class Hillside extends MapHeights:
+	var pct := 0.0
+
+	func height_at(game: Vector2) -> float:
+		return game.x * pct / 100.0
+
+## Where the one area of _field() starts. Nothing else of the small map is near it.
+const FIELD_AT := Vector2(6000.0, 6000.0)
+## Its sides: 20 rows of 20 places that are looked at.
+const FIELD_M := 400.0
+
+## The small map with one area alone, a level square of FIELD_M a side, and a layer without a street.
+func _field(level: StringName = &"recognizable") -> BuiltMap:
+	var built := _built()
+	var area := built.data.areas[1]
+	assert_eq(area["id"], &"the_hill")
+	area["level"] = level
+	built.data.areas = [area]
+	built.areas_game[&"the_hill"] = [_ring(Rect2(FIELD_AT, Vector2(FIELD_M, FIELD_M)))] as Array[PackedVector2Array]
+	built.streets = MapStreets.new()
+	return built
+
+## A street from west to east all across the square and past it, `south_m` south of its north side.
+func _put_street(built: BuiltMap, south_m: float, kind: StringName = &"local", area: StringName = &"the_hill") -> void:
+	var street := MapStreets.Street.new()
+	street.id = StringName("st:%s:%d" % [area, built.streets.streets.size() + 1])
+	street.kind = kind
+	street.area = area
+	street.line = PackedVector2Array([FIELD_AT + Vector2(-100.0, south_m), FIELD_AT + Vector2(FIELD_M + 100.0, south_m)])
+	built.streets.streets.append(street)
+
+## The same as a road drawn by hand. `spans` holds [metres to its one end, metres to its other end].
+func _put_road(built: BuiltMap, south_m: float, kind: StringName, spans: Array = []) -> void:
+	var road := MapRoads.Road.new()
+	road.index = built.roads.roads.size()
+	road.id = &"put_road"
+	road.kind = kind
+	road.line = PackedVector2Array([FIELD_AT + Vector2(-100.0, south_m), FIELD_AT + Vector2(FIELD_M + 100.0, south_m)])
+	road.along = PackedFloat64Array([0.0, FIELD_M + 200.0])
+	for span: Array in spans:
+		road.spans.append(PackedFloat64Array(span))
+	built.roads.roads.append(road)
+
+func _fill(built: BuiltMap) -> Dictionary:
+	return MapStreets.Filling.new(built).fill_of(built.data.areas[0])
+
+func test_the_fill_is_the_share_of_the_ground_within_60_m_of_a_street() -> void:
+	var built := _field()
+	assert_eq(_fill(built), {"share": 0.0, "places": 400})
+	_put_street(built, 200.0)
+	assert_almost_eq(_fill(built)["share"], 0.3, 0.0001, "6 of the 20 rows")
+	_put_street(built, 215.0)
+	assert_almost_eq(_fill(built)["share"], 0.35, 0.0001, "a place near two streets counts once")
+	_put_street(built, -45.0, &"local", &"highland_park")
+	assert_almost_eq(_fill(built)["share"], 0.4, 0.0001, "a street of the neighborhood next to it counts too")
+
+func test_steps_and_paths_do_not_fill_an_area() -> void:
+	var built := _field()
+	_put_street(built, 100.0, &"steps")
+	_put_street(built, 300.0, &"path")
+	assert_eq(_fill(built)["share"], 0.0)
+
+func test_only_a_road_that_a_car_can_turn_off_fills_an_area() -> void:
+	for kind: StringName in [&"boulevard", &"main", &"local", &"steep", &"parkway", &"ramp", &"trail"]:
+		var built := _field()
+		_put_road(built, 200.0, kind)
+		assert_almost_eq(_fill(built)["share"], 0.0 if kind in [&"parkway", &"ramp", &"trail"] else 0.3, 0.0001, kind)
+
+func test_a_road_on_a_bridge_or_in_a_tunnel_does_not_fill_an_area() -> void:
+	var built := _field()
+	_put_road(built, 200.0, &"main", [[0.0, 600.0]])
+	assert_eq(_fill(built)["share"], 0.0)
+	built = _field()
+	_put_road(built, 200.0, &"main", [[300.0, 600.0], [0.0, 100.0]])
+	# On the ground from the west side to the middle, and 60 m round its end.
+	var near := 0
+	for row in 20:
+		for col in 20:
+			var from_road := absf(row * 20.0 + 10.0 - 200.0)
+			var past := maxf(col * 20.0 + 10.0 - 200.0, 0.0)
+			near += int(Vector2(from_road, past).length() <= 60.0)
+	assert_almost_eq(_fill(built)["share"], near / 400.0, 0.0001)
+
+func test_water_grounds_and_footprints_are_no_ground_to_fill_and_an_island_is() -> void:
+	var built := _field()
+	built.banks_game = [_ring(Rect2(FIELD_AT, Vector2(FIELD_M, 100.0)))]
+	assert_eq(_fill(built)["places"], 300)
+	built.islands_game = [_ring(Rect2(FIELD_AT, Vector2(100.0, 40.0)))]
+	assert_eq(_fill(built)["places"], 310)
+	built.grounds_game[&"hill_cemetery"] = _ring(Rect2(FIELD_AT + Vector2(0.0, 300.0), Vector2(FIELD_M, 100.0)))
+	assert_eq(_fill(built)["places"], 210)
+	built.landmarks_game[&"bank_tower"] = FIELD_AT + Vector2(200.0, 200.0)
+	assert_eq(_fill(built)["places"], 206, "40 by 30 m, with 2 rows of 2 places in it")
+
+func test_ground_steeper_than_25_in_a_hundred_is_not_to_be_filled() -> void:
+	var built := _field()
+	var hillside := Hillside.new()
+	built.heights = hillside
+	hillside.pct = 24.9
+	assert_eq(_fill(built)["places"], 400)
+	hillside.pct = 25.1
+	assert_eq(_fill(built), {"share": 1.0, "places": 0}, "with nothing to fill it is full")
+
+func test_a_suburb_is_to_be_filled_only_within_250_m_of_its_roads() -> void:
+	var built := _field(&"suburb")
+	_put_street(built, 0.0)
+	assert_eq(_fill(built), {"share": 1.0, "places": 0}, "a side street is no road of a suburb")
+	_put_road(built, 0.0, &"parkway")
+	assert_eq(_fill(built)["places"], 0, "nor is a parkway")
+	_put_road(built, -5.0, &"main")
+	assert_eq(_fill(built)["places"], 240, "12 rows")
+	assert_almost_eq(_fill(built)["share"], 0.25, 0.0001)
+
+func test_an_area_without_streets_fails_and_is_named_with_its_figure() -> void:
+	var built := _field()
+	_put_street(built, 200.0)
+	_assert_fails(_result(built, &"local_streets", 3), [["the_hill", "The Hill has 0.30 of its usable ground within 60 m of a road or a side street, and must have 0.75"]])
+
+func test_a_full_neighborhood_needs_nine_tenths_and_any_other_three_quarters() -> void:
+	for level: StringName in [&"recognizable", &"full"]:
+		var built := _field(level)
+		for south_m: float in [60.0, 180.0, 410.0]:    # 6, 6 and 3 rows
+			_put_street(built, south_m)
+		if level == &"recognizable":
+			_assert_passes(_result(built, &"local_streets", 3))
+			built.streets.streets.pop_back()
+			_put_street(built, 430.0)    # 2 rows
+			_assert_fails(_result(built, &"local_streets", 3), [["the_hill", "has 0.70 of", "must have 0.75"]])
+		else:
+			_assert_fails(_result(built, &"local_streets", 3), [["the_hill", "has 0.75 of", "must have 0.90"]])
+			_put_street(built, 300.0)
+			_assert_passes(_result(built, &"local_streets", 3))
+
+func test_a_figure_just_under_the_line_does_not_read_as_if_it_were_on_it() -> void:
+	assert_eq(MapFindings.rounded(0.7496, MapFindings.GROUND, MapFindings.Worse.LOWER), 0.74)
+	assert_eq(MapFindings.rounded(0.683, MapFindings.GROUND, MapFindings.Worse.LOWER), 0.68)
+	assert_eq(MapFindings.rounded(325.96, "m", MapFindings.Worse.LOWER), 325.9)
+	assert_eq(MapFindings.rounded(231.52, "s", MapFindings.Worse.HIGHER), 231.6)
+
+func test_an_exception_for_a_thin_area_holds_down_to_its_limit() -> void:
+	var built := _field()
+	_put_street(built, 200.0)
+	_put_street(built, 215.0)    # 0.35 together
+	for case: Array in [[0.34, true], [0.36, false]]:
+		built.data.exceptions = [{"check": &"local_streets", "entry": "the_hill", "reason": "made up", "limit": case[0]}]
+		var result := _result(built, &"local_streets", 3)
+		assert_eq(result["state"], "excepted" if case[1] else "fail", str(case))
+		assert_string_contains(result["entries"][0], "Listed as an exception: made up" if case[1] else \
+			"The exception listed for it holds to 0.36 of its usable ground, and this is 0.35 of its usable ground")
+		_assert_passes(_result(built, &"well_formed", 3))
+	built.data.exceptions[0].erase("limit")
+	assert_string_ends_with(_result(built, &"local_streets", 3)["entries"][0],
+		"has no limit: write \"limit\": 0.35, as a share of its usable ground, to accept this and nothing worse")
+
+func test_a_map_built_without_its_side_streets_fails_in_plain_words_and_blames_no_exception() -> void:
+	_except("local_streets", "the_hill", "made up", 0.5)
+	var built := _built()
+	var results := MapChecks.run(built, 3)
+	assert_eq(results[-1]["id"], &"local_streets")
+	_assert_fails(results[-1], [["side streets", "the map was built without its side streets"]])
+	_assert_passes(results[0])
+
+func test_an_exception_for_thin_streets_is_not_blamed_before_round_3() -> void:
+	_except("local_streets", "the_hill", "made up", 0.5)
+	var built := _built()
+	for round_number: int in [1, 2]:
+		_assert_passes(_result(built, &"well_formed", round_number))
+		assert_eq(_result(built, &"local_streets", round_number)["state"], "later")
+
+func test_an_exception_for_an_area_that_is_filled_is_blamed_from_round_3() -> void:
+	_except("local_streets", "the_hill", "made up", 0.5)
+	var built := _field()
+	for south_m: float in [60.0, 180.0, 300.0]:
+		_put_street(built, south_m)
+	_assert_passes(_result(built, &"local_streets", 3))
+	_assert_fails(_result(built, &"well_formed", 3), [["exception local_streets / the_hill", "matches nothing"]])
+	var said := MapPageChecks.in_words(MapChecks.run(built, 3), built.data)
+	assert_string_contains(said["wrong"][0]["entries"][0]["text"], " for The Hill: ", "the page gives the area's name and not its id")
+
+func test_the_map_needs_its_side_streets_from_round_3() -> void:
+	assert_eq([1, 2, 3, 4].map(MapChecks.needs_streets), [false, false, true, true])
+
+func test_the_report_gives_the_streets_the_metres_and_the_fill_of_an_area() -> void:
+	var built := _field()
+	assert_eq(MapCli.area_line(built.data.areas[0], built.streets, _fill(built)), "The Hill: 0 streets, 0 m, fill 0.00 <- UNDER 0.75")
+	_put_street(built, 60.0)
+	_put_street(built, 180.0)
+	_put_street(built, 0.0, &"local", &"highland_park")
+	_put_street(built, 0.0, &"steps")
+	assert_eq(MapCli.area_line(built.data.areas[0], built.streets, _fill(built)), "The Hill: 2 streets, 1200 m, fill 0.60 <- UNDER 0.75")
+	_put_street(built, 300.0)
+	assert_eq(MapCli.area_line(built.data.areas[0], built.streets, _fill(built)), "The Hill: 3 streets, 1800 m, fill 0.90")
+	assert_eq(MapCli.area_line(built.data.areas[0], built.streets, {"share": 1.0, "places": 0}),
+		"The Hill: 3 streets, 1800 m, fill 1.00, as it has no usable ground")
+
+func test_the_report_puts_the_pins_that_are_not_laid_whole_in_three_groups_by_name() -> void:
+	var built := _built()
+	var layer := MapStreets.new()
+	var street := MapStreets.Street.new()
+	street.id = &"pin:b"
+	street.name = "Beech Street"
+	street.area = &"highland_park"
+	layer.streets = [street]
+	layer.changed = [
+		{"id": &"pin:c", "name": "Cedar Street", "area": &"the_hill", "what": "moved 5 m to the east, away from Main Street", "is_part": false},
+		{"id": &"pin:b2", "name": "Beech Street", "area": &"the_hill", "what": "laid as one street with pin:b, its part in highland_park", "is_part": false, "street": &"pin:b"},
+		{"id": &"pin:b3", "name": "Beech Street", "area": &"highland_park", "what": "laid as one street with pin:b, its part in highland_park", "is_part": false, "street": &"pin:b"},
+		{"id": &"pin:a", "name": "Ash Street", "area": &"southview", "what": "90 m of its 200 m laid", "is_part": true},
+	]
+	layer.left_out = [
+		{"id": &"out:the_hill:1", "name": "", "area": &"the_hill", "what": &"block", "why": "too steep"},
+		{"id": &"pin:z", "name": "Yew Street", "area": &"downtown", "what": &"pin", "why": "it runs beside Main Street"},
+		{"id": &"pin:d", "name": "Dogwood Street", "area": &"downtown", "what": &"pin", "why": "no road can be reached from it"},
+	]
+	assert_eq(MapCli.pin_groups(layer, built.data), [
+		PackedStringArray(["Ash Street, Southview: in part: 90 m of its 200 m laid", "Cedar Street, The Hill: moved 5 m to the east, away from Main Street"]),
+		PackedStringArray(["Beech Street, Highland Park: laid as one street with its other part there", "Beech Street, The Hill: laid as one street with its part in Highland Park"]),
+		PackedStringArray(["Dogwood Street, Downtown: no road can be reached from it", "Yew Street, Downtown: it runs beside Main Street"]),
+	])

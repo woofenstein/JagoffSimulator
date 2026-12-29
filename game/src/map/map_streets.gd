@@ -68,6 +68,14 @@ const PIN_STEP_M := 2.0
 const SAME_JOIN_M := 1.0
 ## An end this near a line lies on it.
 const TOUCH_M := 0.05
+## Ground is filled where a road or a street that a car can turn off is this near.
+const FILL_NEAR_M := 60.0
+## Ground steeper than this, in metres to the hundred, need not be filled. It is measured as the field measures it,
+## over 40 m.
+const FILL_PCT := 25.0
+## The ground is looked at in places this far apart each way. All areas together take 2 seconds; at 10 m it is 8, and
+## no area's share moves by more than 0.03.
+const FILL_STEP_M := 20.0
 ## A block is measured against the ground this often along its length: every metre, so that it is CUT_M from
 ## the ground nowhere, and not only at places a few metres apart.
 const CUT_STEP_M := 1.0
@@ -109,6 +117,78 @@ class Ground:
 	## With a `within_m` above 0, streets are laid only where one of the lines `within_of` is no farther than that.
 	var within_of: Array[PackedVector2Array] = []
 	var within_m: float = 0.0
+
+## How well the areas of a built map are filled with roads and streets. It keeps what it needs for all of them, so
+## make one and ask it of each area.
+class Filling:
+	var _map: BuiltMap
+	var _ground := MapStreetField.new()
+	var _roads := MapStreetMaking.Net.new()    # the roads a car can turn off, in the pieces that are on the ground
+	var _ways := MapStreetMaking.Net.new()     # those, and the side streets
+	var _water: Array[MapGeo.Ring] = []
+	var _islands: Array[MapGeo.Ring] = []
+	var _taken: Array[MapGeo.Ring] = []        # the grounds and the footprints of the landmarks
+
+	func _init(map: BuiltMap) -> void:
+		_map = map
+		_ground.heights = map.heights
+		for road in map.roads.roads:
+			if not MapStreetField.NOT_FOLLOWED.has(road.kind):
+				_add_road(road)
+		if map.streets != null:
+			for street in map.streets.streets:
+				if street.kind == &"local":
+					_ways.add(street.line)
+		for bank in map.banks_game:
+			_water.append(MapGeo.Ring.new(bank))
+		for island in map.islands_game:
+			_islands.append(MapGeo.Ring.new(island))
+		for ground in map.data.grounds:
+			_taken.append(MapGeo.Ring.new(map.grounds_game[ground["id"]]))
+		for landmark in map.data.landmarks:
+			_taken.append(MapGeo.Ring.new(MapGroundChecks.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])))
+
+	## The share of an area's usable ground, from 0 to 1, that is within FILL_NEAR_M of a road or a street, its own or
+	## a neighbor's, as {share, places}: `places` is how many places of usable ground were looked at. Usable is what
+	## is dry, in no ground and under no landmark, and no steeper than FILL_PCT; in a suburb it is also no farther than
+	## SUBURB_REACH_M from a road. An area without any has a share of 1. `area` is an entry of the map file.
+	func fill_of(area: Dictionary) -> Dictionary:
+		var outlines: Array[MapGeo.Ring] = []
+		for ring: PackedVector2Array in _map.areas_game[area["id"]]:
+			outlines.append(MapGeo.Ring.new(ring))
+		var box := outlines[0].box
+		for ring in outlines:
+			box = box.merge(ring.box)
+		var places := 0
+		var filled := 0
+		for row in range(floori(box.position.y / FILL_STEP_M), ceili(box.end.y / FILL_STEP_M)):
+			for col in range(floori(box.position.x / FILL_STEP_M), ceili(box.end.x / FILL_STEP_M)):
+				var at := (Vector2(col, row) + Vector2(0.5, 0.5)) * FILL_STEP_M
+				if _is_in(at, outlines) and _is_usable(at) and (area["level"] != &"suburb" or not _roads.nearest(at, SUBURB_REACH_M).is_empty()):
+					places += 1
+					filled += int(not _ways.nearest(at, FILL_NEAR_M).is_empty())
+		return {"share": float(filled) / places if places > 0 else 1.0, "places": places}
+
+	func _add_road(road: MapRoads.Road) -> void:
+		var spans := road.spans.duplicate()
+		spans.sort_custom(func(a: PackedFloat64Array, b: PackedFloat64Array) -> bool: return a[0] < b[0])
+		spans.append(PackedFloat64Array([road.length(), road.length()]))
+		var from := 0.0
+		for span in spans:
+			if span[0] > from:
+				var piece := road.piece(from, span[0])
+				_roads.add(piece)
+				_ways.add(piece)
+			from = maxf(from, span[1])
+
+	func _is_usable(at: Vector2) -> bool:
+		return (not _is_in(at, _water) or _is_in(at, _islands)) and not _is_in(at, _taken) and _ground.rise(at).length() * 100.0 <= FILL_PCT
+
+	static func _is_in(at: Vector2, rings: Array[MapGeo.Ring]) -> bool:
+		for ring in rings:
+			if ring.has(at):
+				return true
+		return false
 
 var streets: Array[Street] = []
 ## Each place where a street meets a road, once, and each where two streets meet, once: with the earlier street as

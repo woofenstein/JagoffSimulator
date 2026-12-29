@@ -61,7 +61,7 @@ func _from_top(path: String) -> String:
 	return path if path.is_absolute_path() else ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join(path)
 
 func _check(dir: String, round_number: int) -> void:
-	var built := MapBuild.build(dir)
+	var built := MapBuild.build(dir, true, MapChecks.needs_streets(round_number))
 	var counts := {}
 	for result in MapChecks.run(built, round_number):
 		counts[result["state"]] = counts.get(result["state"], 0) + 1
@@ -116,7 +116,7 @@ func _fit(dir: String) -> void:
 # --- report ---
 
 func _report(dir: String) -> void:
-	var built := MapBuild.build(dir)
+	var built := MapBuild.build(dir, true, true)
 	if not _is_loaded(built.data):
 		return
 	var roads := built.roads
@@ -173,7 +173,73 @@ func _report(dir: String) -> void:
 	for target in built.data.targets:
 		var least := roads.route_length(target["from"], target["to"], target["kinds"]) / MapRoads.TOP_SPEED
 		print("  %s: cruising %s, least %s, asked %s" % [_drive(built, target), _time(built, target), _seconds(least), MapRoadChecks.time_asked(target)])
+
+	_report_streets(built)
 	_exit_code = 0
+
+func _report_streets(built: BuiltMap) -> void:
+	var layer := built.streets
+	var metres := 0.0
+	var pins := {}    # the id of each pin that has a street of its own -> true
+	for street in layer.streets:
+		metres += MapGeo.polyline_length(street.line)
+		if street.name != "":
+			pins[street.id] = true
+	print("\nSide streets: %d, %.1f km together, with %d joins" % [layer.streets.size(), metres / 1000.0, layer.joins.size()])
+	print("  The fill is the share of an area's usable ground that lies within %.0f m of a road or a street. Usable is what is dry, in no" % MapStreets.FILL_NEAR_M)
+	print("  park or other ground and under no landmark, and climbs no more than %.0f %%; in a suburb, only within %.0f m of its roads." % [
+		MapStreets.FILL_PCT, MapStreets.SUBURB_REACH_M])
+	var filling := MapStreets.Filling.new(built)
+	for area in built.data.areas:
+		print("  ", area_line(area, layer, filling.fill_of(area)))
+
+	for entry in layer.changed:
+		pins.erase(entry["id"])
+	print("\nStreets pinned by name: %d are laid whole, where the reference table has them" % pins.size())
+	var groups := pin_groups(layer, built.data)
+	var titles: Array[String] = ["laid in part or moved", "laid as one street with another of the same name", "left out"]
+	for i in titles.size():
+		print("  %d %s%s" % [groups[i].size(), titles[i], ":" if groups[i].size() > 0 else ""])
+		for line in groups[i]:
+			print("    ", line)
+
+## One area of the map file and its side streets, in words. `fill` is what MapStreets.Filling gives for it. A mark
+## follows when that is too little.
+static func area_line(area: Dictionary, layer: MapStreets, fill: Dictionary) -> String:
+	var count := 0
+	var metres := 0.0
+	for street in layer.streets:
+		if street.area == area["id"] and street.kind == &"local":
+			count += 1
+			metres += MapGeo.polyline_length(street.line)
+	var least := MapStreetChecks.least_of(area)
+	return "%s: %s, %.0f m, fill %.2f%s" % [area["name"], MapFindings.count(count, "street"), metres,
+		MapFindings.rounded(fill["share"], MapFindings.GROUND, MapFindings.Worse.LOWER),
+		", as it has no usable ground" if fill["places"] == 0 else " <- UNDER %.2f" % least if fill["share"] < least else ""]
+
+## The pins that are not laid as the reference table has them, in words and in order of their names: those laid in part
+## or moved, those laid as one street with another, and those left out.
+static func pin_groups(layer: MapStreets, data: MapData) -> Array[PackedStringArray]:
+	var area_names := {}
+	for area in data.areas:
+		area_names[area["id"]] = area["name"]
+	var area_of := {}    # the id of a pin that has a street -> its area
+	for street in layer.streets:
+		area_of[street.id] = street.area
+	var out: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray(), PackedStringArray()]
+	for entry in layer.changed:
+		var pin := "%s, %s: " % [entry["name"], area_names[entry["area"]]]
+		if entry.has("street"):
+			var with: StringName = area_of[entry["street"]]
+			out[1].append(pin + "laid as one street with its %s" % ("other part there" if with == entry["area"] else "part in " + area_names[with]))
+		else:
+			out[0].append(pin + ("in part: " if entry["is_part"] else "") + entry["what"])
+	for entry in layer.left_out:
+		if entry["what"] == &"pin":
+			out[2].append("%s, %s: %s" % [entry["name"], area_names[entry["area"]], entry["why"]])
+	for group in out:
+		group.sort()
+	return out
 
 ## One of MapRoads.passes(), in words. A mark follows when there is too little room, or the wrong road is higher.
 static func pass_line(found: Dictionary, words: MapFindings) -> String:
@@ -202,7 +268,7 @@ func _depth(deepest: Dictionary) -> String:
 # --- draw ---
 
 func _draw(dir: String, round_number: int, path: String) -> void:
-	var built := MapBuild.build(dir)
+	var built := MapBuild.build(dir, true, MapChecks.needs_streets(round_number))
 	if not _is_loaded(built.data):
 		return
 	var results := MapChecks.run(built, round_number)

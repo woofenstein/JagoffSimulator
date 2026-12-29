@@ -8,6 +8,8 @@ extends RefCounted
 enum Takes {ANY, ROOM, NONE}    # any at all; one whose reason has the word "room"; none
 ## Which way the figure of a finding gets worse.
 enum Worse {HIGHER, LOWER}
+## The unit of a figure that is a share of an area's usable ground, from 0 to 1.
+const GROUND := "of its usable ground"
 
 var built: BuiltMap
 ## {key: String, text: String, takes: Takes}, in the order found. One that has a figure also has {figure: float,
@@ -28,6 +30,12 @@ func add(key: String, text: String, takes: Takes = Takes.ANY) -> void:
 
 func add_measured(key: String, text: String, figure: float, unit: String, worse: Worse = Worse.HIGHER, takes: Takes = Takes.ANY) -> void:
 	list.append({"key": key, "text": text, "takes": takes, "figure": figure, "unit": unit, "worse": worse})
+
+## A figure as an exception for it would have it: to 0.1, or a share to 0.01, and rounded to the worse side, so that
+## it holds when it is written as the limit.
+static func rounded(figure: float, unit: String, worse: Worse) -> float:
+	var parts := 100.0 if unit == GROUND else 10.0
+	return (floorf(figure * parts) if worse == Worse.LOWER else ceilf(figure * parts)) / parts
 
 ## The one thing found by a check that could not be made.
 func could_not_check(key: String, why: String) -> void:

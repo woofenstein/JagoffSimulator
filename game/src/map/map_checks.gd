@@ -1,7 +1,7 @@
 class_name MapChecks
 extends RefCounted
-## The checks that say whether the map file is sound. The checks themselves are in MapPlaceChecks, MapRoadChecks
-## and MapGroundChecks; here they are run, and what they find is set against the exceptions listed in the map file.
+## The checks that say whether the map file is sound. The checks themselves are in MapPlaceChecks, MapRoadChecks,
+## MapGroundChecks and MapStreetChecks; here they are run, and what they find is set against the exceptions listed in the map file.
 
 const LONGEST_BUILD_S := 120.0
 
@@ -23,9 +23,9 @@ const TITLES: Dictionary = {
 	&"build_time": "The map is built quickly enough",
 	&"dry": "No road runs in a river, but for its bridges and tunnels",
 	&"landmarks_dry": "No landmark is in a river, no park or other ground runs into one, and no road runs too near a stadium",
-	&"local_streets": "Local streets",
+	&"local_streets": "Every neighborhood and suburb is filled with streets where its ground can take them",
 }
-## These have nothing to look at until round 3.
+## These look at the side streets, which the map has from round 3.
 const FROM_ROUND_3: Array[StringName] = [&"local_streets"]
 
 ## Said of an exception in `well_formed`.
@@ -41,7 +41,7 @@ class Faults extends Logger:
 		if error_type == ERROR_TYPE_SCRIPT and first == "":
 			first = code if rationale == "" else rationale
 
-## What does the looking, for each check but `well_formed` and those of round 3.
+## What does the looking, for each check but `well_formed`.
 static func makers() -> Dictionary:
 	return {
 		&"places_present": MapPlaceChecks.places_present,
@@ -59,7 +59,12 @@ static func makers() -> Dictionary:
 		&"build_time": _build_time,
 		&"dry": MapRoadChecks.dry,
 		&"landmarks_dry": MapGroundChecks.landmarks_dry,
+		&"local_streets": MapStreetChecks.local_streets,
 	}
+
+## Whether the checks of a round look at the side streets, so that the map has to be built with them.
+static func needs_streets(round_number: int) -> bool:
+	return round_number >= 3
 
 ## One result for each check: {id: StringName, state: "pass" | "fail" | "excepted" | "later", entries, notes:
 ## PackedStringArray, message: String}. An entry is "<key>: <what is wrong>", and an exception in the map file
@@ -75,6 +80,8 @@ static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 	var faults := Faults.new()
 	OS.add_logger(faults)
 	for id: StringName in looks:
+		if FROM_ROUND_3.has(id) and not needs_streets(round_number):
+			continue
 		found[id] = MapFindings.new(built)
 		if is_loaded:
 			faults.first = ""
@@ -90,7 +97,7 @@ static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 		if found.has(id):
 			results.append(_settle(id, found[id], used))
 		elif FROM_ROUND_3.has(id):
-			results.append(_not_written(id, round_number))
+			results.append(_later(id))
 	results.push_front(_well_formed(built, found, used))
 	return results
 
@@ -140,10 +147,10 @@ static func _past_limit(finding: Dictionary, exception: Dictionary) -> String:
 		return "has a limit, and there is no figure here to hold to it" if exception.has("limit") else ""
 	var is_lower_worse: bool = finding["worse"] == MapFindings.Worse.LOWER
 	var figure: float = finding["figure"]
-	# Rounded to the worse side, so that it holds when it is written as the limit.
-	var shown := (floorf(figure * 10.0) if is_lower_worse else ceilf(figure * 10.0)) / 10.0
+	var shown := MapFindings.rounded(figure, finding["unit"], finding["worse"])
 	if not exception.has("limit"):
-		return "has no limit: write \"limit\": %s, in %s, to accept this and nothing worse" % [_number(shown), finding["unit"]]
+		return "has no limit: write \"limit\": %s, %s %s, to accept this and nothing worse" % [
+			_number(shown), "as a share" if finding["unit"] == MapFindings.GROUND else "in", finding["unit"]]
 	var limit: float = exception["limit"]
 	if figure < limit if is_lower_worse else figure > limit:
 		return "holds to %s, and this is %s" % [_with_unit(limit, finding["unit"]), _with_unit(shown, finding["unit"])]
@@ -165,7 +172,8 @@ static func _result(id: StringName, entries: PackedStringArray, excepted: int, n
 	return {"id": id, "state": "fail" if failing > 0 else "excepted" if excepted > 0 else "pass", "entries": entries,
 		"notes": notes, "message": TITLES[id] + ("" if looked_at == "" else " (%s)" % looked_at) + ("" if parts.is_empty() else ": " + ", ".join(parts))}
 
-## The file's own faults, and the exceptions that are for nothing. None of these can be excepted.
+## The file's own faults, and the exceptions that are for nothing. None of these can be excepted. An exception for a
+## check that was not made yet, or could not be, is not blamed.
 static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -> Dictionary:
 	var entries := built.data.errors.duplicate()
 	var said := {}
@@ -173,7 +181,7 @@ static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -
 		var check: StringName = built.data.exceptions[i]["check"]
 		var key := "exception %s / %s" % [check, built.data.exceptions[i]["entry"]]
 		var fault: String = used.get(i, "it matches nothing that is wrong now, so take it out or correct its entry")
-		if fault == "" or said.has(key) or (found.has(check) and not found[check].was_made):
+		if fault == "" or said.has(key) or (not found[check].was_made if found.has(check) else FROM_ROUND_3.has(check)):
 			continue
 		said[key] = true
 		if not TITLES.has(check):
@@ -182,9 +190,7 @@ static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -
 			entries.append("%s: %s" % [key, fault])
 	return _result(&"well_formed", entries, 0, PackedStringArray())
 
-static func _not_written(id: StringName, round_number: int) -> Dictionary:
-	if round_number > 2:
-		return _result(id, PackedStringArray(["check: it is due from round 3, and is not written yet"]), 0, PackedStringArray())
+static func _later(id: StringName) -> Dictionary:
 	return {"id": id, "state": "later", "entries": PackedStringArray(), "notes": PackedStringArray(),
 		"message": TITLES[id] + ": checked from round 3"}
 
