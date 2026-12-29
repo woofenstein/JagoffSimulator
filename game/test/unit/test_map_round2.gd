@@ -34,6 +34,15 @@ const SIDES: Dictionary = {&"south_commons": ["South Commons", "road:commons"], 
 ## The bridges that round 2 adds, each with the name the page shows and the road that carries it.
 const BRIDGES: Dictionary = {&"thirty_first_street_bridge": ["31st Street Bridge", &"thirty_first_st"],
 	&"west_end_bridge": ["West End Bridge", &"west_end_bridge"], &"tenth_street_bridge": ["10th Street Bridge", &"south_tenth_st"]}
+## The streets that round 2 adds from the list of known gaps: the name shown, the kind, the row of the reference table
+## each is the whole of, and the roads it joins.
+const GAP_STREETS: Dictionary = {
+	&"baum_blvd": ["Baum Boulevard", &"main", &"road:baum-blvd", [&"bigelow_blvd", &"liberty_ave", &"south_aiken_ave", &"south_negley_ave", &"south_highland_ave"]],
+	&"north_negley_ave": ["North Negley Avenue", &"main", &"road:north-negley-ave", [&"penn_ave", &"stanton_ave", &"south_negley_ave"]],
+	&"south_negley_ave": ["South Negley Avenue", &"main", &"road:south-negley-ave", [&"penn_ave", &"baum_blvd", &"centre_ave", &"walnut_st", &"fifth_ave"]],
+	&"bates_st": ["Bates Street", &"main", &"road:bates-st", [&"parkway_east", &"blvd_of_the_allies", &"second_ave"]],
+	&"beechwood_blvd": ["Beechwood Boulevard", &"main", &"road:beechwood-blvd", [&"fifth_ave", &"forbes_ave", &"murray_ave", &"browns_hill_rd", &"hazelwood_ave"]],
+}
 ## A lane may leave the cemetery's outline this near a gate, in real metres: the gates stand on the streets.
 const GATE_M := 20.0
 ## The zoo keeps this far from every road a car may use, in metres of the game.
@@ -725,6 +734,73 @@ func test_ohio_river_boulevard_runs_from_the_west_end_bridge_to_the_edge_of_the_
 	assert_true(is_finite(_probed.roads.drive_time(&"downtown_centre", &"ohio_river_blvd_far_end")), "a car reaches its far end from Downtown")
 	assert_eq(_way(&"on_carson_st_by_the_west_end_bridge", &"ohio_river_blvd_far_end"),
 		[&"carson_st", &"west_end_bridge", &"ohio_river_blvd"] as Array[StringName])
+
+func test_the_streets_of_the_known_gaps_are_main_streets_each_on_the_whole_of_its_row() -> void:
+	if not _is_loaded():
+		return
+	for id: StringName in GAP_STREETS:
+		var road := _road(id)
+		if road.is_empty():
+			continue
+		var row := _built.ref.line_real(GAP_STREETS[id][2])
+		assert_eq(road["name"], GAP_STREETS[id][0])
+		assert_eq(road["kind"], GAP_STREETS[id][1], str(id))
+		assert_string_starts_with(road["source"], str(GAP_STREETS[id][2]))
+		# Two are carried on by hand from the first point of their rows; the others begin there.
+		var points: PackedVector2Array = road["points_real"]
+		var first := 1 if id in [&"baum_blvd", &"bates_st"] else 0
+		assert_lt(points[first].distance_to(row[0]), 0.5, "%s: metres from the start of its row" % id)
+		assert_lt(points[points.size() - 1].distance_to(row[row.size() - 1]), 0.5, "%s: metres from the end of its row" % id)
+		assert_almost_eq(MapGeo.polyline_length(points.slice(first)), MapGeo.polyline_length(row), 1.0, "%s: metres long" % id)
+		for other: StringName in GAP_STREETS[id][3]:
+			assert_gt(_junctions_of(id, other).size(), 0, "places where %s joins %s" % [id, other])
+
+func test_baum_boulevard_is_carried_on_to_bigelow_boulevard_and_bates_street_to_the_parkway() -> void:
+	if not _is_loaded() or _road(&"baum_blvd").is_empty() or _road(&"bates_st").is_empty():
+		return
+	var carried := {&"baum_blvd": [&"bigelow_blvd", 84.0], &"bates_st": [&"parkway_east", 16.0]}
+	for id: StringName in carried:
+		var points: PackedVector2Array = _road(id)["points_real"]
+		assert_lt(MapGeo.distance_to_polyline(points[0], _road(carried[id][0])["points_real"]), 1.0, "%s: metres from %s to where it starts" % [id, carried[id][0]])
+		assert_almost_eq(points[0].distance_to(points[1]), carried[id][1], 1.0, "%s: metres it is carried on by hand" % id)
+		assert_string_contains(_road(id)["source"], "carried %d m on by hand" % carried[id][1])
+		# Straight on: the hand-drawn piece keeps the way the row sets off.
+		assert_gt((points[1] - points[0]).normalized().dot((points[2] - points[1]).normalized()), 0.999, "%s is carried straight on" % id)
+		var joins := _junctions_of(id, carried[id][0])
+		assert_eq(joins.size(), 1, "places where %s joins %s" % [id, carried[id][0]])
+		if joins.size() == 1:
+			assert_lt(joins[0]["m"], 1.0, "metres along %s where it joins %s" % [id, carried[id][0]])
+
+func test_bates_street_has_an_interchange_with_the_parkway_east_at_oakland() -> void:
+	if not _is_loaded() or _road(&"bates_st").is_empty():
+		return
+	var joins := _junctions_of(&"bates_st", &"parkway_east")
+	assert_eq(joins.size(), 1, "places where Bates Street joins the Parkway East")
+	if joins.size() == 1:
+		assert_true(joins[0]["interchange"], "it is an interchange")
+	var way := _way(&"downtown_centre", &"oakland_centre")
+	assert_true(way.has(&"parkway_east") and way.has(&"bates_st") and way.find(&"bates_st") == way.find(&"parkway_east") + 1,
+		"from Downtown to Oakland it is off the parkway at Bates Street: %s" % ", ".join(way))
+
+## Beechwood Boulevard's row crosses the parkway's once, 45 m above the road in the Squirrel Hill Tunnel, and comes
+## no nearer than 50 m to the parkway in the open. So no join can be made there from the reference: the interchange
+## at Squirrel Hill waits for a ruling.
+func test_beechwood_boulevard_crosses_the_parkway_east_only_over_the_squirrel_hill_tunnel() -> void:
+	if not _is_loaded() or _road(&"beechwood_blvd").is_empty():
+		return
+	var boulevard := _built_road(&"beechwood_blvd")
+	var parkway := _built_road(&"parkway_east")
+	var tunnel := parkway.spans[0]
+	var crossings := 0
+	for i in range(1, boulevard.line.size()):
+		for j in range(1, parkway.line.size()):
+			var at: Variant = MapGeo.segment_crossing(boulevard.line[i - 1], boulevard.line[i], parkway.line[j - 1], parkway.line[j])
+			if at != null:
+				crossings += 1
+				var m := parkway.along[j - 1] + parkway.line[j - 1].distance_to(at)
+				assert_between(m, tunnel[0], tunnel[1], "metres along the parkway where Beechwood Boulevard crosses, which is in the tunnel")
+	assert_eq(crossings, 1, "places where Beechwood Boulevard crosses the Parkway East")
+	assert_eq(_junctions_of(&"beechwood_blvd", &"parkway_east").size(), 0, "places where the two join")
 
 # --- The centre of a place is somewhere a car would stop ---
 
