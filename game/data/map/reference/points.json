@@ -23,5 +23,7 @@
 {"id":"wd:Q6901799","name":"Monongahela Incline","kind":"incline","at":[40.431944,-80.005556],"length_m":null},
 {"id":"wd:Q7985069","name":"West End Bridge","kind":"bridge","at":[40.4463,-80.027],"length_m":null},
 {"id":"wd:Q4634887","name":"31st Street Bridge","kind":"bridge","at":[40.463,-79.9758],"length_m":null},
-{"id":"wd:Q7568623","name":"South Tenth Street Bridge","kind":"bridge","at":[40.4325,-79.9892],"length_m":null}
+{"id":"wd:Q7568623","name":"South Tenth Street Bridge","kind":"bridge","at":[40.4325,-79.9892],"length_m":null},
+{"id":"wd:Q14629074","name":"McKeesport Connecting Railroad Bridge","kind":"bridge","at":[40.3569,-79.8474],"length_m":null},
+{"id":"wd:Q5447445","name":"Fifteenth Avenue Bridge","kind":"bridge","at":[40.3387,-79.8615],"length_m":null}
 ]}

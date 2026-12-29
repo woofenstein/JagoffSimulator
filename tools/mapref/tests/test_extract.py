@@ -817,6 +817,9 @@ class TableTest(unittest.TestCase):
         self.assertIn(("tunnel", "Fort Pitt Tunnel"), kinds)
         for name in ("West End Bridge", "31st Street Bridge", "South Tenth Street Bridge"):
             self.assertIn(("bridge", name), kinds)
+        # The two bridges that carry the Great Allegheny Passage on from the Monongahela's south bank.
+        for name in ("McKeesport Connecting Railroad Bridge", "Fifteenth Avenue Bridge"):
+            self.assertIn(("bridge", name), kinds)
         self.assertEqual(sum(1 for point in points if point["kind"] == "incline"), 2)
         self.assertEqual(len({point["id"] for point in points}), len(points))
 
@@ -844,6 +847,11 @@ class TableTest(unittest.TestCase):
         for crossing in self.listed["crossings"]:
             point = points["wd:" + crossing["wd"]]
             if point["kind"] != "bridge":
+                continue
+            if crossing["road"] is None:
+                # A bridge that no road of the table goes over: its own point is over the water, or the list
+                # says that it crosses a river the table does not hold ("over": "another river").
+                self.assertEqual(wet(point["at"]), crossing.get("over") != "another river", point["name"])
                 continue
             (centre,), road = metres([point["at"]]), self.roads["road:" + crossing["road"]]["line"]
             near = []  # (metres from the bridge's point, whether over water), every 2 m along the road

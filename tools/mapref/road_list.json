@@ -1047,6 +1047,17 @@
    "wd": "Q7568623",
    "name": "South Tenth Street Bridge",
    "road": "tenth-street-bridge"
+  },
+  {
+   "wd": "Q14629074",
+   "name": "McKeesport Connecting Railroad Bridge",
+   "road": null
+  },
+  {
+   "wd": "Q5447445",
+   "name": "Fifteenth Avenue Bridge",
+   "road": null,
+   "over": "another river"
   }
  ],
  "municipalities": ["Dormont borough", "Mount Lebanon municipality", "Green Tree borough", "Robinson township", "Monroeville municipality", "Homestead borough", "West Mifflin borough", "Millvale borough", "Sharpsburg borough", "Aspinwall borough"],
