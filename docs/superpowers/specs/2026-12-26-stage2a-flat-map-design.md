@@ -410,7 +410,14 @@ From the owner's eight notes on the round 1 drawing (`docs/stage2a-markup.md`). 
 - **Bike trails are a kind of way of their own. [Call]** The owner named two. They are for bikes and people on foot.
   Cars cannot use them, and they never count in a drive time. Their slope cap is 10 %.
 - **Trails follow the river bank. [Call]** The Census file has the Great Allegheny Passage only from McKeesport on. The
-  rest is laid along the real bank, where the owner says it runs, and corrected by the owner's eye.
+  rest is laid along the real bank, where the owner says it runs, and corrected by the owner's eye. The Passage crosses
+  the Monongahela at the Hot Metal Bridge, and a second time on the Riverton Bridge (the McKeesport Connecting Railroad
+  Bridge). It changes shore of the Youghiogheny at the place of the Fifteenth Avenue Bridge. The last two places are rows
+  of the reference table. The Youghiogheny is not in the table and is not drawn: the trail follows its shore from the
+  Census water file. Along the Mon Wharf and on toward the Birmingham Bridge the trail's line lies within 4 m of the
+  Parkway East's centre line for 314 m, which is on the parkway's lanes, and within 8 m for 863 m, in metres of the game.
+  Where the two are nearest, the bank is for the most part 11 to 18 m (real) from the parkway's line. The trail is given
+  room there in 2b.
 - **The Passage runs to the edge of the map, not to Cumberland. [Call]**
 - **Parks, cemeteries, the zoo and the reservoir are grounds: an outline with a name. [Call]** The reservoir is water on
   a hill, and has nothing to do with the rivers' level.

@@ -1021,6 +1021,7 @@ func test_note_7_the_passage_is_two_entries_that_bear_its_name() -> void:
 		assert_eq(entry["kind"], &"trail", str(entry["id"]))
 	assert_string_starts_with(bank["source"], "hand: the owner's round 1 note 7, along the bank of river:monongahela")
 	assert_string_starts_with(far["source"], str(PASSAGE_ROW))
+	assert_string_contains(far["source"], "the owner's round 1 note 7")
 	var bank_points: PackedVector2Array = bank["points_real"]
 	var far_points: PackedVector2Array = far["points_real"]
 	assert_lt(bank_points[bank_points.size() - 1].distance_to(far_points[0]), 0.5, "metres from the end of the one to the start of the other")
