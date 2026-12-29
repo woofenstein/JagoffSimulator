@@ -479,7 +479,11 @@ func _beside(q: Vector2, way: Vector2) -> Vector2i:
 		if absf(run.dot(way)) <= same_way * length:
 			continue
 		var level := (q - from[stretch]).dot(run) / length
-		if level < -STEP_M / 2.0 or level > length + STEP_M / 2.0:
+		# Just past the end of a line that ends on another there, it is beyond that other line, not beside this one.
+		var line := line_of[stretch]
+		var past_join := (level < 0.0 and starts_m[stretch] < 0.01 and not free[line] & 1) \
+				or (level > length and starts_m[stretch] + length > _length(line) - 0.01 and not free[line] & 2)
+		if past_join or level < -STEP_M / 2.0 or level > length + STEP_M / 2.0:
 			var tip := from[stretch] if level < 0.0 else to[stretch]
 			if q.distance_to(tip) < NEAR_M + SPARE_M / 2.0:
 				out.y = line_of[stretch]
@@ -897,23 +901,32 @@ func _branch(index: int) -> void:
 	var places := PackedFloat32Array()    # where to set out, and on which sides
 	var masks := PackedByteArray()
 	for side: int in [1, 2]:
+		for i: int in order:
+			if not join_sides[index][i] & side and not _staggers(index, join_m[index][i]):
+				_want(places, masks, join_m[index][i], side)
+	var opposite := places.size()    # so many of the places, the first ones, are opposite a street on the other side
+	for side: int in [1, 2]:
 		var taken := PackedFloat32Array()
 		var others := PackedFloat32Array()
 		for i: int in order:
 			var metres := join_m[index][i]
-			if join_sides[index][i] & side:
+			if join_sides[index][i] & side or not _staggers(index, metres):
 				taken.append(metres)
-			elif _staggers(index, metres):
-				others.append(metres)
 			else:
-				taken.append(metres)
-				_want(places, masks, metres, side)
+				others.append(metres)
 		for metres in _in_gaps(index, taken, others, length):
 			_want(places, masks, metres, side)
 	var by_place: Array = range(places.size())
 	by_place.sort_custom(func(a: int, b: int) -> bool: return places[a] < places[b])
 	for i: int in by_place:
-		_set_out(index, places[i], masks[i])
+		var outside := _set_out(index, places[i], masks[i])
+		# Opposite a street of a neighbor that ends just past the corner of the ground, the ground's own street
+		# would run outside it. It is set out as near along the line as junctions may be, where that is in the ground.
+		if i < opposite and outside != 0:
+			for shift: float in [JUNCTION_M + SPARE_M + 0.5, -(JUNCTION_M + SPARE_M + 0.5)]:
+				var metres := places[i] + shift
+				if metres > 0.0 and metres < length:
+					_set_out(index, metres, outside)
 
 func _want(places: PackedFloat32Array, masks: PackedByteArray, metres: float, side: int) -> void:
 	for i in places.size():
@@ -977,38 +990,43 @@ func _in_gaps(index: int, taken: PackedFloat32Array, others: PackedFloat32Array,
 		after += _spacing(index, after)
 	return out
 
-## Sets a street out from a place on a line, at right angles to it, on the sides of `mask`.
-func _set_out(index: int, metres: float, mask: int) -> void:
+## Sets a street out from a place on a line, at right angles to it, on the sides of `mask`. Gives the sides on
+## which it set none out because the street would start outside the ground.
+func _set_out(index: int, metres: float, mask: int) -> int:
 	var start := _place(index, metres)
 	var way := _way(index, metres)
 	# Not too near another junction of the line, and not too near an end of it that meets nothing.
 	for i in join_m[index].size():
 		var apart := absf(join_m[index][i] - metres)
 		if apart > SAME_M and apart < JUNCTION_M + SPARE_M:
-			return
+			return 0
 		if apart <= SAME_M:
 			mask &= ~join_sides[index][i]
 	if metres <= SAME_M or metres >= _length(index) - SAME_M:
-		return    # from its end a line is carried on, if at all: the line it ends on has its own junctions
+		return 0    # from its end a line is carried on, if at all: the line it ends on has its own junctions
 	if _on_keep_out(start):
-		return
+		return 0
 	if metres < JUNCTION_M + SPARE_M or metres > _length(index) - JUNCTION_M - SPARE_M:
 		if _to_join(index, metres) > SAME_M:
-			return
+			return 0
 	if (free[index] & 1 and metres < FREE_END_M + SPARE_M) or (free[index] & 2 and metres > _length(index) - FREE_END_M - SPARE_M):
-		return
+		return 0
 	var halves: Array[Half] = [Half.new(), Half.new()]
+	var outside := 0
 	for side: int in [1, 2]:
 		var across := way.orthogonal() if _side(way, way.orthogonal()) == side else -way.orthogonal()
 		# It leaves in the field's direction half a block out, if that is near enough to the right angle.
 		var aim := _wanted(across, start + across * block.y / 2.0)
 		if absf(across.angle_to(aim)) <= deg_to_rad(AIM_DEG):
 			across = aim
-		if mask & side and (_inside(start) or _inside(start + across * EDGE_REACH_M)) and not _kept_out(start + across):
+		if mask & side and not (_inside(start) or _inside(start + across * EDGE_REACH_M)):
+			outside |= side
+		elif mask & side and not _kept_out(start + across):
 			halves[side - 1] = _grow(start, across, halves[0] if side == 2 else null)
 	var sides := (1 if halves[0].end != EMPTY else 0) | (2 if halves[1].end != EMPTY else 0)
 	if sides != 0:
 		_commit(index, metres, sides, halves[0], halves[1])
+	return outside
 
 ## Makes one street of two halves that grew from the same place on a line, and files it with what it met.
 ## Either half may have come to nothing, not both. `sides` are the sides of the line the street leaves it on.

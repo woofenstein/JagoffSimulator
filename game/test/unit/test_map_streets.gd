@@ -926,6 +926,27 @@ func test_a_road_just_outside_the_ground_still_has_streets_set_out_from_it() -> 
 	assert_gt(_length(streets), 0.8 * _whole(800.0 * 600.0, FULL))
 	_assert_inside(streets, [outline], "a road 6 m outside")
 
+func test_a_street_that_ends_on_a_road_just_past_the_grounds_corner_does_not_keep_the_ground_from_its_own_street_there() -> void:
+	# A road with the ground north of it. A street of the neighbor to the south, laid before, ends on the road
+	# 25 m west of the ground's corner: the street opposite it would run outside the ground. And 140 m east of
+	# it a road crosses: too little for a street halfway. The ground has its own street 27 m from the neighbor's.
+	# So too when the neighbor's street comes to the road at a slant: it lies beyond the road, not beside.
+	for from_x: float in [0.0, 75.0]:
+		var main := _line([Vector2(-300, 0), Vector2(600, 0)])
+		var theirs := _line([Vector2(from_x, 300), Vector2(0, 0)])
+		var cross := _line([Vector2(140, -400), Vector2(140, 300)])
+		var seeds: Array[PackedVector2Array] = [main, theirs, cross]
+		var outline := _line([Vector2(25, -300), Vector2(140, -300), Vector2(140, 10), Vector2(25, 10), Vector2(25, -300)])
+		var streets := MapStreets.lay(_laid_on([outline], seeds, _field(90.0, 1.0, seeds)))
+		_assert_no_faults(streets, seeds, "by the corner, from %.0f" % from_x)
+		var from_road := 0
+		for line in streets:
+			for end: Vector2 in [line[0], line[line.size() - 1]]:
+				if absf(end.y) < 0.05 and end.x > 1.0 and end.x < 139.0:
+					from_road += 1
+					assert_between(end.x, MapStreetLaying.JUNCTION_M, 60.0, "as near the neighbor's street as junctions may be")
+		assert_eq(from_road, 1, "one street of the ground starts on the road between the two, from %.0f" % from_x)
+
 func test_ground_with_no_seed_in_reach_gets_no_streets() -> void:
 	var far := _straight(Vector2(0.0, -2000.0), 90.0)
 	assert_eq(MapStreets.lay(_laid_on([_box(Vector2.ZERO, Vector2(800.0, 600.0))], [far], _field(90.0, 1.0, [far]))).size(), 0)
