@@ -449,6 +449,21 @@ func test_a_road_that_overshoots_the_other_a_little_makes_one_junction() -> void
 	assert_eq(roads.junctions.size(), 1)
 	assert_almost_eq(roads.junctions[0].b_m, 6.0, NEAR)
 
+## A junction by reach is for a road that stops short of the other, not for one that has just crossed it at a slant
+## and is still beside it. A real crossing covers an end up to twice the reach along the road.
+func test_a_road_that_ends_18_m_past_a_crossing_and_beside_the_other_makes_one_junction() -> void:
+	var a := _road("a", "main", [-100, 0, 100, 0])
+	# It crosses at (0, 0) and ends 18 m on, 14.9 m from the other road.
+	var just_past := _roads([a, _road("b", "main", [10.1, 14.9, -56.11, -82.78], _join("a"))])
+	_assert_listed(just_past, [])
+	assert_eq(just_past.junctions.size(), 1, "an end 18 m past the crossing")
+	if just_past.junctions.size() == 1:
+		assert_almost_eq(just_past.junctions[0].b_m, 18.0, 0.2, "the junction is at the crossing")
+	# It ends 31 m on, 14 m from the other road: that end is a meeting of its own.
+	var well_past := _roads([a, _road("b", "main", [27.66, 14, -89.2, -45.16], _join("a"))])
+	assert_eq(well_past.junctions.size(), 2, "an end 31 m past the crossing")
+	assert_eq(_roads([a, _road("b", "main", [30, 14.9, 30, 112], _join("a"))]).junctions.size(), 1, "a road that only stops short still joins")
+
 func test_a_road_that_crosses_another_and_comes_back_to_end_beside_it_joins_it_twice() -> void:
 	var roads := _roads([_road("a", "main", [-100, 0, 500, 0]), _road("b", "main", [0, -100, 0, 80, 300, 80, 300, 10], _join("a"))])
 	assert_eq(roads.junctions.size(), 2)
@@ -984,24 +999,43 @@ func _plain_meetings(a: PackedVector2Array, b: PackedVector2Array) -> Array[floa
 			out.append(found[i])
 	return out
 
-## The ends of two lines in the game that are within 15 m of the other line, and more than that from
-## every place where the two meet. Of an end of each that are near each other, only the first counts.
+## The ends of two lines in the game that are within 15 m of the other line, and more than 30 m along their
+## own line from every place where the two meet: a road that has just crossed the other is not one that stops
+## short of it. Of an end of each that are within 15 m of each other, only the first counts.
 func _plain_near_misses(a: PackedVector2Array, b: PackedVector2Array, met: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	var known := met.duplicate()
+	var ends_taken := PackedVector2Array()
 	# The end nearest the other road first, as the roads take them: where an end of each stops short of
 	# the other at one place, as Second Avenue and Route 885 do at the Glenwood Bridge, that is the one listed.
 	var ends: Array[Vector3] = []    # the end, and how far it is from the other road
+	var past_a_meeting := {}    # the end -> metres along its own line to the nearest place where the two meet
 	for lines: Array in [[a, b], [b, a]]:
 		for end: Vector2 in [lines[0][0], lines[0][lines[0].size() - 1]]:
 			ends.append(Vector3(end.x, end.y, MapGeo.distance_to_polyline(end, lines[1])))
+			var least := INF
+			for place in met:
+				least = minf(least, absf(_metres_to(lines[0], end) - _metres_to(lines[0], place)))
+			past_a_meeting[end] = minf(least, past_a_meeting.get(end, INF))
 	ends.sort_custom(func(e: Vector3, f: Vector3) -> bool: return e.z < f.z)
 	for found in ends:
 		var end := Vector2(found.x, found.y)
-		if found.z <= 15.0 and _least_gap(end, known) > 15.0:
+		if found.z <= 15.0 and past_a_meeting[end] > 30.0 and _least_gap(end, ends_taken) > 15.0:
 			out.append(end)
-			known.append(end)
+			ends_taken.append(end)
 	return out
+
+## How far along a line the place on it nearest `p` is.
+func _metres_to(line: PackedVector2Array, p: Vector2) -> float:
+	var best := 0.0
+	var least := INF
+	var so_far := 0.0
+	for i in range(1, line.size()):
+		var on := Geometry2D.get_closest_point_to_segment(p, line[i - 1], line[i])
+		if on.distance_to(p) < least:
+			least = on.distance_to(p)
+			best = so_far + line[i - 1].distance_to(on)
+		so_far += line[i - 1].distance_to(line[i])
+	return best
 
 func _least_gap(p: Vector2, places: PackedVector2Array) -> float:
 	var least := INF

@@ -38,6 +38,9 @@ const TOP_SPEED := 58.34
 
 ## A road that ends this near another meets it.
 const JOIN_REACH_M := 15.0
+## A place where two roads cross or touch covers an end of either within this of it along the end's road: a junction
+## by reach is for a road that stops short of the other, not for one that already crosses it.
+const CROSSING_COVERS_M := 2.0 * JOIN_REACH_M
 ## An anchor joins the nearest road within this.
 const ANCHOR_REACH_M := 150.0
 ## Lines this near each other touch. The same real line, given its points at other places, comes out
@@ -547,10 +550,10 @@ func _join_along(a: Road, b: Road, meeting: PackedVector2Array, interchange: boo
 			made.append(place)
 
 ## The ends of either road that come within JOIN_REACH_M of the other where the two do not already meet:
-## `known` holds the places where they do, and one of them within JOIN_REACH_M of the end along its road
-## covers it. The end nearest the other road goes first, and is then a known place itself. They are
-## given in order along `a`, each with `at`, the end, and where the two roads are nearest there, as
-## metres along each.
+## `known` holds the places where they cross or touch, and one of them within CROSSING_COVERS_M of the end
+## along its road covers it. The end nearest the other road goes first, and then covers another end within
+## JOIN_REACH_M of it itself. They are given in order along `a`, each with `at`, the end, and where the two
+## roads are nearest there, as metres along each.
 func _near_ends(a: Road, b: Road, known: PackedVector2Array) -> Array[Dictionary]:
 	var ends: Array[Dictionary] = []
 	for road: Road in [a, b]:
@@ -566,9 +569,9 @@ func _near_ends(a: Road, b: Road, known: PackedVector2Array) -> Array[Dictionary
 	var out: Array[Dictionary] = []
 	for end in ends:
 		var covered := false
-		for place in places:
-			var apart: float = place.x - end["a_m"] if end["of_a"] else place.y - end["b_m"]
-			covered = covered or absf(apart) <= JOIN_REACH_M
+		for i in places.size():
+			var apart: float = places[i].x - end["a_m"] if end["of_a"] else places[i].y - end["b_m"]
+			covered = covered or absf(apart) <= (CROSSING_COVERS_M if i < known.size() else JOIN_REACH_M)
 		if not covered:
 			out.append(end)
 			places.append(Vector2(end["a_m"], end["b_m"]))
