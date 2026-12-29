@@ -982,7 +982,8 @@ func test_note_7_the_passage_is_two_entries_that_bear_its_name() -> void:
 	var bank := _road(&"great_allegheny_passage")
 	var far := _road(&"great_allegheny_passage_south")
 	for entry: Dictionary in [bank, far]:
-		assert_eq(entry["name"], "Great Allegheny Passage", str(entry["id"]))
+		assert_eq(entry["parody"], &"passage", str(entry["id"]))
+		assert_eq(entry["name"], _name_of("passage").get("name"), "%s: the name shown is the one in names.json" % entry["id"])
 		assert_eq(entry["kind"], &"trail", str(entry["id"]))
 	assert_string_starts_with(bank["source"], "hand: the owner's round 1 note 7, along the bank of river:monongahela")
 	assert_string_starts_with(far["source"], str(PASSAGE_ROW))

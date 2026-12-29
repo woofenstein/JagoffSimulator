@@ -18,5 +18,6 @@
 	{"id": "convenience_chain", "real_kind": "Convenience chain", "name": "Sheesh", "status": "candidate"},
 	{"id": "tv_news", "real_kind": "TV news", "name": "KDOA-TV", "status": "candidate"},
 	{"id": "zoo", "real_kind": "Zoo", "name": "The Yinzoo", "status": "candidate"},
-	{"id": "childrens_museum", "real_kind": "Children's museum", "name": "Kids N'at Museum", "status": "candidate"}
+	{"id": "childrens_museum", "real_kind": "Children's museum", "name": "Kids N'at Museum", "status": "candidate"},
+	{"id": "passage", "real_kind": "Bike trail up the Monongahela and on to the south-east", "name": "GASP Trail", "full_name": "Great Allegheny Scenic Passage", "status": "owner"}
 ]

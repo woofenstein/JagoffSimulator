@@ -834,15 +834,16 @@ func test_names_file_holds_the_names_the_owner_chose() -> void:
 	var owner := {}
 	var ids := {}
 	for entry: Variant in names:
-		assert_true(entry is Dictionary and entry.keys().size() == 4 and entry.has_all(["id", "real_kind", "name", "status"]), str(entry))
+		# One with a short name for the map may give its long one too.
+		assert_true(entry is Dictionary and entry.keys().size() == 4 + int(entry.has("full_name")) and entry.has_all(["id", "real_kind", "name", "status"]), str(entry))
 		if not (entry is Dictionary and entry.has_all(["id", "real_kind", "name", "status"])):
 			continue
 		assert_false(ids.has(entry["id"]), "the id %s is used twice" % entry["id"])
 		ids[entry["id"]] = true
 		assert_true(entry["status"] in ["owner", "candidate"], "%s: status %s" % [entry["id"], entry["status"]])
-		for field: String in ["id", "real_kind", "name"]:
+		for field: String in ["id", "real_kind", "name"] + (["full_name"] if entry.has("full_name") else []):
 			assert_true(entry[field] is String and not entry[field].strip_edges().is_empty(), "%s: %s" % [entry["id"], field])
 		if entry["status"] == "owner":
 			owner[entry["name"]] = true
-	assert_eq(owner, {"University of Picksburg": true, "Bony Melon": true, "Accursed Stadium": true})
+	assert_eq(owner, {"University of Picksburg": true, "Bony Melon": true, "Accursed Stadium": true, "GASP Trail": true})
 	assert_gte(names.size(), 17, "A7 lists seventeen names")

@@ -329,3 +329,42 @@ func test_note_6_the_football_stadium_is_between_allegheny_avenue_reedsdale_stre
 func test_note_6_the_football_stadium_has_the_name_the_owner_gave_it() -> void:
 	assert_eq(_name_of("football_stadium").get("name"), "Accursed Stadium")
 	assert_eq(_name_of("football_stadium").get("status"), "owner")
+
+# --- The trail's name ---
+
+func test_the_trail_has_the_name_the_owner_gave_it() -> void:
+	if not _is_loaded():
+		return
+	var passage := _name_of("passage")
+	assert_eq(passage.get("name"), "GASP Trail")
+	assert_eq(passage.get("full_name"), "Great Allegheny Scenic Passage")
+	assert_eq(passage.get("status"), "owner")
+	for id: StringName in [&"great_allegheny_passage", &"great_allegheny_passage_south"]:
+		assert_eq(_road(id).get("parody"), &"passage")
+		assert_eq(_road(id).get("name"), "GASP Trail")
+
+func test_no_name_the_map_shows_is_the_trail_s_real_one() -> void:
+	if not _is_loaded():
+		return
+	var data := _built.data
+	var shown := 0
+	for list: Array in [data.anchors.values(), data.areas, data.roads, data.rivers, data.links, data.grounds, data.landmarks, data.required_places]:
+		for entry: Dictionary in list:
+			shown += 1
+			assert_false(entry["name"].contains("Great Allegheny Passage"), entry["name"])
+	assert_gt(shown, 300, "names looked at")
+	var bridges := data.links.map(func(link: Dictionary) -> String: return link["name"])
+	for bridge: String in ["Hot Metal Bridge (trail)", "Riverton Bridge"]:
+		assert_has(bridges, bridge)
+
+## The owner wants it to go no farther than round 2 had it.
+func test_the_trail_ends_where_it_did() -> void:
+	if not _is_loaded():
+		return
+	var points: PackedVector2Array = _road(&"great_allegheny_passage_south")["points_real"]
+	var end := MapGeo.to_real(40.297225, -79.80754, _built.data.origin_lat, _built.data.origin_lon)
+	assert_lt(points[points.size() - 1].distance_to(end), 0.5, "metres from its last point to where round 2 ended it")
+	for road in _built.data.roads:
+		if road["kind"] == &"trail" and road["id"] != &"great_allegheny_passage_south":
+			for p: Vector2 in [road["points_real"][0], road["points_real"][road["points_real"].size() - 1]]:
+				assert_gt(p.distance_to(end), 100.0, "%s does not take it on" % road["id"])
