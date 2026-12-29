@@ -1270,7 +1270,7 @@ func test_an_exception_for_a_thin_area_holds_down_to_its_limit() -> void:
 	var built := _field()
 	_put_street(built, 200.0)
 	_put_street(built, 215.0)    # 0.35 together
-	for case: Array in [[0.34, true], [0.36, false]]:
+	for case: Array in [[0.34, true], [0.35, true], [0.36, false]]:
 		built.data.exceptions = [{"check": &"local_streets", "entry": "the_hill", "reason": "made up", "limit": case[0]}]
 		var result := _result(built, &"local_streets", 3)
 		assert_eq(result["state"], "excepted" if case[1] else "fail", str(case))
