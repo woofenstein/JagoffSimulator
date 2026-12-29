@@ -556,6 +556,19 @@ func _random_ground(rng: RandomNumberGenerator) -> MapStreets.Ground:
 		ground.keep_out = [_box(Vector2(rng.randf_range(-300.0, 300.0), rng.randf_range(-300.0, 300.0)), Vector2(rng.randf_range(80.0, 300.0), rng.randf_range(80.0, 300.0)))]
 	return ground
 
+func test_a_road_that_ends_just_past_the_road_it_crosses_makes_one_junction_there() -> void:
+	# A road crosses the main road at a slant and stops a little beyond it. Its end lies near the main road, 17 m
+	# or so along from the crossing: that is no second junction, and no street ends on it.
+	for case: Array in [[30.0, 20.0], [25.0, 24.0], [40.0, 15.0], [150.0, 20.0], [60.0, 12.0]]:
+		var what := "a road %s degrees off the main road that ends %s m past it" % case
+		var main := _straight(Vector2.ZERO, 90.0)
+		var way := _way(90.0 + case[0])
+		var slant := PackedVector2Array([Vector2(60.0, 0.0) - way * 330.0, Vector2(60.0, 0.0) + way * case[1]])
+		var seeds: Array[PackedVector2Array] = [main, slant]
+		var streets := MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+		_assert_no_faults(streets, seeds, what)
+		assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0, FULL), "%s: the ground is filled" % what)
+
 func test_a_street_around_a_round_hill_neither_crosses_itself_nor_runs_beside_itself() -> void:
 	# A cone that falls by 18 % all round, where streets follow the hillside in rings, and one road that comes up it
 	# from the east and stops short of the top. A street set out from the road goes round the hill both ways.

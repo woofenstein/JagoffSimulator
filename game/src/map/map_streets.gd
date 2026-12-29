@@ -399,7 +399,9 @@ class Laying:
 					if apart < least:
 						least = apart
 						nearest = stretch
-				if nearest < 0:
+				# An end just past a junction of its own seed meets nothing more, though a line is near: the seed
+				# crossed that line and stops a little beyond it.
+				if nearest < 0 or _to_join(i, metres) < JUNCTION_M + SPARE_M:
 					free[i] |= which
 					_file_end(i, which)
 					continue
