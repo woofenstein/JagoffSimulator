@@ -8,6 +8,8 @@ const PROBES: Dictionary = {
 	"north_negley_ave_north_end": [40.479663, -79.922263],
 	"on_north_negley_ave": [40.4785, -79.92297],
 	"bunkerhill_st_east_end": [40.478487, -79.916162],
+	"on_the_strip_trail_at_thirty_first_st": [40.462507, -79.974743],
+	"on_the_trail_by_homestead": [40.411487, -79.915241],
 }
 ## The streets of notes 1 and 2.
 const NEW_STREETS: Array[StringName] = [&"lake_dr_west", &"bunkerhill_st"]
@@ -396,3 +398,202 @@ func test_the_trail_ends_where_it_did() -> void:
 		if road["kind"] == &"trail" and road["id"] != &"great_allegheny_passage_south":
 			for p: Vector2 in [road["points_real"][0], road["points_real"][road["points_real"].size() - 1]]:
 				assert_gt(p.distance_to(end), 100.0, "%s does not take it on" % road["id"])
+
+# --- The owner's message: the ways onto the trails ---
+
+## The trails themselves. Every other road of kind trail is a path from one of them to a street.
+const TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"]
+## Each path, with the trail and the street it joins.
+const PATHS: Dictionary = {
+	&"thirty_first_st_access": [&"strip_trail", &"thirty_first_st"],
+	&"eleventh_st_access": [&"strip_trail", &"penn_ave"],
+	&"sixteenth_st_access": [&"strip_trail", &"sixteenth_st"],
+	&"sixth_st_access": [&"strip_trail", &"sixth_st"],
+	&"south_side_access": [&"great_allegheny_passage", &"hot_metal_bridge"],
+	&"homestead_access": [&"great_allegheny_passage", &"homestead_bridge"],
+	&"second_ave_access": [&"great_allegheny_passage", &"second_ave"],
+	&"route_837_access": [&"great_allegheny_passage", &"route_837"],
+}
+## Each trailhead, with its name and its path.
+const TRAILHEADS: Dictionary = {
+	&"thirty_first_st_trailhead": ["31st Street trailhead", &"thirty_first_st_access"],
+	&"eleventh_st_trailhead": ["11th Street trailhead", &"eleventh_st_access"],
+	&"south_side_trailhead": ["South Side trailhead", &"south_side_access"],
+	&"homestead_trailhead": ["Homestead trailhead", &"homestead_access"],
+}
+const BY_TRAIL: Array[StringName] = [&"trail"]
+## A path and the street it joins are no further apart in height than this where they meet.
+const LEVEL_M := 0.5
+## A path changes no road's height, nor its deepest cut, by more than this in metres, nor its steepest slope in percent.
+const MOVED_MOST := 0.1
+## A lot's edge keeps this far from the line of every road for cars, and this far from a trail's or a path's.
+const LOT_CLEAR_M := 6.0
+const LOT_PATH_CLEAR_M := 3.0
+## It is no farther than this from a street that a car may use, and no farther than this from its own path.
+const LOT_REACH_M := 40.0
+const LOT_PATH_REACH_M := 10.0
+
+func _built_road_of(built: BuiltMap, id: StringName) -> MapRoads.Road:
+	for road in built.roads.roads:
+		if road.id == id:
+			return road
+	fail_test("there is no road %s" % id)
+	return null
+
+## False, with the test failed, when the map did not load or a path is missing.
+func _has_paths() -> bool:
+	return _is_loaded() and PATHS.keys().all(func(id: StringName) -> bool: return not _road(id).is_empty())
+
+func test_a_bike_may_use_every_kind_of_road_but_a_parkway_and_a_ramp() -> void:
+	var kinds := MapData.ROAD_KINDS.duplicate()
+	kinds.erase(&"parkway")
+	kinds.erase(&"ramp")
+	assert_eq(MapRoads.BIKE_KINDS, kinds)
+	assert_does_not_have(MapRoads.CAR_KINDS, &"trail", "what a car may use")
+
+func test_the_trails_are_joined_by_paths_alone_and_each_path_joins_one_trail_and_one_street() -> void:
+	if not _has_paths():
+		return
+	var joined := {}    # path -> the roads it joins
+	for junction in _built.roads.junctions:
+		for ends: Array in [[junction.a, junction.b], [junction.b, junction.a]]:
+			var road: MapRoads.Road = ends[0]
+			var other: MapRoads.Road = ends[1]
+			if road.id in TRAILS:
+				assert_eq(other.kind, &"trail", "the kind of %s, which %s joins" % [other.id, road.id])
+			elif road.kind == &"trail":
+				joined.get_or_add(road.id, []).append(other.id)
+	assert_eq(joined.size(), PATHS.size(), "paths that join something")
+	for id: StringName in PATHS:
+		var roads: Array = joined.get(id, [])
+		assert_eq(roads.size(), 2, "%s joins two roads, each at one place: %s" % [id, roads])
+		assert_has(roads, PATHS[id][0], str(id))
+		assert_has(roads, PATHS[id][1], str(id))
+		assert_has(MapRoads.CAR_KINDS, _road(PATHS[id][1])["kind"], "%s ends on a street for cars" % id)
+
+## uneven_junctions() lists a junction where the two roads are more than 0.05 m apart in height.
+func test_each_path_is_level_with_the_trail_and_the_street_where_it_meets_them() -> void:
+	if not _has_paths():
+		return
+	assert_lte(MapGrades.UNEVEN_M, LEVEL_M)
+	for uneven in _built.roads.uneven_junctions():
+		assert_false(uneven["a"] in PATHS or uneven["b"] in PATHS, "not level: %s" % uneven)
+	for id: StringName in PATHS:
+		var line := _built.roads.line(id)
+		assert_lt(MapGeo.distance_to_polyline(line[0], _built.roads.line(PATHS[id][0])), 0.1, "%s: metres from its start to the trail" % id)
+		assert_lt(MapGeo.distance_to_polyline(line[line.size() - 1], _built.roads.line(PATHS[id][1])), 0.1, "%s: metres from its end to the street" % id)
+
+func test_a_path_is_no_steeper_than_a_trail_may_be_and_crosses_no_road() -> void:
+	if not _has_paths():
+		return
+	for id: StringName in PATHS:
+		assert_lte(_built.roads.steepest_pct(id), MapRoads.CAP_PCT[&"trail"] + MapGrades.SAME_SLOPE_PCT, "%s: its steepest slope" % id)
+		assert_lte(_built.roads.deepest_cut(id)["depth_m"], MapRoads.CUT_LIMIT_M[&"trail"], "%s: its deepest cut or fill" % id)
+		var path := _built_road_of(_built, id)
+		assert_eq(path.spans.size(), 0, "%s: bridges and tunnels" % id)
+		# Its two ends are left out: there it meets the roads it joins.
+		var line := path.piece(0.5, path.length() - 0.5)
+		for road in _built.roads.roads:
+			if road == path:
+				continue
+			for i in range(1, line.size()):
+				for j in range(1, road.line.size()):
+					if MapGeo.segment_crossing(line[i - 1], line[i], road.line[j - 1], road.line[j]) != null:
+						fail_test("%s crosses %s" % [id, road.id])
+		for p in _along(line):
+			assert_eq(MapRoadChecks.out_from_shore(_built, p), 0.0, "%s at %s: metres out in a river" % [id, p])
+
+## The heights are held as well as the slope and the cut, as a street by the water has no cut that counts. The trails
+## are among the roads: a path must not lift one to the street either.
+func test_the_paths_move_no_other_road_and_change_no_drive() -> void:
+	if not _has_paths():
+		return
+	var tables := _tables()
+	tables["roads"] = tables["roads"].filter(func(road: Dictionary) -> bool: return not StringName(road["id"]) in PATHS)
+	var without := MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref)
+	assert_eq(without.data.errors, PackedStringArray())
+	if not without.data.errors.is_empty():
+		return
+	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - PATHS.size(), "roads without the paths")
+	for road in without.roads.roads:
+		var before := without.roads.profile(road.id)
+		var after := _built.roads.profile(road.id)
+		assert_eq(after.size(), before.size(), "%s: places on its profile" % road.id)
+		var most := 0.0
+		for i in mini(before.size(), after.size()):
+			most = maxf(most, absf(after[i] - before[i]))
+		assert_lte(most, MOVED_MOST, "%s: metres that a path moves it up or down" % road.id)
+		assert_almost_eq(_built.roads.steepest_pct(road.id), without.roads.steepest_pct(road.id), MOVED_MOST, "%s: its steepest slope" % road.id)
+		assert_almost_eq(_built.roads.deepest_cut(road.id)["depth_m"], without.roads.deepest_cut(road.id)["depth_m"], MOVED_MOST,
+			"%s: its deepest cut or fill" % road.id)
+	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	for target in _built.data.targets:
+		var drive := "%s > %s" % [target["from"], target["to"]]
+		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),
+			without.roads.drive_time(target["from"], target["to"], target["kinds"]), 0.001, drive)
+
+func test_no_drive_by_car_goes_by_a_trail_or_a_path() -> void:
+	if not _has_paths():
+		return
+	var driven := 0
+	for anchor: StringName in _built.data.anchors:
+		if anchor == &"downtown_centre" or not _built.data.anchors[anchor]["routable"]:
+			continue
+		for leg in _built.roads.legs(&"downtown_centre", anchor):
+			driven += 1
+			assert_ne(leg.road.kind, &"trail", "from Downtown to %s by %s" % [anchor, leg.road.id])
+	assert_gt(driven, 100, "pieces of road driven")
+
+## The quickest way there is by the streets, as a route takes every road at its cruising speed and a bike is given no
+## speed of its own on a street. So this ride goes by a place on each trail: onto the Strip trail at 31st Street, down
+## both trails, and off by Homestead.
+func test_a_rider_goes_from_lawrenceville_to_homestead_by_both_trails() -> void:
+	if not _has_paths():
+		return
+	var ride: Array[StringName] = []
+	for part: Array in [[&"lawrenceville_centre", &"on_the_strip_trail_at_thirty_first_st", MapRoads.BIKE_KINDS],
+			[&"on_the_strip_trail_at_thirty_first_st", &"on_the_trail_by_homestead", BY_TRAIL],
+			[&"on_the_trail_by_homestead", &"homestead_centre", MapRoads.BIKE_KINDS]]:
+		var legs := _legs(part[0], part[1], part[2])
+		assert_gt(legs.size(), 0, "a way from %s to %s" % [part[0], part[1]])
+		for leg in legs:
+			if ride.is_empty() or ride[ride.size() - 1] != leg.road.id:
+				ride.append(leg.road.id)
+	var by_trail := ride.filter(func(id: StringName) -> bool: return _road(id)["kind"] == &"trail")
+	assert_eq(by_trail, [&"thirty_first_st_access", &"strip_trail", &"great_allegheny_passage", &"homestead_access"] as Array[StringName],
+		"the trails and paths of the ride %s" % [ride])
+	assert_has(MapRoads.CAR_KINDS, _road(ride[0])["kind"], "it starts on a street")
+	assert_has(MapRoads.CAR_KINDS, _road(ride[ride.size() - 1])["kind"], "it ends on a street")
+
+func test_the_four_trailheads_each_have_a_lot_beside_a_street_and_a_path_two_to_a_trail() -> void:
+	if not _has_paths():
+		return
+	var found := _built.data.landmarks.filter(func(landmark: Dictionary) -> bool: return landmark["kind"] == &"trailhead")
+	assert_eq(found.size(), TRAILHEADS.size(), "trailheads")
+	var on_trail := {}
+	for id: StringName in TRAILHEADS:
+		var landmark := _landmark(id)
+		if landmark.is_empty():
+			continue
+		assert_eq(landmark["kind"], &"trailhead", str(id))
+		assert_eq(landmark["name"], TRAILHEADS[id][0])
+		assert_eq(landmark["footprint_m"], Vector2(30.0, 20.0), str(id))
+		assert_string_starts_with(landmark["source"], "hand: the owner's round 2 message")
+		var path_id: StringName = TRAILHEADS[id][1]
+		on_trail[PATHS[path_id][0]] = on_trail.get(PATHS[path_id][0], 0) + 1
+		var lot := _footprint_of(landmark)
+		for p in _along(lot):
+			assert_eq(MapRoadChecks.out_from_shore(_built, p), 0.0, "%s at %s: metres out in a river" % [id, p])
+		var to_street := INF
+		for road in _built.roads.roads:
+			var gap := _gap(lot, road.line)
+			assert_gte(gap, LOT_PATH_CLEAR_M if road.kind == &"trail" else LOT_CLEAR_M, "metres from %s to %s" % [id, road.id])
+			assert_false(MapGeo.point_in_polygon(road.line[0], lot), "%s starts in %s" % [road.id, id])
+			if road.kind in [&"main", &"local", &"steep"]:
+				to_street = minf(to_street, gap)
+		assert_lte(to_street, LOT_REACH_M, "metres from %s to the nearest street a car may use" % id)
+		assert_lte(_gap(lot, _built_road_of(_built, PATHS[path_id][1]).line), LOT_REACH_M, "metres from %s to the street of its path" % id)
+		assert_lte(_gap(lot, _built_road_of(_built, path_id).line), LOT_PATH_REACH_M, "metres from %s to its path" % id)
+		for ground: StringName in _built.grounds_game:
+			assert_eq(_shared(lot, _built.grounds_game[ground]), 0.0, "square metres of %s on %s" % [id, ground])
+	assert_eq(on_trail, {&"strip_trail": 2, &"great_allegheny_passage": 2}, "trailheads on each trail")

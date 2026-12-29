@@ -18,6 +18,9 @@ extends RefCounted
 ## The kinds that a car may use: every kind but the trail, which is for bikes and people on foot. A drive goes by
 ## these unless it says otherwise.
 const CAR_KINDS: Array[StringName] = [&"parkway", &"ramp", &"boulevard", &"main", &"local", &"steep"]
+## The kinds that a bike may use, and someone on foot: every kind but parkways and ramps. A route by these takes each road
+## at its cruising speed all the same, so its time on a street is a car's.
+const BIKE_KINDS: Array[StringName] = [&"boulevard", &"main", &"local", &"steep", &"trail"]
 ## A trail that crosses one of these has to go over or under it. Any other it may cross on the level.
 const NO_LEVEL_CROSSING: Array[StringName] = [&"parkway", &"ramp"]
 

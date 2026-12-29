@@ -550,6 +550,14 @@ const TRAIL_STEP_M := 25.0
 const BESIDE_M := 30.0
 const BANK_LEAST_M := 4.0
 
+## A path from a trail to a street has an id that ends so. It is drawn by hand, its source begins with these words, and
+## it is no longer than this in the game.
+const ACCESS_END := "_access"
+const ACCESS_SOURCE := "hand: the owner's round 2 message, a way onto"
+const ACCESS_MOST_M := 150.0
+## How high the trails lie all along the banks, as the grading has them without the paths.
+const TRAIL_LEVEL_M := 3.468
+
 ## A trail drawn by hand names the owner's note and the river, and every point of it is on land BANK_OFF_M from the
 ## bank, but for the ends of its span, which stand on the bank, and the points beside a road it names.
 func _assert_is_a_trail_along_the_bank(road: Dictionary) -> void:
@@ -582,6 +590,23 @@ func _assert_is_a_trail_along_the_bank(road: Dictionary) -> void:
 		assert_between(from_bank, BANK_LEAST_M, BANK_OFF_M, "%s: metres from the bank to point %d, beside a road" % [id, i])
 		beside += 1
 	assert_eq(beside > 0, not HAND_TRAILS[id][1].is_empty(), "%s: whether it runs beside a road it names" % id)
+
+## A path to a trail starts on a trail and ends on a street that a car may use.
+func _assert_is_a_path_from_a_trail_to_a_street(road: Dictionary) -> void:
+	var id: StringName = road["id"]
+	var points: PackedVector2Array = road["points_real"]
+	assert_eq(road["kind"], &"trail", "%s: its kind" % id)
+	assert_string_starts_with(road["source"], ACCESS_SOURCE)
+	assert_lte(MapGeo.polyline_length(_built.roads.line(id)), ACCESS_MOST_M, "%s: metres long in the game" % id)
+	var to_trail := INF
+	var to_street := INF
+	for other in _built.data.roads:
+		if other["kind"] == &"trail" and not str(other["id"]).ends_with(ACCESS_END):
+			to_trail = minf(to_trail, MapGeo.distance_to_polyline(points[0], other["points_real"]))
+		elif other["kind"] in [&"main", &"local", &"steep"]:
+			to_street = minf(to_street, MapGeo.distance_to_polyline(points[points.size() - 1], other["points_real"]))
+	assert_lt(to_trail, 1.0, "%s: metres from a trail to its first point" % id)
+	assert_lt(to_street, 1.0, "%s: metres from a street to its last point" % id)
 
 ## A road drawn by hand is a ramp under 60 m (real) that runs from a road's row of the reference to a parkway's line,
 ## and its source gives its length.
@@ -650,6 +675,7 @@ func test_every_road_names_its_reference_line() -> void:
 	var by_hand_streets := 0
 	var by_hand_trails := 0
 	var by_hand_over := 0
+	var paths := 0
 	for road in _built.data.roads:
 		var source: String = road["source"]
 		var lines: Array[PackedVector2Array] = []
@@ -670,6 +696,10 @@ func test_every_road_names_its_reference_line() -> void:
 			by_hand_trails += 1
 			_assert_is_a_trail_along_the_bank(road)
 			continue
+		if str(road["id"]).ends_with(ACCESS_END):
+			paths += 1
+			_assert_is_a_path_from_a_trail_to_a_street(road)
+			continue
 		assert_true((source.begins_with("road:") or source.begins_with("lane:")) and not lines.is_empty(),
 			"%s: its source begins with a road or a lane of the reference: %s" % [road["id"], source])
 		var allowed := 0.0
@@ -689,6 +719,7 @@ func test_every_road_names_its_reference_line() -> void:
 	assert_eq(by_hand_roads, HAND_ROADS.size(), "roads of the list of those drawn by hand that are in the map")
 	assert_eq(by_hand_streets, HAND_STREETS.size(), "streets of the list of those drawn by hand for a note that are in the map")
 	assert_eq(by_hand_trails, HAND_TRAILS.size(), "trails of the list of those drawn by hand along a bank that are in the map")
+	assert_eq(paths, 8, "paths from a trail to a street: four to a trailhead, and four more")
 	assert_eq(by_hand_over, BY_HAND_OVER.size(), "roads of the list of those with more by hand than others that are in the map")
 
 func test_every_live_check_passes_or_is_a_listed_exception() -> void:
@@ -823,8 +854,13 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 	for edit in _built.data.height_edits:
 		assert_gt(str(edit["reason"]).length(), 60, "an edit says why")
 		assert_lte(float(edit["by_m"]), 10.0, "metres the ground is changed by")
+	# Only a path onto a trail has a height set by hand: at its start, on the trail, so that no street lifts the trail.
 	for road in _built.data.roads:
-		assert_eq(road["y_overrides"], {}, "%s has no height set by hand" % road["id"])
+		if str(road["id"]).ends_with(ACCESS_END):
+			assert_eq(road["y_overrides"], {0: TRAIL_LEVEL_M}, "%s is held at the trail's level where it starts" % road["id"])
+			assert_string_contains(road["source"], "held at the trail's own level, %.3f m" % TRAIL_LEVEL_M)
+		else:
+			assert_eq(road["y_overrides"], {}, "%s has no height set by hand" % road["id"])
 
 func test_names_file_holds_the_names_the_owner_chose() -> void:
 	var names: Variant = JSON.parse_string(FileAccess.get_file_as_string(NAMES))

@@ -950,6 +950,14 @@ func _has_trails() -> bool:
 			return false
 	return true
 
+## The ids of every road of kind trail: the trails themselves, and the paths from them to the streets.
+func _of_kind_trail() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for road in _built.roads.roads:
+		if road.kind == &"trail":
+			ids.append(road.id)
+	return ids
+
 ## The trails a bike takes from one probe to another, in order.
 func _ride(from: StringName, to: StringName) -> Array[StringName]:
 	var ids: Array[StringName] = []
@@ -1138,7 +1146,7 @@ func test_notes_6_and_7_no_listed_drive_changes_when_the_trails_are_taken_out() 
 	assert_eq(without.data.errors, PackedStringArray())
 	if not without.data.errors.is_empty():
 		return
-	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - TRAILS.size(), "roads without the trails")
+	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - _of_kind_trail().size(), "roads without the trails and the paths to them")
 	assert_eq(_built.data.targets.size(), 12, "listed drives")
 	for target in _built.data.targets:
 		var drive := "%s > %s" % [target["from"], target["to"]]
@@ -1153,7 +1161,8 @@ func test_notes_6_and_7_a_trail_crosses_a_parkway_only_where_a_pass_is_declared(
 	if not _is_loaded() or not _has_trails():
 		return
 	var crossed := 0
-	for id in TRAILS:
+	var trails := _of_kind_trail()
+	for id in trails:
 		var trail := _built_road(id)
 		var declared: Array = _road(id)["passes"].map(func(other: Dictionary) -> StringName: return other["with"])
 		for road in _built.roads.roads:
@@ -1169,20 +1178,20 @@ func test_notes_6_and_7_a_trail_crosses_a_parkway_only_where_a_pass_is_declared(
 			assert_eq(_junctions_of(id, road.id).size(), 0, "%s joins %s" % [id, road.id])
 	assert_gt(crossed, 0, "the trails cross the parkways at the Point")
 	for open in _built.roads.unjoined_crossings():
-		assert_false(open["a"] in TRAILS or open["b"] in TRAILS, "left open: %s" % str(open))
+		assert_false(open["a"] in trails or open["b"] in trails, "left open: %s" % str(open))
 
-## A trail goes under the bridges and beside the streets, and there is no way from it onto any of them. Where a rider
-## gets on is for the owner to say.
-func test_notes_6_and_7_a_trail_joins_no_street() -> void:
+## A trail goes under the bridges and beside the streets, and there is no way straight from it onto any of them: a rider
+## gets on and off by a path, which is a road of kind trail too (test_map_round3.gd).
+func test_notes_6_and_7_a_trail_joins_no_street_itself() -> void:
 	if not _is_loaded() or not _has_trails():
 		return
-	var joins := 0
+	var between_trails := 0
 	for junction in _built.roads.junctions:
-		var kinds: Array[StringName] = [junction.a.kind, junction.b.kind]
-		if &"trail" in kinds:
-			joins += 1
-			assert_eq(kinds, [&"trail", &"trail"] as Array[StringName], "the kinds of %s and %s, which join" % [junction.a.id, junction.b.id])
-	assert_eq(joins, 2, "places where a trail joins: the Strip trail and the Passage at the Point, and the Passage's two pieces")
+		for ends: Array in [[junction.a, junction.b], [junction.b, junction.a]]:
+			if ends[0].id in TRAILS:
+				assert_eq(ends[1].kind, &"trail", "the kind of %s, which %s joins" % [ends[1].id, ends[0].id])
+		between_trails += int(junction.a.id in TRAILS and junction.b.id in TRAILS)
+	assert_eq(between_trails, 2, "places where the trails join: the Strip trail and the Passage at the Point, and the Passage's two pieces")
 
 func test_notes_6_and_7_a_rider_meets_no_ledge_where_a_trail_crosses_a_road_on_the_level() -> void:
 	if not _is_loaded() or not _has_trails():
