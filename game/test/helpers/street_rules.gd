@@ -106,7 +106,8 @@ func beside() -> PackedStringArray:
 					# Which way the other line runs there is taken over WAY_OVER_M to either side: a jog of a few
 					# metres in a road drawn by hand is not a line that runs beside anything.
 					var metres := _starts_m[stretch] + _from[stretch].distance_to(nearest)
-					var its_way := (_place(other, metres + WAY_OVER_M) - _place(other, metres - WAY_OVER_M)).normalized()
+					var over := WAY_OVER_M if other < seeds.size() else 0.5
+					var its_way := (_place(other, metres + over) - _place(other, metres - over)).normalized()
 					if absf(way.dot(its_way)) > same_way:
 						seen[other] = true
 				for other: int in seen:

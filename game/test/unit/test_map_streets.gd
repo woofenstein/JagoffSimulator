@@ -517,6 +517,21 @@ func test_the_rules_find_a_free_end_that_stops_just_short_of_a_line_ahead() -> v
 	park = [_box(Vector2(0.0, 44.0), Vector2(400.0, 100.0))]
 	assert_eq(Rules.new(short, [road, other], park).stopped_short().size(), 0, "a road 6 m inside a ground is out of reach")
 
+func test_the_rules_take_a_jog_in_a_road_for_no_line_to_run_beside() -> void:
+	# A road drawn by hand, west to east, with a jog of 8 m to the north in it. A street that leaves it northwards
+	# 12 m east of the jog goes the jog's way for 60 m, and runs beside nothing.
+	var road := PackedVector2Array([Vector2(-300.0, 0.0), Vector2(0.0, 0.0), Vector2(0.0, -8.0), Vector2(300.0, -8.0)])
+	var north: Array[PackedVector2Array] = [PackedVector2Array([Vector2(12.0, -8.0), Vector2(12.0, -68.0)])]
+	assert_eq(Rules.new(north, [road]).beside().size(), 0, ", ".join(Rules.new(north, [road]).beside()))
+	# A street that goes the road's own way 20 m from it for 60 m does run beside it, jog or none.
+	var along: Array[PackedVector2Array] = [PackedVector2Array([Vector2(100.0, -8.0), Vector2(100.0, -28.0), Vector2(160.0, -28.0)])]
+	assert_eq(Rules.new(along, [road]).beside().size(), 1, ", ".join(Rules.new(along, [road]).beside()))
+	# Between two streets the direction is taken as it is: a street beside a short piece of another is found.
+	var first := PackedVector2Array([Vector2(50.0, -8.0), Vector2(50.0, -100.0), Vector2(110.0, -100.0), Vector2(110.0, -200.0)])
+	var second := PackedVector2Array([Vector2(50.0, -80.0), Vector2(110.0, -80.0)])
+	var pair: Array[PackedVector2Array] = [first, second]
+	assert_eq(Rules.new(pair, [road]).beside().size(), 2, "each of the two is found beside the other")
+
 func test_the_rules_find_two_free_ends_a_few_metres_apart() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)
 	var other := _straight(Vector2(0.0, -200.0), 90.0)
