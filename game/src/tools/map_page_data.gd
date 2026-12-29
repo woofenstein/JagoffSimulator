@@ -278,10 +278,10 @@ static func _drives(roads: MapRoads, stops: Array[StringName], pieces: Dictionar
 			out.append(_drive(roads, stops[i], stops[j], [], pieces))
 	return out
 
-## The quickest drive on roads of these kinds, or of any when none is given, as [seconds, least seconds, piece,
-## piece ...], or null when there is no way. Most drives go over the same pieces of road, so each is held once, as
-## a key of `pieces`: the road's place in the list of roads, and units along it, the lower first. Its value is its
-## place among them. Piece k driven that way is k, and driven the other way -1 - k.
+## The quickest drive on roads of these kinds, or of any a car may use when none is given, as [seconds, least
+## seconds, piece, piece ...], or null when there is no way. Most drives go over the same pieces of road, so each
+## is held once, as a key of `pieces`: the road's place in the list of roads, and units along it, the lower first.
+## Its value is its place among them. Piece k driven that way is k, and driven the other way -1 - k.
 static func _drive(roads: MapRoads, from: StringName, to: StringName, kinds: Array[StringName], pieces: Dictionary) -> Variant:
 	var seconds := roads.drive_time(from, to, kinds)
 	if not is_finite(seconds):
