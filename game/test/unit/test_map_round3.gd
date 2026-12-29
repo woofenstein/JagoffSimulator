@@ -257,3 +257,57 @@ func test_the_other_two_big_parks_have_their_cover_too() -> void:
 	assert_eq(_ground(&"highland_park")["cover"], &"mixed")
 	assert_between(_open_share(&"highland_park"), 0.30, 0.45, "how much of Highland Park is open")
 	assert_eq(_built.open_ground.keys().size(), _built.data.grounds.filter(func(ground: Dictionary) -> bool: return ground["kind"] == &"park").size(), "parks")
+
+# --- Notes 5 and 6: the ballpark and the football stadium ---
+
+## Squares of the drawing, by the name the owner's notes use.
+const SQUARES: Dictionary = {"P16": Rect2(-500.0, -500.0, 500.0, 500.0), "Q16": Rect2(0.0, -500.0, 500.0, 500.0)}
+## A stadium's middle is in the square its note names, or no farther from it than this.
+const SQUARE_REACH_M := 60.0
+
+func _landmark(id: StringName) -> Dictionary:
+	return _entry(_built.data.landmarks, id, "landmark")
+
+func _footprint_of(landmark: Dictionary) -> PackedVector2Array:
+	return MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
+
+## Whether all of a footprint is on the right of someone who goes straight from one place to another, given as
+## [latitude, longitude].
+func _is_right_of(footprint: PackedVector2Array, from: Array, to: Array) -> bool:
+	var ends := [from, to].map(func(at: Array) -> Vector2:
+		return _built.warp.to_game(MapGeo.to_real(at[0], at[1], _built.data.origin_lat, _built.data.origin_lon)))
+	return Array(footprint).all(func(corner: Vector2) -> bool: return (ends[1] - ends[0]).cross(corner - ends[0]) > 0.0)
+
+## A stadium shows its made-up name, stands by its note's square, off the water, and clear of every road and trail.
+func _assert_is_a_stadium(landmark: Dictionary, note: int, square: String, footprint_m: Vector2, height_m: float) -> void:
+	var id: String = landmark["id"]
+	assert_eq(landmark["kind"], &"stadium", id)
+	assert_eq(landmark["parody"], landmark["id"])
+	assert_eq(landmark["name"], _name_of(id).get("name"), "the name shown is the one in names.json")
+	assert_string_starts_with(landmark["source"], "hand: the owner's round 2 note %d" % note)
+	assert_string_contains(landmark["source"], "Its footprint and its height are placeholders")
+	assert_eq(landmark["footprint_m"], footprint_m, id)
+	assert_eq(landmark["height_m"], height_m, id)
+	var at: Vector2 = _built.landmarks_game[landmark["id"]]
+	assert_eq(MapPageData.square(SQUARES[square].get_center()), square, "the square is the one the drawing calls by that name")
+	assert_true(SQUARES[square].grow(SQUARE_REACH_M).has_point(at), "%s is at %s, in square %s or by it" % [id, at, square])
+	var footprint := _footprint_of(landmark)
+	for p in _along(footprint):
+		assert_eq(MapRoadChecks.out_from_shore(_built, p), 0.0, "%s at %s: metres out in a river" % [id, p])
+	for road in _built.roads.roads:
+		assert_gte(_gap(footprint, road.line), 6.0, "metres from %s to %s" % [id, road.id])
+		assert_false(MapGeo.point_in_polygon(road.line[0], footprint), "%s starts in %s" % [road.id, id])
+
+func test_note_5_the_ballpark_is_on_the_north_shore_between_federal_street_and_the_river() -> void:
+	if not _is_loaded():
+		return
+	var ballpark := _landmark(&"ballpark")
+	if ballpark.is_empty():
+		return
+	_assert_is_a_stadium(ballpark, 5, "Q16", Vector2(90.0, 85.0), 30.0)
+	var footprint := _footprint_of(ballpark)
+	assert_true(_is_right_of(footprint, [40.447665, -80.007654], [40.448275, -80.004259]), "south of West General Robinson Street")
+	assert_true(_is_right_of(footprint, [40.450312, -80.004898], [40.44706, -80.003872]), "west of Federal Street")
+	assert_true(_is_right_of(footprint, [40.44664, -80.007333], [40.447665, -80.007654]), "east of North Shore Drive's east end")
+	var bridge: Vector2 = _built.anchors_game[&"sixth_street_bridge_north"]
+	assert_lt(_built.landmarks_game[&"ballpark"].distance_to(bridge), 120.0, "metres from the north end of the Sixth Street Bridge")
