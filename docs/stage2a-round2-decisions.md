@@ -4,6 +4,26 @@ December 29, 2026. What the owner should look at is in [map/round-02/changes.md]
 full record, copied from the build ledger: each decision taken on the owner's behalf, why, and what it costs if wrong.
 T1 to T8 are the tasks of [the plan](superpowers/plans/2026-12-28-stage2a-round2-notes-and-gaps.md); 2b is the 3D stage.
 
+## The ones you are most likely to have a view on
+
+**Every decision can be reversed**: say which one, or describe what you want.
+
+- **The trails follow the river bank and join no street.** They go under every bridge.
+- **The Passage goes on past McKeesport to the edge of the map**, over the Riverton Bridge. The Youghiogheny, which it
+  follows there, is not drawn.
+- **The trail is drawn on top of the Parkway East along the Mon Wharf.** The shrunken bank has no room for both, so it is
+  sorted out in 3D.
+- **Lake Drive stops beside the zoo** until you say where it comes out.
+- **Rialto Street stops at Lowrie Street.** The flat stretch beyond is left out.
+- **Squirrel Hill's exit is one short ramp I drew by hand.** The street data has no line for it.
+- **Bates Street runs on 65 m by hand** to reach Second Avenue.
+- **Ohio River Boulevard stops about 650 feet short of the city's edge.** The ground drops too fast there for it.
+- **Lawrenceville, Oakland and Shadyside have their names on Butler Street, Forbes Avenue and Walnut Street.** By the
+  middle of its outline, Lawrenceville stood in the cemetery.
+- **Parks, the cemetery, the zoo and landmarks show their names only when you zoom in.**
+
+The rest of this page is in engineers' language.
+
 ## Decisions, in the order they were made
 
 1. A: T3 also makes MapReference load lanes.json (ids `lane:`, like road lines) and take `more` without a fault; T4 puts `more` to use — each task leaves `check` at exit 0 — if wrong, a few lines move.
