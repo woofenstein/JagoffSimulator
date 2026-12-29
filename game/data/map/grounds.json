@@ -1,6 +1,7 @@
 [
 	{"id": "highland_park", "name": "Highland Park", "kind": "park", "ref": "lm:highland-park", "source": "lm:highland-park"},
 	{"id": "schenley_park", "name": "Schenley Park", "kind": "park", "cover": "mixed", "ref": "lm:schenley-park", "source": "lm:schenley-park: the owner's round 2 note 3, a green area with a mix of forest and open fields. The flattest of its ground is open"},
+	{"id": "frick_park", "name": "Frick Park", "kind": "park", "cover": "woods", "ref": "lm:frick-park", "source": "lm:frick-park: the owner's round 2 note 4, a green wooded area with many paths. Its words name Schenley Park, but it was put down by Frick Park, and note 3 is Schenley's"},
 	{"id": "allegheny_cemetery", "name": "Allegheny Cemetery", "kind": "cemetery", "ref": "lm:allegheny-cemetery", "source": "lm:allegheny-cemetery, which the Census names Allegheny Cmtry: the owner's round 1 note 4"},
 	{"id": "allegheny_commons_west", "name": "Allegheny Commons", "kind": "park", "ref": "lm:west-park", "source": "lm:west-park, which the Census names West Park: the part of Allegheny Commons west of West Commons"},
 	{"id": "allegheny_commons_east", "name": "Allegheny Commons", "kind": "park", "ref": "lm:east-park", "source": "lm:east-park, which the Census names East Park: the part of Allegheny Commons along the north and east of the square"},

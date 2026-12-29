@@ -240,3 +240,11 @@ func test_note_3_schenley_park_is_green_with_woods_and_open_fields() -> void:
 	assert_string_contains(_ground(&"schenley_park")["source"], "the owner's round 2 note 3")
 	assert_between(_open_share(&"schenley_park"), 0.30, 0.45, "how much of it is open")
 	assert_gte(_patches_of(&"schenley_park").size(), 2, "open patches")
+
+## The note's words name Schenley Park, but it was put down at Frick Park.
+func test_note_4_frick_park_is_green_and_wooded() -> void:
+	if not _is_loaded() or _ground(&"frick_park").is_empty():
+		return
+	_assert_is_a_park(&"frick_park", "Frick Park", &"lm:frick-park", &"woods")
+	assert_string_contains(_ground(&"frick_park")["source"], "the owner's round 2 note 4")
+	assert_between(_open_share(&"frick_park"), 0.01, 0.08, "how much of it is open")
