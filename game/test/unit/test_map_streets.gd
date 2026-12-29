@@ -499,6 +499,49 @@ func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 	_assert_no_faults(streets, [main], "with a park and a parkway")
 	assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0 - 260.0 * 170.0, FULL), "the rest of the ground is filled")
 
+func test_the_rules_find_a_free_end_that_stops_just_short_of_a_line_ahead() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var other := _straight(Vector2(0.0, -200.0), 90.0)
+	var short: Array[PackedVector2Array] = [PackedVector2Array([Vector2(50.0, -200.0), Vector2(50.0, -9.0)])]
+	var faults := Rules.new(short, [road, other]).stopped_short()
+	assert_eq(faults.size(), 1, "9 m short of the road")
+	assert_string_contains(faults[0] if faults.size() == 1 else "", "stops 9.0 m short of seed 0")
+	var far: Array[PackedVector2Array] = [PackedVector2Array([Vector2(50.0, -200.0), Vector2(50.0, -26.0)])]
+	assert_eq(Rules.new(far, [road, other]).stopped_short().size(), 0, "26 m short is a free end like any other")
+	var fence: Array[PackedVector2Array] = [_straight(Vector2(0.0, -4.0), 90.0)]
+	assert_eq(Rules.new(short, [road, other], fence).stopped_short().size(), 0, "what must be kept out of lies between")
+	var park: Array[PackedVector2Array] = [_box(Vector2(0.0, 53.0), Vector2(400.0, 100.0))]
+	assert_eq(Rules.new(short, [road, other], park).stopped_short().size(), 1, "a ground beyond the road is no reason to stop short of it")
+
+func test_a_street_ends_on_a_road_that_has_a_ground_right_behind_it() -> void:
+	# A park lies along the far side of the southern road, 3 m from its line. Streets keep 8 m from the park, and
+	# still end on the road and not 5 m short of it. A fence 6 m before the northern road does stop them.
+	for behind: float in [3.0, 1.0, 7.0]:
+		var what := "a park %s m behind the road" % behind
+		var main := _straight(Vector2.ZERO, 90.0)
+		var south := _straight(Vector2(0.0, 215.0), 90.0)
+		var north := _straight(Vector2(0.0, -215.0), 90.0)
+		var park := _box(Vector2(0.0, 215.0 + behind + 100.0), Vector2(1200.0, 200.0))
+		var fence := _straight(Vector2(0.0, -209.0), 90.0, 1200.0)
+		var seeds: Array[PackedVector2Array] = [main, south, north]
+		var outline := _box(Vector2.ZERO, Vector2(800.0, 600.0))
+		var ground := _ground([outline], seeds, _field(90.0, 1.0, seeds))
+		ground.keep_out = [park, fence]
+		var streets := MapStreets.lay(ground)
+		var rules := Rules.new(streets, seeds, ground.keep_out)
+		assert_eq(rules.faults().size(), 0, "%s: %s" % [what, ", ".join(rules.faults().slice(0, 5))])
+		assert_gt(rules.junctions[1].size(), 6, "%s: the cross streets end on the southern road" % what)
+		var through := 0
+		var stopped := 0
+		for line in streets:
+			for i in range(1, line.size()):
+				if Geometry2D.segment_intersects_segment(line[i - 1], line[i], fence[0], fence[1]) != null:
+					through += 1
+			if absf(line[0].y + 201.0) < 1.0 or absf(line[line.size() - 1].y + 201.0) < 1.0:
+				stopped += 1
+		assert_eq(through, 0, "%s: none goes through the fence to the northern road" % what)
+		assert_gt(stopped, 6, "%s: the cross streets stop 8 m before the fence, as free ends" % what)
+
 func test_a_street_has_a_point_wherever_it_meets_another_and_ends_on_what_it_meets() -> void:
 	var seeds: Array[PackedVector2Array] = [_bent(30.0)]
 	var streets := MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(900.0, 800.0))], seeds, _field(70.0, 0.8, seeds)))

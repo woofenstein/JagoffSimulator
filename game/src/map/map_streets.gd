@@ -476,7 +476,7 @@ class Laying:
 
 	## The lines that a street going `way` at `q` is near, of those that go the same way to within BESIDE_DEG, each
 	## -1 when there is none. x: one it would run beside, within BESIDE_M of it and level with `q`, not only ahead of
-	## it or behind. y: one that it comes towards, with the line's end within NEAR_M ahead: that may last a few steps.
+	## it or behind. y: one whose end is within NEAR_M, ahead of it or behind: that may last a few steps.
 	func _beside(q: Vector2, way: Vector2) -> Vector2i:
 		var same_way := cos(deg_to_rad(BESIDE_DEG))
 		var out := Vector2i(-1, -1)
@@ -491,7 +491,7 @@ class Laying:
 			var level := (q - from[stretch]).dot(run) / length
 			if level < -STEP_M / 2.0 or level > length + STEP_M / 2.0:
 				var tip := from[stretch] if level < 0.0 else to[stretch]
-				if q.distance_to(tip) < NEAR_M + SPARE_M / 2.0 and way.dot(tip - q) > 0.0:
+				if q.distance_to(tip) < NEAR_M + SPARE_M / 2.0:
 					out.y = line_of[stretch]
 				continue
 			var apart := absf((q - from[stretch]).cross(run)) / length

@@ -10,6 +10,7 @@ extends RefCounted
 const NEAR_M := 30.0
 const NEAR_FOR_M := 40.0
 const SAME_WAY_DEG := 45.0
+const WAY_OVER_M := 10.0
 const JUNCTION_M := 25.0
 const FREE_END_M := 40.0
 ## No end that meets nothing stops this near a line that lies straight ahead of it, unless something that must be
@@ -98,9 +99,14 @@ func beside() -> PackedStringArray:
 					var other := _line_of[stretch]
 					if other == i or seen.has(other):
 						continue
-					var its_way := (_to[stretch] - _from[stretch]).normalized()
-					if absf(way.dot(its_way)) > same_way \
-							and p.distance_to(Geometry2D.get_closest_point_to_segment(p, _from[stretch], _to[stretch])) < NEAR_M:
+					var nearest := Geometry2D.get_closest_point_to_segment(p, _from[stretch], _to[stretch])
+					if p.distance_to(nearest) >= NEAR_M:
+						continue
+					# Which way the other line runs there is taken over WAY_OVER_M to either side: a jog of a few
+					# metres in a road drawn by hand is not a line that runs beside anything.
+					var metres := _starts_m[stretch] + _from[stretch].distance_to(nearest)
+					var its_way := (_place(other, metres + WAY_OVER_M) - _place(other, metres - WAY_OVER_M)).normalized()
+					if absf(way.dot(its_way)) > same_way:
 						seen[other] = true
 				for other: int in seen:
 					if runs.has(other) and walked + along - runs[other][1] <= 2.0 * EVERY_M:
@@ -259,10 +265,14 @@ func _name(i: int) -> String:
 	return "seed %d" % i if i < seeds.size() else "street %d" % (i - seeds.size())
 
 func _at(i: int, metres: float) -> String:
+	return str(_place(i, metres).round())
+
+## The place `metres` along a line, or its nearer end.
+func _place(i: int, metres: float) -> Vector2:
 	var walked := 0.0
 	for k in range(1, _lines[i].size()):
 		var step := _lines[i][k - 1].distance_to(_lines[i][k])
 		if walked + step >= metres and step > 0.0:
-			return str(_lines[i][k - 1].lerp(_lines[i][k], (metres - walked) / step).round())
+			return _lines[i][k - 1].lerp(_lines[i][k], maxf(metres - walked, 0.0) / step)
 		walked += step
-	return str(_lines[i][_lines[i].size() - 1].round())
+	return _lines[i][_lines[i].size() - 1]
