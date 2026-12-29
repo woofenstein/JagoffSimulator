@@ -129,15 +129,49 @@ func test_a_square_that_is_not_all_inside_the_park_is_woods() -> void:
 		for p in ring:
 			assert_gte(p.x, 20.0, "the first column of squares reaches out of the park")
 
+## All the ground within some rings, in square metres, where a ring the other way round is a hole.
+func _open_area(rings: Array[PackedVector2Array]) -> float:
+	return rings.reduce(func(sum: float, ring: PackedVector2Array) -> float: return sum + _signed_area(ring), 0.0)
+
+func _box_ring(from: Vector2, to: Vector2) -> PackedVector2Array:
+	return PackedVector2Array([from, Vector2(to.x, from.y), to, Vector2(from.x, to.y), from])
+
+func test_another_ground_in_a_park_is_not_open_and_the_share_is_of_the_rest() -> void:
+	# The north-east quarter is flat, and so are 30 squares on the west: two fifths of the 75 outside that quarter.
+	var heights := _ground_of(["...##.....", "...##.....", "...##.....", "...##.....", "...##.....",
+		"...#######", "...#######", "...#######", "...#######", "...#######"])
+	# The second fills no square on its edge, and touches the same ones.
+	for taken: PackedVector2Array in [_box_ring(Vector2(100, 0), Vector2(200, 100)), _box_ring(Vector2(105, 5), Vector2(195, 95))]:
+		var rings := MapCover.make({"cover": &"mixed"}, SQUARE_PARK, heights, [taken])
+		assert_eq(rings.map(_corners), [[Vector2(0, 0), Vector2(60, 0), Vector2(60, 200), Vector2(0, 200)]], str(taken))
+
+func test_another_ground_in_a_park_that_is_open_all_over_is_left_out_of_it() -> void:
+	var inside := _box_ring(Vector2(100, 40), Vector2(140, 80))
+	var rings := MapCover.make({"cover": &"open"}, SQUARE_PARK, null, [inside])
+	assert_eq(rings.size(), 2, "the park, and the hole in it")
+	assert_eq(rings.filter(func(ring: PackedVector2Array) -> bool: return Geometry2D.is_polygon_clockwise(ring)).size(), 1, "holes")
+	for ring in rings:
+		assert_eq(ring[0], ring[ring.size() - 1], "a closed ring")
+	assert_almost_eq(_open_area(rings), 40000.0 - 1600.0, 0.1)
+	# One over the park's edge, and one that overlaps the first by a quarter.
+	assert_almost_eq(_open_area(MapCover.make({"cover": &"open"}, SQUARE_PARK, null, [_box_ring(Vector2(150, -20), Vector2(250, 60))])), 40000.0 - 3000.0, 0.1)
+	for pair: Array in [[inside, _box_ring(Vector2(120, 60), Vector2(160, 100))], [_box_ring(Vector2(120, 60), Vector2(160, 100)), inside]]:
+		assert_almost_eq(_open_area(MapCover.make({"cover": &"open"}, SQUARE_PARK, null,
+			Array(pair, TYPE_PACKED_VECTOR2_ARRAY, "", null))), 40000.0 - 2800.0, 0.1)
+
 func test_without_heights_only_an_open_park_has_open_ground() -> void:
 	for case: Array in [[&"woods", 0], [&"mixed", 0], [&"open", 1]]:
 		assert_eq(MapCover.make({"cover": case[0]}, SQUARE_PARK, null).size(), case[1], str(case[0]))
 
 func test_the_map_holds_the_open_ground_of_its_parks_and_of_no_other_ground() -> void:
-	assert_eq(_map.open_ground, {&"highland_park": [_map.grounds_game[&"highland_park"]] as Array[PackedVector2Array]}, "open all over, as it gives no cover")
+	assert_eq(_map.open_ground.keys(), [&"highland_park"])
+	var park := absf(_signed_area(_map.grounds_game[&"highland_park"]))
+	var taken: Array[PackedVector2Array] = [_map.grounds_game[&"hilltop_reservoir"], _map.grounds_game[&"zoo"]]
+	assert_almost_eq(_open_area(_map.open_ground[&"highland_park"]), park - absf(_signed_area(taken[0])) - absf(_signed_area(taken[1])), 1.0,
+		"open all over, as it gives no cover, but for the reservoir and the zoo")
 	var mixed := _changed(func(files: Dictionary, _tables: Dictionary) -> void: files["grounds"][0]["cover"] = "mixed", true)
 	assert_eq(mixed.open_ground.keys(), [&"highland_park"])
-	assert_eq(mixed.open_ground[&"highland_park"], MapCover.make(mixed.data.grounds[0], mixed.grounds_game[&"highland_park"], mixed.heights))
+	assert_eq(mixed.open_ground[&"highland_park"], MapCover.make(mixed.data.grounds[0], mixed.grounds_game[&"highland_park"], mixed.heights, taken))
 	assert_gt(mixed.open_ground[&"highland_park"].size(), 0)
 
 ## The small map from its files, changed by `change`, which gets the map file's tables and the reference table's.

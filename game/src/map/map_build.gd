@@ -44,8 +44,16 @@ static func _build(map: BuiltMap, with_heights: bool) -> void:
 		map.heights = MapHeights.make(map.data, map.ref, map.warp, map.extent)
 	for ground in map.data.grounds:
 		if ground["kind"] == &"park":
-			map.open_ground[ground["id"]] = MapCover.make(ground, map.grounds_game[ground["id"]], map.heights)
+			map.open_ground[ground["id"]] = MapCover.make(ground, map.grounds_game[ground["id"]], map.heights, _grounds_meeting(ground["id"], map))
 	map.roads = MapRoads.make(map.data, map.warp, map.heights)
+
+## The outlines of the other grounds that have some of their ground inside this one, or this one inside them.
+static func _grounds_meeting(id: StringName, map: BuiltMap) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for other: StringName in map.grounds_game:
+		if other != id and not Geometry2D.intersect_polygons(map.grounds_game[id], map.grounds_game[other]).is_empty():
+			out.append(map.grounds_game[other])
+	return out
 
 static func _area_rings(area: Dictionary, map: BuiltMap) -> Array[PackedVector2Array]:
 	var rings: Array[PackedVector2Array] = []

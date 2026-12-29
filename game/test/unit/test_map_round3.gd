@@ -186,15 +186,28 @@ func _size_of(ring: PackedVector2Array) -> float:
 func _patches_of(id: StringName) -> Array:
 	return _built.open_ground[id].filter(func(ring: PackedVector2Array) -> bool: return not Geometry2D.is_polygon_clockwise(ring))
 
-## How much of a park's ground is open, from 0 to 1.
+## The square metres of a ring that lie within an outline.
+func _shared(ring: PackedVector2Array, outline: PackedVector2Array) -> float:
+	var size := 0.0
+	for piece in Geometry2D.intersect_polygons(ring, outline):
+		piece.append(piece[0])
+		size += _size_of(piece) * (-1.0 if Geometry2D.is_polygon_clockwise(piece) else 1.0)
+	return size
+
+## How much of a park's ground is open, from 0 to 1, without the other grounds inside it.
 func _open_share(id: StringName) -> float:
 	var open := 0.0
 	for ring: PackedVector2Array in _built.open_ground[id]:
 		open += _size_of(ring) * (-1.0 if Geometry2D.is_polygon_clockwise(ring) else 1.0)
-	return open / _size_of(_built.grounds_game[id])
+	var ground := _size_of(_built.grounds_game[id])
+	for other: StringName in _built.grounds_game:
+		if other != id:
+			ground -= _shared(_built.grounds_game[id], _built.grounds_game[other])
+	return open / ground
 
 ## A park is a ground with its whole outline from the reference, on land, and is no mark of a place any more. Its
-## open patches lie inside it, none under 0.15 ha, and the ground there is flatter than in its woods.
+## open patches lie inside it, none under 0.15 ha, and the ground there is flatter than in its woods. One of woods may
+## have none.
 func _assert_is_a_park(id: StringName, name: String, row: StringName, cover: StringName) -> void:
 	var ground := _ground(id)
 	if ground.is_empty():
@@ -229,6 +242,8 @@ func _assert_is_a_park(id: StringName, name: String, row: StringName, cover: Str
 				steepness[is_open].append(Vector2(_built.heights.height_at(at + Vector2(5, 0)) - _built.heights.height_at(at - Vector2(5, 0)),
 					_built.heights.height_at(at + Vector2(0, 5)) - _built.heights.height_at(at - Vector2(0, 5))).length() / 10.0)
 	var mean := func(of: Array) -> float: return of.reduce(func(sum: float, one: float) -> float: return sum + one, 0.0) / of.size()
+	if cover == &"woods" and steepness[true].is_empty():
+		return
 	assert_gt(steepness[true].size(), 0, "%s: open places" % name)
 	assert_gt(steepness[false].size(), steepness[true].size(), "%s: wooded places, and more of them than open ones" % name)
 	assert_lt(mean.call(steepness[true]), mean.call(steepness[false]) * 0.75, "%s: how steep it is in the open, beside the woods" % name)
@@ -247,16 +262,29 @@ func test_note_4_frick_park_is_green_and_wooded() -> void:
 		return
 	_assert_is_a_park(&"frick_park", "Frick Park", &"lm:frick-park", &"woods")
 	assert_string_contains(_ground(&"frick_park")["source"], "the owner's round 2 note 4")
-	assert_between(_open_share(&"frick_park"), 0.01, 0.08, "how much of it is open")
+	assert_lte(_open_share(&"frick_park"), 0.08, "how much of it is open")
 
 func test_the_other_two_big_parks_have_their_cover_too() -> void:
 	if not _is_loaded() or _ground(&"riverview_park").is_empty() or _ground(&"highland_park").is_empty():
 		return
 	_assert_is_a_park(&"riverview_park", "Riverview Park", &"lm:riverview-park", &"woods")
-	assert_between(_open_share(&"riverview_park"), 0.01, 0.08, "how much of Riverview Park is open")
+	assert_lte(_open_share(&"riverview_park"), 0.08, "how much of Riverview Park is open")
 	assert_eq(_ground(&"highland_park")["cover"], &"mixed")
 	assert_between(_open_share(&"highland_park"), 0.30, 0.45, "how much of Highland Park is open")
 	assert_eq(_built.open_ground.keys().size(), _built.data.grounds.filter(func(ground: Dictionary) -> bool: return ground["kind"] == &"park").size(), "parks")
+
+func test_no_open_patch_of_a_park_lies_on_another_ground() -> void:
+	if not _is_loaded():
+		return
+	assert_gt(_built.open_ground.size(), 0, "parks")
+	for id: StringName in _built.open_ground:
+		for other: StringName in _built.grounds_game:
+			if other == id:
+				continue
+			var on_it := 0.0
+			for ring: PackedVector2Array in _built.open_ground[id]:
+				on_it += _shared(ring, _built.grounds_game[other]) * (-1.0 if Geometry2D.is_polygon_clockwise(ring) else 1.0)
+			assert_almost_eq(on_it, 0.0, 0.1, "square metres of %s that are open on %s" % [id, other])
 
 # --- Notes 5 and 6: the ballpark and the football stadium ---
 

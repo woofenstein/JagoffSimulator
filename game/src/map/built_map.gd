@@ -13,8 +13,8 @@ var anchors_game: Dictionary = {}    # anchor id -> Vector2
 ## of the members that the reference table has in several. The rings of neighbours do not share exact edges.
 var areas_game: Dictionary = {}
 var grounds_game: Dictionary = {}      # ground id -> PackedVector2Array, a closed ring
-## The open ground of each park, as MapCover.make() gives it: ground id -> Array[PackedVector2Array]. All its other
-## ground is woods. Grounds of another kind are not in it.
+## The open ground of each park, as MapCover.make() gives it: ground id -> Array[PackedVector2Array]. None of it lies
+## on another ground. The rest of the park is woods, but for the other grounds in it, as a zoo or a reservoir.
 var open_ground: Dictionary = {}
 var landmarks_game: Dictionary = {}    # landmark id -> Vector2, the middle of its footprint
 var banks_game: Array[PackedVector2Array] = []
