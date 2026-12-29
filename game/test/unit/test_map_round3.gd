@@ -172,3 +172,71 @@ func test_notes_1_and_2_no_listed_drive_changes_when_the_two_streets_are_taken_o
 			without.roads.drive_time(target["from"], target["to"], target["kinds"]), 0.001, "%s > %s" % [target["from"], target["to"]])
 	assert_almost_eq(_built.roads.drive_time(&"downtown_centre", &"highland_park_entrance", [&"main"] as Array[StringName]), 231.541, 0.001,
 		"seconds from Downtown to Highland Park by main streets")
+
+# --- Notes 3 and 4: the parks are green ground, one of woods and fields and one of woods ---
+
+## The square metres inside a closed ring.
+func _size_of(ring: PackedVector2Array) -> float:
+	var twice := 0.0
+	for i in range(1, ring.size()):
+		twice += (ring[i - 1] - ring[0]).cross(ring[i] - ring[0])
+	return absf(twice) / 2.0
+
+## A park's open patches, without the rings of the woods inside them.
+func _patches_of(id: StringName) -> Array:
+	return _built.open_ground[id].filter(func(ring: PackedVector2Array) -> bool: return not Geometry2D.is_polygon_clockwise(ring))
+
+## How much of a park's ground is open, from 0 to 1.
+func _open_share(id: StringName) -> float:
+	var open := 0.0
+	for ring: PackedVector2Array in _built.open_ground[id]:
+		open += _size_of(ring) * (-1.0 if Geometry2D.is_polygon_clockwise(ring) else 1.0)
+	return open / _size_of(_built.grounds_game[id])
+
+## A park is a ground with its whole outline from the reference, on land, and is no mark of a place any more. Its
+## open patches lie inside it, none under 0.15 ha, and the ground there is flatter than in its woods.
+func _assert_is_a_park(id: StringName, name: String, row: StringName, cover: StringName) -> void:
+	var ground := _ground(id)
+	if ground.is_empty():
+		return
+	assert_eq(ground["name"], name)
+	assert_eq(ground["kind"], &"park")
+	assert_eq(ground["ref"], row)
+	assert_eq(ground["cover"], cover)
+	assert_string_starts_with(ground["source"], str(row))
+	var outline: PackedVector2Array = _built.grounds_game[id]
+	var wet := 0
+	for p in _along(outline):
+		wet += int(MapRoadChecks.out_from_shore(_built, p) > MapRoadChecks.DRY_SLACK_M)
+	assert_eq(wet, 0, "places on the outline of %s that are in a river" % name)
+	for anchor: Dictionary in _built.data.anchors.values():
+		assert_ne(anchor["name"], name, "a place that is marked as well")
+	for patch: PackedVector2Array in _patches_of(id):
+		assert_gte(_size_of(patch), 1500.0, "square metres of a patch of %s" % name)
+		var outside := 0
+		for p in _along(patch):
+			outside += int(not MapGeo.point_in_polygon(p, outline) and MapGeo.distance_to_polyline(p, outline) > 0.01)
+		assert_eq(outside, 0, "places on the edge of a patch of %s that are outside the park" % name)
+	var steepness := {true: [], false: []}    # of the open ground, and of the woods
+	var box := Rect2(outline[0], Vector2.ZERO)
+	for p in outline:
+		box = box.expand(p)
+	for x in range(floori(box.position.x / 20.0), ceili(box.end.x / 20.0)):
+		for y in range(floori(box.position.y / 20.0), ceili(box.end.y / 20.0)):
+			var at := Vector2(x, y) * 20.0 + Vector2(10.0, 10.0)
+			if MapGeo.point_in_polygon(at, outline):
+				var is_open: bool = _built.open_ground[id].filter(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(at, ring)).size() % 2 == 1
+				steepness[is_open].append(Vector2(_built.heights.height_at(at + Vector2(5, 0)) - _built.heights.height_at(at - Vector2(5, 0)),
+					_built.heights.height_at(at + Vector2(0, 5)) - _built.heights.height_at(at - Vector2(0, 5))).length() / 10.0)
+	var mean := func(of: Array) -> float: return of.reduce(func(sum: float, one: float) -> float: return sum + one, 0.0) / of.size()
+	assert_gt(steepness[true].size(), 0, "%s: open places" % name)
+	assert_gt(steepness[false].size(), steepness[true].size(), "%s: wooded places, and more of them than open ones" % name)
+	assert_lt(mean.call(steepness[true]), mean.call(steepness[false]) * 0.75, "%s: how steep it is in the open, beside the woods" % name)
+
+func test_note_3_schenley_park_is_green_with_woods_and_open_fields() -> void:
+	if not _is_loaded() or _ground(&"schenley_park").is_empty():
+		return
+	_assert_is_a_park(&"schenley_park", "Schenley Park", &"lm:schenley-park", &"mixed")
+	assert_string_contains(_ground(&"schenley_park")["source"], "the owner's round 2 note 3")
+	assert_between(_open_share(&"schenley_park"), 0.30, 0.45, "how much of it is open")
+	assert_gte(_patches_of(&"schenley_park").size(), 2, "open patches")
