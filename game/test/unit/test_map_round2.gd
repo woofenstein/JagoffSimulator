@@ -802,6 +802,19 @@ func test_beechwood_boulevard_crosses_the_parkway_east_only_over_the_squirrel_hi
 	assert_eq(crossings, 1, "places where Beechwood Boulevard crosses the Parkway East")
 	assert_eq(_junctions_of(&"beechwood_blvd", &"parkway_east").size(), 0, "places where the two join")
 
+# --- Outlines: a neighborhood in two pieces shows both ---
+
+func test_the_three_detached_pieces_show_with_their_neighborhoods_and_no_other_area_has_one() -> void:
+	if not _is_loaded():
+		return
+	var pieces := {&"troy_hill": &"nb:Troy Hill", &"lincoln_lemington_belmar": &"nb:Lincoln-Lemington-Belmar", &"marshall_shadeland": &"nb:Marshall-Shadeland"}
+	for area in _built.data.areas:
+		var rings: Array[PackedVector2Array] = _built.areas_game[area["id"]]
+		var further := rings.size() - _built.main_rings(area).size()
+		assert_eq(further, int(pieces.has(area["id"])), "further pieces of %s" % area["id"])
+		if further == 1 and pieces.has(area["id"]):
+			assert_eq(rings[rings.size() - 1], _built.warp.line_to_game(_built.ref.more_real(pieces[area["id"]])[0]), "%s: its further piece is the reference's" % area["id"])
+
 # --- The centre of a place is somewhere a car would stop ---
 
 ## A neighborhood's centroid may fall in a cemetery, as Central Lawrenceville's does in Allegheny Cemetery. Its centre
