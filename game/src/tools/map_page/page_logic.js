@@ -104,17 +104,61 @@ function countWords(count, one, many) {
 	return count + " " + (count === 1 ? one : many);
 }
 
-function noteWhere(note, grid, places) {
-	const place = nearestOf(places, note.x, note.y);
-	return "square " + squareName(grid, note.x, note.y) + (place ? ", near " + place.name : "");
+// How far a place is from a line, or from its one point.
+function gapToLine(line, x, y) {
+	let least = Math.hypot(line[0] - x, line[1] - y);
+	for (let i = 2; i < line.length; i += 2) {
+		const [stepX, stepY] = [line[i] - line[i - 2], line[i + 1] - line[i - 1]];
+		const length = stepX * stepX + stepY * stepY;
+		const t = length > 0 ? Math.min(Math.max(((x - line[i - 2]) * stepX + (y - line[i - 1]) * stepY) / length, 0), 1) : 0;
+		least = Math.min(least, Math.hypot(line[i - 2] + t * stepX - x, line[i - 1] + t * stepY - y));
+	}
+	return least;
+}
+
+// Whether a place is inside a closed line.
+function isWithin(ring, x, y) {
+	let isIn = false;
+	for (let i = 2; i < ring.length; i += 2) {
+		const [x1, y1, x2, y2] = [ring[i - 2], ring[i - 1], ring[i], ring[i + 1]];
+		if (y1 > y !== y2 > y && x < x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)) isIn = !isIn;
+	}
+	return isIn;
+}
+
+// What a note is near: the closest of `things`, each { name, line, isGround }. Within a park or another ground, what is
+// closer than this stands for the note better than the ground does, and the last of the grounds it is in better than
+// those before it, as they come the largest first.
+const WITHIN_GROUND = 25;
+function nearestThing(things, x, y) {
+	let best = null;
+	let least = Infinity;
+	for (const thing of things) {
+		const gap = thing.isGround && isWithin(thing.line, x, y) ? WITHIN_GROUND : gapToLine(thing.line, x, y);
+		if (gap <= least) {
+			least = gap;
+			best = thing;
+		}
+	}
+	return best;
+}
+
+// "the Highland Park Reservoir", but "Highland Park". A name takes "the" when it says what kind of thing it is.
+function withThe(name) {
+	return /\b(apartments|museum|passage|reservoir|trail|zoo)\b/i.test(name) && !/^the /i.test(name) ? "the " + name : name;
+}
+
+function noteWhere(note, grid, things) {
+	const thing = nearestThing(things, note.x, note.y);
+	return "square " + squareName(grid, note.x, note.y) + (thing ? ", near " + withThe(thing.name) : "");
 }
 
 // All notes as plain text, for a message to the builder.
-function notesText(notes, when, grid, places) {
+function notesText(notes, when, grid, things) {
 	const lines = ["Notes on the map of Pittsburgh. " + when];
 	for (const note of notes) {
 		const words = note.text.trim() === "" ? "(nothing written)" : note.text.trim().replace(/\r?\n/g, "\n   ");
-		lines.push(note.number + ". " + capital(noteWhere(note, grid, places)) + ": " + words);
+		lines.push(note.number + ". " + capital(noteWhere(note, grid, things)) + ": " + words);
 	}
 	return lines.join("\n") + "\n";
 }

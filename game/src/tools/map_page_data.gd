@@ -20,6 +20,9 @@ const GRID_COUNT := int(2.0 * MapBuild.REACH_M / GRID_STEP_M)
 ## there may be between the outlines of two members.
 const INNER_M := 15.0
 
+## The place for a ground's name is looked for on a net of this many steps along its longer side.
+const NAME_NET_STEPS := 32
+
 ## Near the Point the table's shapes of the three rivers run on beside each other, so none is named there.
 const RIVER_NAME_FROM_M := 1000.0
 const RIVER_NAME_EVERY_M := 2200.0
@@ -47,6 +50,8 @@ static func make(built: BuiltMap, checks: Array[Dictionary], round_number: int) 
 		"rivers": built.data.rivers.map(func(river: Dictionary) -> Dictionary:
 			return {"name": river["name"], "labels": _river_labels(built, river["ref"])}),
 		"areas": built.data.areas.map(func(area: Dictionary) -> Dictionary: return _area(built, area)),
+		"grounds": _grounds(built),
+		"landmarks": _landmarks(built),
 		"roads": built.roads.roads.map(func(road: MapRoads.Road) -> Dictionary: return _road(built, road)),
 		"links": _links(built),
 		"places": _places(built),
@@ -193,11 +198,7 @@ static func _borders(rings: Array[PackedVector2Array]) -> Array[Array]:
 	var out: Array[Array] = [[], []]
 	if rings.size() == 1:
 		return [rings, []]
-	var boxes := rings.map(func(ring: PackedVector2Array) -> Rect2:
-		var box := Rect2(ring[0], Vector2.ZERO)
-		for p in ring:
-			box = box.expand(p)
-		return box)
+	var boxes := rings.map(_box_of)
 	var is_area := func(p: Vector2) -> bool:
 		return range(rings.size()).any(func(k: int) -> bool: return boxes[k].has_point(p) and MapGeo.point_in_polygon(p, rings[k]))
 	for ring in rings:
@@ -215,6 +216,59 @@ static func _borders(rings: Array[PackedVector2Array]) -> Array[Array]:
 			line.append(ring[i])
 		if was_inner >= 0:
 			out[was_inner].append(line)
+	return out
+
+# --- Grounds and landmarks ---
+
+## The parks, cemeteries, zoos and basins, the largest first, so that one within another is drawn over it. `at` is
+## the place for its name, or null when there is none.
+static func _grounds(built: BuiltMap) -> Array[Dictionary]:
+	var size_of := func(ground: Dictionary) -> float: return _size_of(built.grounds_game[ground["id"]])
+	var order := built.data.grounds.duplicate()
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return size_of.call(a) > size_of.call(b))
+	var out: Array[Dictionary] = []
+	for ground in order:
+		var ring: PackedVector2Array = built.grounds_game[ground["id"]]
+		out.append({"name": ground["name"], "kind": ground["kind"], "rings": [_drawn(ring)], "at": _well_inside(ring)})
+	return out
+
+## The square metres inside a closed outline.
+static func _size_of(ring: PackedVector2Array) -> float:
+	var twice := 0.0
+	for i in range(1, ring.size()):
+		twice += ring[i - 1].cross(ring[i])
+	return absf(twice) / 2.0
+
+static func _box_of(ring: PackedVector2Array) -> Rect2:
+	var box := Rect2(ring[0], Vector2.ZERO)
+	for p in ring:
+		box = box.expand(p)
+	return box
+
+## The place inside an outline that is farthest from its edge, to the metre, as [x, y]. The middle of a bent one
+## may lie outside it. Null for one too thin for the net that is laid over it.
+static func _well_inside(ring: PackedVector2Array) -> Variant:
+	var box := _box_of(ring)
+	var step := maxf(box.size.x, box.size.y) / NAME_NET_STEPS
+	var best: Variant = null
+	var most := 0.0
+	for row in floori(box.size.y / step) + 1:
+		for col in floori(box.size.x / step) + 1:
+			var p := (box.position + Vector2(col, row) * step).round()
+			if MapGeo.point_in_polygon(p, ring):
+				var gap := MapGeo.distance_to_polyline(p, ring)
+				if gap > most:
+					most = gap
+					best = [int(p.x), int(p.y)]
+	return best
+
+## `at` is the middle of the footprint, which is metres from west to east and from north to south.
+static func _landmarks(built: BuiltMap) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for landmark in built.data.landmarks:
+		var at: Vector2 = built.landmarks_game[landmark["id"]]
+		var size: Vector2 = landmark["footprint_m"]
+		out.append({"name": landmark["name"], "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)], "footprint": [size.x, size.y]})
 	return out
 
 # --- Roads and other ways ---

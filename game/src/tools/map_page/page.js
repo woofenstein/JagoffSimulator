@@ -81,6 +81,8 @@ function trimLegend() {
 		there.add(road.kind);
 		for (const span of road.spans) there.add(span.kind);
 	}
+	for (const ground of grounds) there.add(ground.kind);
+	if (landmarks.length) there.add("footprint");
 	if (links.length) there.add("incline");
 	if (contours.length) there.add("contours");
 	for (const place of data.places) {

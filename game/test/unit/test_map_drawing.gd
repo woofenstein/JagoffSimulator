@@ -3,7 +3,7 @@ extends GutTest
 
 const SMALL := "res://test/fixtures/map_small"
 const DIR := "user://map_drawing_test"
-const LAYERS: Array[String] = ["heights", "contours", "rivers", "roads", "areas", "places", "grid", "notes"]
+const LAYERS: Array[String] = ["heights", "contours", "rivers", "roads", "areas", "places", "parks", "trails", "grid", "notes"]
 const HOSTILE := "</script><b>\"x\"</b><!-- '&amp;' {{data}} \u2028 end"
 const DATE := "December 28, 2026"
 const LIMIT_WORDS := MapChecks.LIMIT_FOR_NOTHING
@@ -236,6 +236,78 @@ func test_an_incline_is_drawn_between_its_two_ends_and_nothing_else_is_drawn_as_
 	assert_almost_eq(line[0], built.anchors_game[&"southview_centre"], Vector2(0.1, 0.1))
 	assert_almost_eq(line[1], built.anchors_game[&"the_overlook"], Vector2(0.1, 0.1))
 
+## A bike trail over the small map's south river, on a bridge of its own.
+func _add_trail(name: String = "River Trail") -> void:
+	_files["map"]["links"].append({"id": "trail_bridge", "name": "Trail Bridge", "kind": "bridge", "anchors": ["south_bridge"], "road": "river_trail"})
+	_files["roads"].append({"id": "river_trail", "name": name, "kind": "trail", "source": "hand: made up", "lanes_each_way": 1,
+		"points_real": [[40.0, -79.978], [39.993, -79.978], [39.987, -79.978], [39.98, -79.976]],
+		"spans": [{"kind": "bridge", "from": 1, "to": 2, "link": "trail_bridge"}]})
+
+func test_the_page_holds_each_park_cemetery_zoo_and_reservoir_with_its_outline() -> void:
+	assert_eq(_data["grounds"].size(), 4)
+	for wanted: Array in [["Highland Park", "park", &"highland_park"], ["Hilltop Reservoir", "basin", &"hilltop_reservoir"],
+			["Kennywouldn't", "zoo", &"zoo"], ["Hill Cemetery", "cemetery", &"hill_cemetery"]]:
+		var ground := _named(_data["grounds"], wanted[0])
+		assert_eq(ground["kind"], wanted[1])
+		assert_eq(ground["rings"].size(), 1)
+		var outline: PackedVector2Array = _small.grounds_game[wanted[2]]
+		assert_lt(_farthest_off(outline, _line(ground["rings"][0])), 1.0, wanted[0])
+		assert_lt(_farthest_off(_line(ground["rings"][0]), outline), 1.0, wanted[0])
+
+func test_a_ground_within_another_comes_after_it_so_that_it_is_drawn_over_it() -> void:
+	# In the file the zoo and the basin may stand before the park they are in.
+	_files["grounds"].reverse()
+	var names: Array = _data_of(_write(_built(), [], "order.html"))["grounds"].map(func(ground: Dictionary) -> String: return ground["name"])
+	assert_lt(names.find("Highland Park"), names.find("Hilltop Reservoir"))
+	assert_lt(names.find("Highland Park"), names.find("Kennywouldn't"))
+
+func test_the_larger_of_two_grounds_is_the_one_with_more_ground_not_the_one_that_reaches_farther() -> void:
+	# The page shows a name that two parks share on the first of them that has room.
+	_files["grounds"][3]["outline_real"] = [[40.02, -79.97], [40.02, -79.958], [40.0197, -79.958], [40.0197, -79.9697], [40.008, -79.9697], [40.008, -79.97]]
+	var names: Array = _data_of(_write(_built(), [], "larger.html"))["grounds"].map(func(ground: Dictionary) -> String: return ground["name"])
+	assert_lt(names.find("Highland Park"), names.find("Hill Cemetery"))
+
+func test_the_place_for_the_name_of_a_ground_is_well_inside_it_whatever_its_shape() -> void:
+	# An L, whose centroid lies outside it.
+	_files["grounds"][3]["outline_real"] = [[40.02, -79.97], [40.02, -79.94], [40.018, -79.94], [40.018, -79.968], [40.0, -79.968], [40.0, -79.97]]
+	var built := _built()
+	var bent: PackedVector2Array = built.grounds_game[&"hill_cemetery"]
+	var middle := Vector2.ZERO
+	for i in bent.size() - 1:
+		middle += bent[i] / (bent.size() - 1)
+	assert_false(MapGeo.point_in_polygon(middle, bent), "the test's shape is bent enough")
+	var grounds: Array = _data_of(_write(built, [], "bent.html"))["grounds"]
+	for wanted: Array in [["Highland Park", &"highland_park"], ["Hilltop Reservoir", &"hilltop_reservoir"], ["Kennywouldn't", &"zoo"], ["Hill Cemetery", &"hill_cemetery"]]:
+		var at: Array = _named(grounds, wanted[0])["at"]
+		var ring: PackedVector2Array = built.grounds_game[wanted[1]]
+		assert_true(MapGeo.point_in_polygon(Vector2(at[0], at[1]), ring), wanted[0])
+		assert_gt(MapGeo.distance_to_polyline(Vector2(at[0], at[1]), ring), 10.0, wanted[0])
+
+func test_the_page_holds_each_landmark_with_its_place_and_footprint() -> void:
+	assert_eq(_data["landmarks"].size(), 2)
+	for wanted: Array in [["Bony Melon", &"bank_tower", [40.0, 30.0]], ["The Old Gate", &"zoo", [8.0, 6.0]]]:
+		var landmark := _named(_data["landmarks"], wanted[0])
+		assert_almost_eq(Vector2(landmark["at"][0], landmark["at"][1]), _small.landmarks_game[wanted[1]], Vector2(0.1, 0.1))
+		assert_eq(landmark["footprint"], wanted[2])
+
+func test_a_trail_is_on_the_page_and_no_drive_takes_it() -> void:
+	_add_trail()
+	var built := _built()
+	var data := _data_of(_write(built, [], "trail.html"))
+	var trail := _named(data["roads"], "River Trail")
+	assert_eq(trail["kind"], "trail")
+	assert_eq([trail["spans"][0]["kind"], trail["spans"][0]["name"]], ["bridge", "Trail Bridge"])
+	assert_lt(_farthest_off(built.roads.roads[6].line, _line(trail["line"])), 1.0)
+	assert_false(data["pieces"].any(func(piece: Array) -> bool: return data["roads"][piece[0]]["kind"] == "trail"))
+
+func test_the_page_holds_no_more_of_a_ground_or_a_landmark_than_it_shows() -> void:
+	for ground: Dictionary in _data["grounds"]:
+		assert_eq(ground.keys(), ["at", "kind", "name", "rings"])
+	for landmark: Dictionary in _data["landmarks"]:
+		assert_eq(landmark.keys(), ["at", "footprint", "name"])
+	for word: String in ["amusement_park", "bank_tower", "hill_cemetery", "hilltop_reservoir", "made up", "made-up"]:
+		assert_false(_page.contains(word), word)
+
 func test_a_road_is_no_more_than_a_metre_from_its_line() -> void:
 	for i in _data["roads"].size():
 		var road := _small.roads.roads[i]
@@ -411,6 +483,9 @@ func test_text_from_the_map_file_cannot_end_the_script_or_become_markup() -> voi
 	_files["rivers"][0]["name"] = HOSTILE
 	_files["map"]["links"][0]["name"] = HOSTILE
 	_files["map"]["anchors"][1]["name"] = HOSTILE
+	_files["grounds"][0]["name"] = HOSTILE
+	_files["landmarks"][1]["name"] = HOSTILE
+	_add_trail(HOSTILE)
 	var built := _built()
 	var checks: Array[Dictionary] = [_result(&"slopes", "fail", ["main_st: " + HOSTILE, "x: a. Listed as an exception: " + HOSTILE], ["main_st: " + HOSTILE])]
 	var page := _write(built, checks, "hostile.html")
@@ -424,6 +499,9 @@ func test_text_from_the_map_file_cannot_end_the_script_or_become_markup() -> voi
 	var data := _data_of(page)
 	assert_eq(data["areas"][0]["name"], HOSTILE, "and it reads as it was written")
 	assert_eq(data["roads"][0]["name"], HOSTILE)
+	assert_eq(data["roads"][6]["name"], HOSTILE)
+	assert_eq(_named(data["grounds"], HOSTILE)["kind"], "park")
+	assert_eq(data["landmarks"][1]["name"], HOSTILE)
 	assert_eq(data["checks"]["wrong"][0]["entries"][0]["text"], HOSTILE)
 
 func test_a_date_is_text_too() -> void:
@@ -514,6 +592,16 @@ func test_the_legend_gives_feet_too() -> void:
 	assert_string_contains(_page, "every 10 m (33 ft) of height")
 	assert_string_contains(_page, "every 50 m (164 ft)")
 	assert_string_contains(_page, "500 m (1640 ft)")
+
+func test_the_legend_says_in_plain_words_what_the_new_marks_are() -> void:
+	for wanted: Array in [["park", "Park"], ["zoo", "Zoo"], ["cemetery", "Cemetery"], ["basin", "Reservoir"],
+			["footprint", "Landmark building or monument"], ["trail", "Bike trail. Cars cannot use it."]]:
+		var found := RegEx.create_from_string("<li data-kind=\"%s\">.*</svg>(.*)</li>" % wanted[0]).search_all(_page)
+		assert_eq(found.size(), 1, wanted[0])
+		if found.size() == 1:
+			assert_eq(found[0].get_string(1), wanted[1])
+	assert_string_contains(_page, "id=\"layer-parks\" checked> Parks and landmarks<")
+	assert_string_contains(_page, "id=\"layer-trails\" checked> Bike trails<")
 
 func test_the_legend_says_when_contours_show() -> void:
 	assert_string_contains(_page, "every 50 m (164 ft). Zoom in to see them.</li>")

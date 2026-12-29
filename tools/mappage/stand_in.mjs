@@ -127,8 +127,9 @@ function between(text, start, end) {
 }
 
 // Opens a page file in a tab of its own. `store` is what the browser keeps, so two pages with one store are two
-// tabs. `canCopy` false stands for a browser that refuses the clipboard.
-export function openPage(file, { width = 1280, height = 720, isTouch = false, dots = 1, store = new Store(), canCopy = true } = {}) {
+// tabs. `canCopy` false stands for a browser that refuses the clipboard. `change` is given the page's data before its
+// script runs, to put on the map what the file does not have.
+export function openPage(file, { width = 1280, height = 720, isTouch = false, dots = 1, store = new Store(), canCopy = true, change = null } = {}) {
 	const html = fs.readFileSync(file, "utf8");
 	const markup = html.replace(/<script[\s\S]*?<\/script>/g, "");
 	const listeners = { document: new Element("document"), window: new Element("window") };
@@ -177,6 +178,11 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 	}
 	elements["map-data"] = makeElement("script", "map-data");
 	elements["map-data"].textContent = between(html, 'id="map-data">', "</script>");
+	if (change) {
+		const changed = JSON.parse(elements["map-data"].textContent);
+		change(changed);
+		elements["map-data"].textContent = JSON.stringify(changed);
+	}
 	elements.when.textContent = between(html, 'id="when">', "<");
 	const layers = Object.values(elements).filter((element) => element.id.startsWith("layer-"));
 	const legend = [...markup.matchAll(/<li data-kind="([^"]+)"/g)].map((found) => Object.assign(new Element("li"), { dataset: { kind: found[1] } }));
@@ -291,7 +297,8 @@ class Path2D {
 const letterWidth = (letter) => (/[ijl1I.,' ()-]/.test(letter) ? 0.36 : /[mwMW]/.test(letter) ? 0.95 : 0.65);
 
 // `points` and `marks` are the points of lines, and the strokes, fills and words, handed to any canvas. While
-// `list` is an array it takes each piece drawn, as {box, words}, the box in the canvas's own dots.
+// `list` is an array it takes each piece drawn, as {box, words}, the box in the canvas's own dots. The words of a line
+// in dashes say so.
 function newCounts() {
 	return { points: 0, marks: 0, list: null };
 }
@@ -301,6 +308,7 @@ function makeContext(canvas, counts) {
 	let path = new Path2D();
 	let part = null;    // the box a picture of the map is being painted in, in dots
 	let origin = [NaN, NaN];    // where the map's own (0, 0) falls, in dots
+	let isDashed = false;
 	const saved = [];
 	const context = { canvas, globalAlpha: 1, lineWidth: 1, font: "", fillStyle: "", strokeStyle: "", where: new Float64Array(0) };
 	canvas.width = 300;
@@ -318,9 +326,14 @@ function makeContext(canvas, counts) {
 		counts.list.push({ box: [Math.min(...xs) - more, Math.min(...ys) - more, Math.max(...xs) + more, Math.max(...ys) + more],
 			words: words + " " + points.flat().map((figure) => figure.toFixed(1)).join() });
 	};
-	const mark = (drawn, isStroke) => {
+	// A browser goes on with the last color when it is given a word that is none.
+	const inkOf = (isStroke) => {
 		const ink = isStroke ? context.strokeStyle : context.fillStyle;
-		if (!ink) throw new Error("drawn without a color");
+		if (!/^(#|rgb)/.test(ink)) throw new Error(`drawn without a color: ${ink}`);
+		return ink;
+	};
+	const mark = (drawn, isStroke) => {
+		const ink = inkOf(isStroke);
 		counts.marks += 1;
 		counts.points += drawn.steps.length;
 		for (const step of drawn.steps) check(...step.slice(1));
@@ -337,12 +350,13 @@ function makeContext(canvas, counts) {
 			for (let i = 0; i < at.length; i += 2) points.push(place(at[i], at[i + 1]));
 			if (kind === "close") points.push(first);
 			if (kind === "move") first = points[0];
-			else list([last, ...points], (context.lineWidth * scale()) / 2 + 1, "stroke " + ink);
+			else list([last, ...points], (context.lineWidth * scale()) / 2 + 1, (isDashed ? "dashed " : "stroke ") + ink);
 			last = points[points.length - 1];
 		}
 	};
-	const write = (text, x, y) => {
+	const write = (text, x, y, isStroke) => {
 		check(x, y);
+		inkOf(isStroke);
 		counts.marks += 1;
 		if (!counts.list) return;
 		const [wide, tall] = [context.measureText(text).width / 2, letterSize() * 0.7];
@@ -410,10 +424,13 @@ function makeContext(canvas, counts) {
 			drawn.rect(...box);
 			mark(drawn, true);
 		},
-		setLineDash: (dashes) => check(...dashes),
+		setLineDash: (dashes) => {
+			check(...dashes);
+			isDashed = dashes.length > 0;
+		},
 		measureText: (text) => ({ width: [...text].reduce((sum, letter) => sum + letterWidth(letter), 0) * letterSize() }),
-		fillText: write,
-		strokeText: write,
+		fillText: (text, x, y) => write(text, x, y, false),
+		strokeText: (text, x, y) => write(text, x, y, true),
 		drawImage(image, x, y) {
 			check(x, y);
 			counts.marks += 1;

@@ -85,6 +85,8 @@
 				<label><input type="checkbox" id="layer-roads" checked> Roads, bridges, tunnels, inclines</label>
 				<label><input type="checkbox" id="layer-rivers" checked> Rivers</label>
 				<label><input type="checkbox" id="layer-places" checked> Places</label>
+				<label><input type="checkbox" id="layer-parks" checked> Parks and landmarks</label>
+				<label><input type="checkbox" id="layer-trails" checked> Bike trails</label>
 				<label><input type="checkbox" id="layer-heights" checked> Hills, shaded</label>
 				<label><input type="checkbox" id="layer-contours" checked> Contour lines (zoom in to see them)</label>
 				<label><input type="checkbox" id="layer-grid" checked> Grid</label>
@@ -104,11 +106,17 @@
 				<li data-kind="bridge"><svg viewBox="0 0 44 18"><path class="k-bridge-edge" d="M4 9H40"/><path class="k-bridge" d="M4 9H40"/></svg>Bridge</li>
 				<li data-kind="tunnel"><svg viewBox="0 0 44 18"><path class="k-tunnel" d="M5 9H39"/><path class="k-portal" d="M5 3V15M39 3V15"/></svg>Tunnel</li>
 				<li data-kind="incline"><svg viewBox="0 0 44 18"><path class="k-incline" d="M3 9H41"/><path class="k-incline-ties" d="M7 5V13M14 5V13M21 5V13M28 5V13M35 5V13"/></svg>Incline</li>
+				<li data-kind="trail"><svg viewBox="0 0 44 18"><path class="k-trail" d="M2 9H42"/></svg>Bike trail. Cars cannot use it.</li>
 				<li data-kind="full"><svg viewBox="0 0 44 18"><path class="k-full" d="M2 2H42V16H2Z"/></svg>Neighborhood built in full</li>
 				<li data-kind="recognizable"><svg viewBox="0 0 44 18"><path class="k-recognizable" d="M2 2H42V16H2Z"/></svg>Neighborhood with less detail, still easy to recognize</li>
 				<li data-kind="suburb"><svg viewBox="0 0 44 18"><path class="k-suburb" d="M2 2H42V16H2Z"/></svg>Suburb</li>
+				<li data-kind="park"><svg viewBox="0 0 44 18"><path class="k-park" d="M2 2H42V16H2Z"/></svg>Park</li>
+				<li data-kind="zoo"><svg viewBox="0 0 44 18"><path class="k-zoo" d="M2 2H42V16H2Z"/></svg>Zoo</li>
+				<li data-kind="cemetery"><svg viewBox="0 0 44 18"><path class="k-cemetery" d="M2 2H42V16H2Z"/></svg>Cemetery</li>
+				<li data-kind="basin"><svg viewBox="0 0 44 18"><path class="k-basin" d="M2 2H42V16H2Z"/></svg>Reservoir</li>
 				<li data-kind="stop"><svg viewBox="0 0 44 18"><circle class="k-stop" cx="22" cy="9" r="4.5"/></svg>Place a drive can start or end at. A click picks the nearest.</li>
 				<li data-kind="stranded"><svg viewBox="0 0 44 18"><circle class="k-stranded" cx="22" cy="9" r="4.5"/></svg>The same, but no road reaches it yet</li>
+				<li data-kind="footprint"><svg viewBox="0 0 44 18"><path class="k-footprint" d="M16 5H28V13H16Z"/></svg>Landmark building or monument</li>
 				<li data-kind="landmark"><svg viewBox="0 0 44 18"><path class="k-landmark" d="M22 4L27 9L22 14L17 9Z"/></svg>Other landmark</li>
 				<li><svg viewBox="0 0 44 18"><path class="k-route-edge" d="M1 9H43"/><path class="k-route" d="M1 9H43"/></svg>The drive you picked</li>
 				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m (33 ft) of height, with a thicker one every 50 m (164 ft). Zoom in to see them.</li>

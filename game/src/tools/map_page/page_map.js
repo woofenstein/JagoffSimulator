@@ -30,7 +30,15 @@ const KINDS = {
 	ramp: { least: 1.4, metres: 9, most: 8, fill: "parkway", edge: "parkway-edge" },
 	boulevard: { least: 2.6, metres: 19, most: 14, fill: "boulevard", edge: "boulevard-edge" },
 	parkway: { least: 3.6, metres: 26, most: 20, fill: "parkway", edge: "parkway-edge" },
+	trail: { least: 2, metres: 5, most: 4, fill: "trail", edge: "trail-edge" },    // not for cars, and drawn apart from the roads
 };
+const GROUNDS = {
+	park: { fill: "park", edge: "park-edge", border: 1, ink: "park-ink" },
+	zoo: { fill: "zoo", edge: "zoo-edge", border: 2, ink: "park-ink" },
+	cemetery: { fill: "cemetery", edge: "cemetery-edge", border: 1, ink: "cemetery-ink" },
+	basin: { fill: "water", edge: "shore", border: 1.2, ink: "water-ink" },
+};
+const LEAST_FOOTPRINT = 6;    // pixels, either way across a landmark
 const LEVELS = {
 	full: { weight: 700, ink: "ink", border: 2.2, dash: [] },
 	recognizable: { weight: 600, ink: "ink", border: 1.1, dash: [] },
@@ -51,10 +59,13 @@ const LAYOUTS = [
 const MOST_TRIES = 400;    // to find that room, for each of them
 const END_DOT = { radius: 8, line: 4 };    // pixels, of the dot at an end of the drive that is shown
 const END_DOT_ACROSS = 2 * END_DOT.radius + END_DOT.line;
+const SAME_NAME_APART = 700;    // pixels between two places that show one name
+const LEAST_NAMED_TRAIL = 100;    // pixels long, for a name beside it
 
 const colors = {};
 for (const name of ["table", "land", "water", "shore", "water-ink", "parkway", "parkway-edge", "boulevard", "boulevard-edge", "main",
 	"main-edge", "local-edge", "steep-edge", "bridge", "bridge-edge", "incline", "route", "full", "recognizable", "border", "contour",
+	"park", "park-edge", "park-ink", "zoo", "zoo-edge", "cemetery", "cemetery-edge", "cemetery-ink", "landmark", "trail", "trail-edge",
 	"ink", "quiet", "paper"]) {
 	colors[name] = color(name);
 }
@@ -137,10 +148,29 @@ const roads = data.roads.map((packed) => {
 	if (from < road.length) addLine(road.open, piece(road, from, road.length), false);
 	return road;
 });
-const roadsByKind = Object.keys(KINDS).flatMap((kind) => roads.filter((road) => road.kind === kind));
+const isTrail = (road) => road.kind === "trail";
+const trails = roads.filter(isTrail);
+const carRoads = roads.filter((road) => !isTrail(road));
+const roadsByKind = Object.keys(KINDS).flatMap((kind) => carRoads.filter((road) => road.kind === kind));
+
+// Parks, cemeteries, zoos and reservoirs, the largest first.
+const grounds = data.grounds.map((ground) => {
+	const line = unpack(ground.rings[0], data.unit);
+	const box = boxOf(line);
+	return { name: ground.name, kind: ground.kind, at: ground.at, line, box, width: box[2] - box[0], fill: pathOf(ground.rings, true) };
+});
+const landmarks = data.landmarks;
 
 const links = data.links.map((link) => ({ name: link.name, line: unpack(link.line, data.unit), path: pathOf([link.line], false) }));
 data.places.forEach((place, i) => { place.number = i; });
+
+// What a note can be near.
+const namedThings = [
+	...data.places.map(({ name, at }) => ({ name, line: at })),
+	...trails.map(({ name, line }) => ({ name, line })),
+	...grounds.map(({ name, line }) => ({ name, line, isGround: true })),
+	...landmarks.map(({ name, at }) => ({ name, line: at })),
+];
 
 const stops = data.places.filter((place) => place.is_stop);
 stops.forEach((place, i) => { place.index = i; });
@@ -297,6 +327,8 @@ function drawEverythingFixed() {
 	drawGround();
 	if (layers.grid) drawGridLines();
 	if (layers.roads) drawRoads();
+	if (layers.trails) drawTrails();
+	if (layers.parks) drawLandmarks();
 	if (trip.line) drawTrip();
 	usePixels();
 	if (layers.places) drawPlaces();
@@ -360,11 +392,40 @@ function drawGround() {
 		}
 		ctx.globalAlpha = 1;
 	}
+	if (layers.parks) drawGrounds();
 	// The river goes over the outlines, as those of the city run down the middle of it.
 	if (layers.rivers) {
 		ctx.fillStyle = colors.water;
 		ctx.fill(water, "evenodd");
 		stroke(water, "shore", 1.2);
+	}
+}
+
+function drawGrounds() {
+	for (const ground of grounds) {
+		if (!isSeen(ground.box, 4)) continue;
+		const { fill, edge, border } = GROUNDS[ground.kind];
+		ctx.globalAlpha = ground.kind === "basin" ? 1 : 0.7;    // so that the hills show through
+		ctx.fillStyle = colors[fill];
+		ctx.fill(ground.fill);
+		ctx.globalAlpha = 1;
+		stroke(ground.fill, edge, border);
+	}
+}
+
+// How far a landmark reaches to its sides, and up and down, in pixels.
+const landmarkReach = (landmark) => landmark.footprint.map((metres) => Math.max(metres * view.scale, LEAST_FOOTPRINT) / 2);
+
+function drawLandmarks() {
+	for (const landmark of landmarks) {
+		const [x, y] = landmark.at;
+		const [across, down] = landmarkReach(landmark);
+		if (!isSeen([x, y, x, y], Math.max(across, down) + 4)) continue;
+		for (const [more, ink] of [[1.3 / view.scale, "#ffffff"], [0, colors.landmark]]) {
+			const [halfWidth, halfDepth] = [across / view.scale + more, down / view.scale + more];
+			ctx.fillStyle = ink;
+			ctx.fillRect(x - halfWidth, y - halfDepth, 2 * halfWidth, 2 * halfDepth);
+		}
 	}
 }
 
@@ -383,17 +444,36 @@ function drawGridLines() {
 
 function drawRoads() {
 	const seen = roadsByKind.filter((road) => isSeen(road.box, 20));
-	for (const road of seen) {
-		for (const span of road.spans) {
-			if (span.kind === "tunnel") drawTunnel(road, span);
-		}
-	}
+	drawTunnels(seen);
 	for (const road of seen) stroke(road.open, KINDS[road.kind].edge, roadWidth(road.kind) + 1.8);
 	for (const road of seen) {
 		const width = roadWidth(road.kind);
 		stroke(road.open, KINDS[road.kind].fill, width);
 		if (road.kind === "parkway" && width > 5) stroke(road.open, "#ffffff", 1);
 	}
+	drawBridges(seen);
+	ctx.lineCap = "butt";
+	for (const link of links) {
+		stroke(link.path, "incline", 8, [1.5, 5]);
+		stroke(link.path, "incline", 2);
+	}
+	ctx.lineCap = "round";
+}
+
+// Over the roads, as a trail beside a parkway would be hidden by it from far off. The white under the dashes tells them
+// from those of a tunnel and of a border.
+function drawTrails() {
+	const seen = trails.filter((trail) => isSeen(trail.box, 20));
+	const width = roadWidth("trail");
+	drawTunnels(seen);
+	drawBridges(seen);
+	ctx.lineCap = "butt";
+	for (const trail of seen) stroke(trail.open, KINDS.trail.edge, width + 2.4);
+	for (const trail of seen) stroke(trail.open, KINDS.trail.fill, width, [8, 4]);
+	ctx.lineCap = "round";
+}
+
+function drawBridges(seen) {
 	ctx.lineCap = "butt";
 	for (const road of seen) {
 		for (const span of road.spans) {
@@ -403,11 +483,15 @@ function drawRoads() {
 			stroke(span.path, "bridge", width + 1.5);
 		}
 	}
-	for (const link of links) {
-		stroke(link.path, "incline", 8, [1.5, 5]);
-		stroke(link.path, "incline", 2);
-	}
 	ctx.lineCap = "round";
+}
+
+function drawTunnels(seen) {
+	for (const road of seen) {
+		for (const span of road.spans) {
+			if (span.kind === "tunnel") drawTunnel(road, span);
+		}
+	}
 }
 
 function drawTunnel(road, span) {
@@ -435,14 +519,15 @@ function drawTrip() {
 }
 
 const dotSize = () => Math.min(Math.max(1.9, view.scale * 16), 5);
+// From far off only the places a drive can start at have a mark. One named after a bridge or an incline never has.
+const isMarked = (place) => place.is_stop || (view.scale >= 0.12 && !spanNames.has(place.name));
 
 function drawPlaces() {
 	const radius = dotSize();
 	for (const place of data.places) {
-		if (!isSeen([...place.at, ...place.at], 20)) continue;
+		if (!isMarked(place) || !isSeen([...place.at, ...place.at], 20)) continue;
 		const [x, y] = toScreen(...place.at);
 		if (!place.is_stop) {
-			if (view.scale < 0.12 || spanNames.has(place.name)) continue;
 			const r = radius + 1;
 			ctx.beginPath();
 			ctx.moveTo(x, y - r);
@@ -495,7 +580,7 @@ function textWidth(text, font) {
 // until there is room for it closer in.
 let laid = { key: "", labels: [] };
 function labelsNow() {
-	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, trip.start?.number, trip.end?.number].join();
+	const key = [view.scale, layers.areas, layers.roads, layers.rivers, layers.places, layers.parks, layers.trails, trip.start?.number, trip.end?.number].join();
 	if (laid.key === key) return laid.labels;
 	const labels = [];
 	const taken = [];
@@ -588,14 +673,19 @@ function labelsNow() {
 		if (!isForPlace(place) || named.has(place.name)) return;
 		if (putBeside(placeLabel(inLines(place.name), layout), place.at, dotSize() + 3)) named.add(place.name);
 	};
+	// Where a name is on the map already, in pixels. Two parks, or two parts of a street, may have one name.
+	const spotsNamed = (name) => labels.filter((label) => label.lines.join(" ") === name).map(({ x, y }) => [x * view.scale, y * view.scale]);
+	const isFarFrom = (spots, x, y) => spots.every((spot) => Math.hypot(spot[0] - x, spot[1] - y) >= SAME_NAME_APART);
 	// A bridge or an incline has its name to its side, not on it.
-	const putAcross = (name, line, middle) => {
-		const label = make(inLines(name), "600 SIZE " + LETTERS, layout.other, "bridge-edge");
+	const putAcross = (name, line, middle, ink = "bridge-edge") => {
+		if (!isFarFrom(spotsNamed(name), middle[0] * view.scale, middle[1] * view.scale)) return false;
+		const label = make(inLines(name), "600 SIZE " + LETTERS, layout.other, ink);
 		const isUpright = Math.abs(line[line.length - 1] - line[1]) > Math.abs(line[line.length - 2] - line[0]);
-		putBeside(label, middle, 9, isUpright);
+		return putBeside(label, middle, 9, isUpright);
 	};
 	const putRoad = (road, size, weight, ink) => {
 		if (spanNames.has(road.name)) return;
+		const elsewhere = spotsNamed(road.name);
 		const label = make([road.name], weight + " SIZE " + LETTERS, size, ink);
 		const length = road.length * view.scale;
 		if (label.width * 1.25 > length) return;
@@ -604,7 +694,7 @@ function labelsNow() {
 		const put = [];
 		for (const share of [0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6, 0.22, 0.78, 0.08, 0.92]) {
 			const middle = road.length * share;
-			if (middle < half || middle > road.length - half || put.some((m) => Math.abs(m - middle) * view.scale < 700)) continue;
+			if (middle < half || middle > road.length - half || put.some((m) => Math.abs(m - middle) * view.scale < SAME_NAME_APART)) continue;
 			const [a, b, c] = [middle - half, middle, middle + half].map((m) => pointAt(road, m));
 			const chord = Math.hypot(c[0] - a[0], c[1] - a[1]);
 			const bend = Math.abs((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / (chord || 1);
@@ -613,8 +703,27 @@ function labelsNow() {
 			if (Math.abs(angle) > Math.PI / 2) angle -= Math.sign(angle) * Math.PI;
 			const x = ((a[0] + c[0]) / 2) * view.scale + off * Math.sin(angle);
 			const y = ((a[1] + c[1]) / 2) * view.scale - off * Math.cos(angle);
-			if (tryAt(label, x, y, angle || 0.001)) put.push(middle);
+			if (isFarFrom(elsewhere, x, y) && tryAt(label, x, y, angle || 0.001)) put.push(middle);
 		}
+	};
+
+	// On the ground it names, a line or two higher or lower where the middle is taken, or nowhere.
+	const putGround = (ground) => {
+		if (!ground.at) return;
+		const label = make(inLines(ground.name), "italic 600 SIZE " + LETTERS, layout.other, GROUNDS[ground.kind].ink);
+		if (label.width > ground.width * view.scale * 1.5 + 14) return;
+		const elsewhere = spotsNamed(ground.name);
+		const [x, y] = [ground.at[0] * view.scale, ground.at[1] * view.scale];
+		[0, -1, 1, -2, 2].map((lines) => y + lines * tallOf(label)).some((at) =>
+			isWithin(ground.line, ground.at[0], at / view.scale) && isFarFrom(elsewhere, x, at) && tryAt(label, x, at, 0));
+	};
+	const putLandmark = (landmark) => {
+		const label = make(inLines(landmark.name), "600 SIZE " + LETTERS, layout.other, "landmark");
+		const elsewhere = spotsNamed(landmark.name);
+		const [across, down] = landmarkReach(landmark);
+		const [over, under] = sidesOf(label, landmark.at, down + 4);
+		const besides = sidesOf(label, landmark.at, across + 4).slice(2);
+		[over, under, ...besides].some(([x, y]) => isFarFrom(elsewhere, x, y) && tryAt(label, x, y, 0));
 	};
 
 	// The full neighborhoods and the places that a drive of the list runs to are named before anything else, and
@@ -693,14 +802,14 @@ function labelsNow() {
 			}
 		}
 	}
-	if (layers.roads) roads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
+	if (layers.roads) carRoads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
 	if (layers.areas) {
 		areas.filter((area) => area.level === "full" && isWaiting(area)).forEach(putArea);
 		areas.filter((area) => area.level === "recognizable").forEach(putArea);
 		areas.filter((area) => area.level === "suburb").forEach(putArea);
 	}
 	if (layers.roads && view.scale > 0.11) {
-		for (const road of roads) {
+		for (const road of carRoads) {
 			for (const span of road.spans) putAcross(span.name, span.line, span.middle);
 		}
 		for (const link of links) putAcross(link.name, link.line, pointAt({ line: link.line, along: [0, 1] }, 0.5));
@@ -710,6 +819,33 @@ function labelsNow() {
 		others.forEach((road) => putRoad(road, layout.other, 400, "ink"));
 	}
 	if (layers.places && view.scale > 0.15) data.places.forEach(putPlace);
+	// Parks, landmarks and trails are named last of all, so that they take no other name's room. Their names keep off the
+	// marks on the map too, and off all that is past its edge.
+	const past = 1e6;
+	taken.push([-past, -past, left, past], [right, -past, past, past], [-past, -past, past, top], [-past, bottom, past, past]);
+	if (layers.places) taken.push(...data.places.filter(isMarked).map(({ at }) => dotBox(at, 2 * dotSize() + 1)));
+	taken.push(...tripEnds.map(({ at }) => dotBox(at, END_DOT_ACROSS)));
+	if (layers.parks) {
+		taken.push(...landmarks.flatMap((landmark) => {
+			const [across, down] = landmarkReach(landmark).map((reach) => 2 * reach + 3);
+			return textBoxes(landmark.at[0] * view.scale, landmark.at[1] * view.scale, across, down, 0);
+		}));
+		grounds.forEach(putGround);
+		landmarks.forEach(putLandmark);
+	}
+	if (layers.trails) {
+		trails.forEach((trail) => putRoad(trail, layout.other, 600, "trail"));
+		// One that winds too much for its name to run along it has the name beside it.
+		for (const trail of trails.filter(({ name, length }) => !spanNames.has(name) && length * view.scale > LEAST_NAMED_TRAIL)) {
+			if (spotsNamed(trail.name).length) continue;
+			[0.5, 0.3, 0.7, 0.15, 0.85].some((share) => putAcross(trail.name, trail.line, pointAt(trail, trail.length * share), "trail"));
+		}
+		if (view.scale > 0.11) {
+			for (const trail of trails) {
+				for (const span of trail.spans) putAcross(span.name, span.line, span.middle);
+			}
+		}
+	}
 	laid = { key, labels };
 	return labels;
 }

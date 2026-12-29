@@ -23,6 +23,17 @@
 	--recognizable: #fff5d6;
 	--border: #6d4a80;
 	--contour: #a0774a;
+	--park: #9fcb84;
+	--park-edge: #4c8440;
+	--park-ink: #1f5220;
+	--zoo: #74b356;
+	--zoo-edge: #2f6627;
+	--cemetery: #a7b3a0;
+	--cemetery-edge: #5f6d5f;
+	--cemetery-ink: #3a463b;
+	--landmark: #33272f;
+	--trail: #12733b;
+	--trail-edge: #ffffff;
 	--ink: #1d2730;
 	--quiet: #52606a;
 	--paper: #fbfcfa;
@@ -227,6 +238,12 @@ li[data-kind="full"] svg, li[data-kind="recognizable"] svg { background: var(--l
 .k-full { fill: var(--full); stroke: var(--border); stroke-width: 2.4; }
 .k-recognizable { fill: var(--recognizable); stroke: var(--border); stroke-width: 1.2; }
 .k-suburb { fill: var(--land); stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 5 3; }
+.k-park { fill: var(--park); stroke: var(--park-edge); stroke-width: 1.2; }
+.k-zoo { fill: var(--zoo); stroke: var(--zoo-edge); stroke-width: 2.2; }
+.k-cemetery { fill: var(--cemetery); stroke: var(--cemetery-edge); stroke-width: 1.2; }
+.k-basin { fill: var(--water); stroke: var(--shore); stroke-width: 1.2; }
+.k-footprint { fill: var(--landmark); }
+.k-trail { stroke: var(--trail); stroke-width: 3; stroke-dasharray: 8 4; }
 .k-stop { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
 .k-stranded { fill: #fff; stroke: var(--quiet); stroke-width: 1.8; }
 .k-landmark { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }
