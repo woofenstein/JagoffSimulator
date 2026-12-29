@@ -16,5 +16,6 @@
 	{"id": "diner_chain", "real_kind": "Diner chain", "name": "Eat'n Dash", "status": "candidate"},
 	{"id": "convenience_chain", "real_kind": "Convenience chain", "name": "Sheesh", "status": "candidate"},
 	{"id": "tv_news", "real_kind": "TV news", "name": "KDOA-TV", "status": "candidate"},
-	{"id": "zoo", "real_kind": "Zoo", "name": "The Yinzoo", "status": "candidate"}
+	{"id": "zoo", "real_kind": "Zoo", "name": "The Yinzoo", "status": "candidate"},
+	{"id": "childrens_museum", "real_kind": "Children's museum", "name": "Kids N'at Museum", "status": "candidate"}
 ]

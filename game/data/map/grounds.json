@@ -1,6 +1,8 @@
 [
 	{"id": "highland_park", "name": "Highland Park", "kind": "park", "ref": "lm:highland-park", "source": "lm:highland-park"},
 	{"id": "allegheny_cemetery", "name": "Allegheny Cemetery", "kind": "cemetery", "ref": "lm:allegheny-cemetery", "source": "lm:allegheny-cemetery, which the Census names Allegheny Cmtry: the owner's round 1 note 4"},
+	{"id": "allegheny_commons_west", "name": "Allegheny Commons", "kind": "park", "ref": "lm:west-park", "source": "lm:west-park, which the Census names West Park: the part of Allegheny Commons west of West Commons"},
+	{"id": "allegheny_commons_east", "name": "Allegheny Commons", "kind": "park", "ref": "lm:east-park", "source": "lm:east-park, which the Census names East Park: the part of Allegheny Commons along the north and east of the square"},
 	{"id": "highland_park_reservoir", "name": "Highland Park Reservoir", "kind": "basin", "ref": "lm:highland-park-reservoir", "source": "lm:highland-park-reservoir, the reservoir of the owner's round 1 note 2, inside Reservoir Drive"},
 	{"id": "zoo", "parody": "zoo", "kind": "zoo", "outline_real": [[40.48294, -79.92520], [40.48636, -79.92097], [40.48673, -79.91977], [40.48638, -79.91874], [40.48525, -79.92030], [40.48420, -79.92112], [40.48249, -79.92203], [40.48143, -79.92510]], "source": "hand: the owner's round 1 notes 1 and 3: the zoo is around square V13, near Morningside, and Lake Drive runs behind it. Drawn in the north-west corner of lm:highland-park, between the north end of road:lake-dr and road:butler-st, and clear of both. No row of the reference table has its outline"}
 ]

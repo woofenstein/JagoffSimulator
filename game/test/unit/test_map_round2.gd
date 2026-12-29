@@ -14,10 +14,17 @@ const PROBES: Dictionary = {
 	"on_butler_st_north_of_the_gate": [40.4755, -79.957671],
 	"on_penn_ave_east_of_the_gate": [40.465201, -79.9445],
 	"cemetery_east_end": [40.473045, -79.941354],
+	"on_south_commons": [40.450217, -80.005514],
+	"on_east_commons": [40.452421, -80.003532],
+	"on_north_commons": [40.454013, -80.00542],
+	"on_west_commons": [40.451869, -80.007487],
 }
 ## The cemetery's lanes, each with the row of the reference table it is.
 const LANES: Dictionary = {&"cemetery_through": &"lane:cemetery-through", &"cemetery_north": &"lane:cemetery-north",
 	&"cemetery_middle": &"lane:cemetery-middle", &"cemetery_east_out": &"lane:cemetery-east-out", &"cemetery_east_back": &"lane:cemetery-east-back"}
+## The sides of the Commons in order round the square, each with its name and the row of the reference table it is on.
+const SIDES: Dictionary = {&"south_commons": ["South Commons", "road:commons"], &"east_commons": ["East Commons", "road:commons"],
+	&"north_commons": ["North Commons", "road:commons"], &"west_commons": ["West Commons", "road:west-commons"]}
 ## A lane may leave the cemetery's outline this near a gate, in real metres: the gates stand on the streets.
 const GATE_M := 20.0
 ## The zoo keeps this far from every road a car may use, in metres of the game.
@@ -381,6 +388,125 @@ func test_note_4_the_quickest_listed_drives_do_not_cut_through_the_cemetery() ->
 			assert_false(legs.is_empty(), "there is a way to %s" % target["to"])
 			for leg in legs:
 				assert_false(LANES.has(leg.road.id), "Downtown to %s goes by %s" % [target["to"], leg.road.id])
+
+# --- Note 8: the Commons is four streets in a square, round an apartment block and the children's museum ---
+
+func _has_sides() -> bool:
+	for id: StringName in SIDES:
+		if _road(id).is_empty():
+			return false
+	return true
+
+## Where two roads join, as places in the game.
+func _joins_of(a: StringName, b: StringName) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for junction in _built.roads.junctions:
+		if (junction.a.id == a and junction.b.id == b) or (junction.a.id == b and junction.b.id == a):
+			out.append(junction.a.at(junction.a_m))
+	return out
+
+## The square that the four sides make in the game, closed.
+func _square() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for id: StringName in SIDES:
+		out.append_array(_built.roads.line(id).slice(0 if out.is_empty() else 1))
+	return out
+
+func test_note_8_the_commons_is_four_named_sides() -> void:
+	if not _is_loaded():
+		return
+	assert_false(_built.data.roads.any(func(road: Dictionary) -> bool: return road["id"] == &"commons"), "the one road called The Commons is gone")
+	if not _has_sides():
+		return
+	for id: StringName in SIDES:
+		var side := _road(id)
+		assert_eq(side["name"], SIDES[id][0])
+		assert_eq(side["kind"], &"main", str(id))
+		assert_string_starts_with(side["source"], SIDES[id][1])
+
+func test_note_8_the_four_sides_close_the_square() -> void:
+	if not _is_loaded() or not _has_sides():
+		return
+	var ids: Array = SIDES.keys()
+	var around := 0.0
+	for i in ids.size():
+		var side: StringName = ids[i]
+		var next: StringName = ids[(i + 1) % ids.size()]
+		var line := _built.roads.line(side)
+		var next_line := _built.roads.line(next)
+		around += MapGeo.polyline_length(line)
+		var corners := _joins_of(side, next)
+		assert_eq(corners.size(), 1, "places where %s and %s join" % [side, next])
+		if corners.size() == 1:
+			assert_lt(corners[0].distance_to(line[line.size() - 1]), 10.0, "metres from the end of %s to where it joins %s" % [side, next])
+			assert_lt(corners[0].distance_to(next_line[0]), 10.0, "metres from the start of %s to where it joins %s" % [next, side])
+	assert_eq(_joins_of(&"south_commons", &"north_commons").size(), 0, "opposite sides do not meet")
+	assert_eq(_joins_of(&"east_commons", &"west_commons").size(), 0, "opposite sides do not meet")
+	# A car goes round by whichever way is shorter: with a corner left open, it would have to go the long way.
+	var main: Array[StringName] = [&"main"]
+	var places: Array[StringName] = [&"on_south_commons", &"on_east_commons", &"on_north_commons", &"on_west_commons"]
+	for from in places:
+		for to in places:
+			if from != to:
+				var length := _probed.roads.route_length(from, to, main)
+				assert_lte(length, around / 2.0 + 1.0, "metres from %s to %s, and half the way round is %.0f" % [from, to, around / 2.0])
+
+func test_note_8_every_street_that_met_the_commons_meets_the_side_it_belongs_to() -> void:
+	if not _is_loaded() or not _has_sides():
+		return
+	var belongs := {&"east_ohio_st": &"east_commons", &"federal_st": &"north_commons", &"federal_st_north_shore": &"south_commons",
+		&"sandusky_st": &"east_commons"}
+	for street: StringName in belongs:
+		var line := _built.roads.line(street)
+		var joins := _joins_of(street, belongs[street])
+		assert_eq(joins.size(), 1, "places where %s joins %s" % [street, belongs[street]])
+		if joins.size() == 1:
+			var off := minf(joins[0].distance_to(line[0]), joins[0].distance_to(line[line.size() - 1]))
+			assert_lt(off, MapRoads.JOIN_REACH_M, "metres from an end of %s to where it joins %s" % [street, belongs[street]])
+	assert_eq(_way(&"on_north_commons", &"highland_park_centre").slice(0, 2), [&"north_commons", &"east_commons"] as Array[StringName],
+		"the way out to the east is round the corner of the square")
+
+func test_note_8_allegheny_commons_is_the_two_parks_of_the_census() -> void:
+	if not _is_loaded():
+		return
+	for half: Array in [[&"allegheny_commons_west", &"lm:west-park"], [&"allegheny_commons_east", &"lm:east-park"]]:
+		var ground := _ground(half[0])
+		if ground.is_empty():
+			continue
+		assert_eq(ground["name"], "Allegheny Commons")
+		assert_eq(ground["kind"], &"park")
+		assert_eq(ground["ref"], half[1])
+
+func test_note_8_the_apartments_and_the_museum_stand_inside_the_square() -> void:
+	if not _is_loaded() or not _has_sides():
+		return
+	var apartments := _entry(_built.data.landmarks, &"allegheny_center_apartments", "landmark")
+	var museum := _entry(_built.data.landmarks, &"childrens_museum", "landmark")
+	if apartments.is_empty() or museum.is_empty():
+		return
+	assert_eq(apartments["name"], "Allegheny Center apartments")
+	assert_eq(museum["parody"], &"childrens_museum")
+	assert_eq(museum["name"], _name_of("childrens_museum").get("name"), "the name shown is the one in names.json")
+	var square := _square()
+	var boxes: Array[Rect2] = []
+	for landmark: Dictionary in [apartments, museum]:
+		assert_eq(landmark["kind"], &"building", str(landmark["id"]))
+		assert_string_starts_with(landmark["source"], "hand: the owner's round 1 note 8")
+		var footprint := MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"])
+		for corner in footprint:
+			assert_true(MapGeo.point_in_polygon(corner, square), "%s: its corner at (%.0f, %.0f) is inside the square" % [landmark["id"], corner.x, corner.y])
+		assert_gt(_gap(footprint, square), 5.0, "%s: metres in the game from the streets of the square" % landmark["id"])
+		boxes.append(Rect2(footprint[0], footprint[2] - footprint[0]))
+	assert_false(boxes[0].grow(5.0).intersects(boxes[1]), "the two stand apart")
+	# Children's Way comes into the square off West Commons, and the museum is by it.
+	var at: Vector2 = _built.landmarks_game[&"childrens_museum"]
+	assert_lt(MapGeo.distance_to_polyline(at, _built.roads.line(&"west_commons")), MapGeo.distance_to_polyline(at, _built.roads.line(&"east_commons")),
+		"the museum is nearer West Commons than East Commons")
+
+func test_the_museum_has_the_first_name_put_to_the_owner_until_the_owner_chooses() -> void:
+	var museum := _name_of("childrens_museum")
+	assert_eq(museum.get("name"), "Kids N'at Museum")
+	assert_eq(museum.get("status"), "candidate")
 
 # --- All the notes together ---
 

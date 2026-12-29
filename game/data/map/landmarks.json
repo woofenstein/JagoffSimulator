@@ -1,0 +1,4 @@
+[
+	{"id": "allegheny_center_apartments", "name": "Allegheny Center apartments", "kind": "building", "real": [40.45272, -80.00430], "footprint_m": [28, 44], "height_m": 30, "source": "hand: the owner's round 1 note 8: an apartment block inside the square of the Commons. No row of the reference table places it. Put in the east half of the square, across from the museum, until the owner says where it stands"},
+	{"id": "childrens_museum", "parody": "childrens_museum", "kind": "building", "real": [40.45256, -80.00615], "footprint_m": [30, 30], "height_m": 20, "source": "hand: the owner's round 1 note 8: the Children's Museum, inside the square of the Commons. No row of the reference table places it. Put by Children's Way, a street of the Census that loops into the square off West Commons, from [40.452183, -80.007649] round to [40.451436, -80.007408]: at the north-east corner of that loop, until the owner says where it stands"}
+]
