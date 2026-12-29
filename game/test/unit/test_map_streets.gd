@@ -117,7 +117,7 @@ func _assert_inside(streets: Array[PackedVector2Array], outlines: Array[PackedVe
 	for line in streets:
 		for p in MapGeo.resample(line, 5.0):
 			if not outlines.any(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(p, ring)) \
-					and outlines.all(func(ring: PackedVector2Array) -> bool: return MapGeo.distance_to_polyline(p, ring) > MapStreets.SHORT_OF_M + MapStreets.SPARE_M + 0.01):
+					and outlines.all(func(ring: PackedVector2Array) -> bool: return MapGeo.distance_to_polyline(p, ring) > MapStreetLaying.SHORT_OF_M + MapStreetLaying.SPARE_M + 0.01):
 				outside += 1
 	assert_eq(outside, 0, "%s: places outside the ground" % what)
 
@@ -561,7 +561,7 @@ func test_a_street_never_loses_its_whole_length_or_its_tail_to_a_street_that_was
 	# A dead-end road, and the street that carries it on: its one junction is where it starts.
 	var road := PackedVector2Array([Vector2(-600.0, 0.0), Vector2(-100.0, 0.0)])
 	var seeds: Array[PackedVector2Array] = [road]
-	var laying := MapStreets.Laying.new(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+	var laying := MapStreetLaying.new(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
 	laying._carry_on(0, 2)
 	assert_eq(laying.lines.size(), 2, "the road is carried on")
 	var before := MapGeo.polyline_length(laying.lines[1])
@@ -571,11 +571,11 @@ func test_a_street_never_loses_its_whole_length_or_its_tail_to_a_street_that_was
 	assert_eq(MapGeo.polyline_length(laying.lines[1]), before, "and is not")
 	assert_eq(laying.free[1], 2, "it keeps its free end")
 	# A half that comes to nothing takes no tail with it.
-	var half := MapStreets.Half.new()
+	var half := MapStreetLaying.Half.new()
 	half.add(Vector2(100.0, -200.0), 0.0)
 	half.add(Vector2(100.0, -150.0), 50.0)
 	half.drops.append({"line": 1, "which": 2, "own_m": 40.0})
-	assert_eq(laying._cut_back(half).end, MapStreets.EMPTY)
+	assert_eq(laying._cut_back(half).end, MapStreetLaying.EMPTY)
 	assert_eq(half.drops.size(), 0, "a half that was not laid drops no tail")
 
 func test_a_road_that_ends_just_past_the_road_it_crosses_makes_one_junction_there() -> void:
@@ -628,7 +628,7 @@ func test_thirty_random_grounds_keep_every_rule() -> void:
 func test_no_street_code_asks_the_engine_whether_a_point_is_in_a_ring() -> void:
 	# The engine's own test gives wrong answers on the long rings of the real map; MapGeo's is the one to use.
 	var name := "Geometry2D." + "is_point_in_polygon"
-	for path: String in ["res://src/map/map_streets.gd", "res://src/map/map_street_field.gd",
+	for path: String in ["res://src/map/map_streets.gd", "res://src/map/map_street_laying.gd", "res://src/map/map_street_field.gd",
 			"res://test/helpers/street_rules.gd", "res://test/unit/test_map_streets.gd"]:
 		assert_false(FileAccess.get_file_as_string(path).contains(name), "%s uses %s" % [path, name])
 
