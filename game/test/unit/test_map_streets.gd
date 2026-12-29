@@ -977,8 +977,8 @@ func test_a_square_kilometre_is_laid_in_a_few_seconds() -> void:
 # --- A pinned street among made-up roads ---
 
 ## Roads to lay a pin among, each [line, name]. No map: the ground is level and nothing is kept out of.
-func _among(roads: Array) -> MapStreets.Making:
-	var making := MapStreets.Making.new(null, MapStreets.new())
+func _among(roads: Array) -> MapStreetMaking:
+	var making := MapStreetMaking.new(null, MapStreets.new())
 	for road: Array in roads:
 		making.take_line(road[0], road[1])
 	return making
