@@ -751,6 +751,22 @@ func test_the_rules_measure_a_run_beside_lines_that_continue_each_other_as_one()
 	found = Rules.new(street, [west, east, cross]).beside()
 	assert_eq(found.size(), 0, ", ".join(found))
 
+func test_the_rules_find_a_street_that_comes_back_beside_the_street_it_carries_on() -> void:
+	# Street 0 leaves the road northwards for 150 m. Street 1 carries it on for 30 m, turns, and comes back south
+	# 20 m beside it for 100 m.
+	var road := _straight(Vector2.ZERO, 90.0)
+	var pair: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, -150.0)]),
+		PackedVector2Array([Vector2(0.0, -150.0), Vector2(0.0, -180.0), Vector2(20.0, -180.0), Vector2(20.0, -80.0)]),
+	]
+	var found := Rules.new(pair, [road]).beside()
+	assert_gt(found.size(), 0, "the two run beside each other")
+	assert_string_contains(", ".join(found), "street 1 runs beside street 0")
+	# Carried straight on, with a cross street where the two meet, neither runs beside the other.
+	pair[1] = PackedVector2Array([Vector2(0.0, -150.0), Vector2(0.0, -300.0)])
+	found = Rules.new(pair, [road]).beside()
+	assert_eq(found.size(), 0, ", ".join(found))
+
 func test_the_rules_find_two_free_ends_a_few_metres_apart() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)
 	var other := _straight(Vector2(0.0, -200.0), 90.0)

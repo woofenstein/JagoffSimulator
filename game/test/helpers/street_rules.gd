@@ -10,7 +10,7 @@ extends RefCounted
 ##   - Kept out: no street crosses a line of `keep_out`, or goes more than ALONG_M into a closed ring of it.
 ##   - Itself: no street crosses itself or runs beside itself, and every street has two points and a length.
 ## Lines that continue each other end to end (a road in two entries, a street carried on by another) are one
-## line to run beside.
+## line to run beside. A street runs beside what continues it only where it comes back level with it.
 
 const NEAR_M := 30.0
 const NEAR_FOR_M := 40.0
@@ -113,10 +113,14 @@ func beside() -> PackedStringArray:
 				var seen := {}
 				for stretch in _near(Rect2(p, Vector2.ZERO).grow(NEAR_M)):
 					var other := _line_of[stretch]
-					if _chain[other] == _chain[i] or seen.has(_chain[other]):
-						continue    # its own continuation is for itself()
+					if other == i or seen.has(_chain[other]):
+						continue
 					var nearest := Geometry2D.get_closest_point_to_segment(p, _from[stretch], _to[stretch])
 					if p.distance_to(nearest) >= NEAR_M:
+						continue
+					# A line that continues this one lies ahead of it or behind where its end is the nearest
+					# place of it: that is not beside.
+					if _chain[other] == _chain[i] and (nearest.distance_to(_lines[other][0]) < TOUCH_M or nearest.distance_to(_lines[other][_lines[other].size() - 1]) < TOUCH_M):
 						continue
 					# Which way the other line runs there is taken over WAY_OVER_M to either side: a jog of a few
 					# metres in a road drawn by hand is not a line that runs beside anything.

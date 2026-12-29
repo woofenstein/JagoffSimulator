@@ -59,9 +59,9 @@ const KNOWN_M := 150.0
 const SEED_TOUCH_M := 15.0
 ## Places on a line that are this near each other are one junction.
 const SAME_M := 1.0
-## What a stretch of something to keep out of has for the number of its line: an open line, or a closed ring.
 ## Two parts of one street run beside each other only when they are this far apart along it.
 const ITSELF_M := 60.0
+## What a stretch of something to keep out of has for the number of its line: an open line, or a closed ring.
 const BAR := -1
 const RING := -2
 ## To end on a junction or a free end instead of beside it, a street is bent from this far back, by no more than
