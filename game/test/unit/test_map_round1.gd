@@ -35,6 +35,8 @@ const A5_LINKS: Dictionary = {"Fort Pitt Tunnel": &"tunnel", "Liberty Tunnel": &
 	"Sixth Street Bridge": &"bridge", "Seventh Street Bridge": &"bridge", "Ninth Street Bridge": &"bridge",
 	"Smithfield Street Bridge": &"bridge", "Birmingham Bridge": &"bridge", "Hot Metal Bridge": &"bridge",
 	"Highland Park Bridge": &"bridge"}
+## The bridges that round 2 added to the list: the owner's round 1 note 5, and two known gaps.
+const ROUND_2_LINKS: Dictionary = {"31st Street Bridge": &"bridge", "West End Bridge": &"bridge", "10th Street Bridge": &"bridge"}
 const A5_ROADS: Array[String] = ["Parkway East", "Route 28", "Bigelow Boulevard", "Fifth Avenue", "Forbes Avenue",
 	"Penn Avenue", "Butler Street", "Carson Street"]
 const CITY: Array[StringName] = [&"downtown_centre", &"highland_park_entrance"]
@@ -440,13 +442,13 @@ func test_the_ends_of_bridges_tunnels_and_inclines_say_where_they_stand_and_stan
 					if other != id and _built.data.anchors[other]["name"] == anchor["name"]:
 						assert_almost_eq(float(_built.data.anchors[other]["height_real_m"]), float(anchor["height_real_m"]), 1.0, "%s and %s stand level" % [id, other])
 		held += 1
-	assert_eq(held, 44, "two ends of 20 bridges and tunnels, and of 2 inclines")
+	assert_eq(held, 50, "two ends of 23 bridges and tunnels, and of 2 inclines")
 
 ## A bridge or a tunnel is a stretch of its road between the two anchors that bear its name.
 func test_every_bridge_and_tunnel_runs_between_its_two_ends() -> void:
 	if not _is_loaded():
 		return
-	assert_eq(_built.data.links.size(), 22, "20 bridges and tunnels and 2 inclines")
+	assert_eq(_built.data.links.size(), 25, "23 bridges and tunnels and 2 inclines")
 	for link in _built.data.links:
 		var ends: Array = _built.data.anchors.keys().filter(func(id: StringName) -> bool:
 			return _built.data.anchors[id]["name"] == link["name"] and _built.data.anchors[id]["kind"] in LINK_ENDS)
@@ -482,6 +484,9 @@ func test_every_link_of_a5_is_listed() -> void:
 		assert_eq(link["kind"] == &"incline", str(link["name"]).ends_with("Incline"), "only an incline is a link of that kind: %s" % link["name"])
 	for name: String in A5_LINKS:
 		assert_eq(kinds.get(name), A5_LINKS[name], name)
+	for name: String in ROUND_2_LINKS:
+		assert_eq(kinds.get(name), ROUND_2_LINKS[name], name)
+	assert_eq(kinds.size(), 25, "links, each with a name of its own")
 	var roads := _built.data.roads.map(func(road: Dictionary) -> String: return road["name"])
 	for name in A5_ROADS:
 		assert_has(roads, name)

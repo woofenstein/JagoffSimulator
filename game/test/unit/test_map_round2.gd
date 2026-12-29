@@ -18,6 +18,12 @@ const PROBES: Dictionary = {
 	"on_east_commons": [40.452421, -80.003532],
 	"on_north_commons": [40.454013, -80.00542],
 	"on_west_commons": [40.451869, -80.007487],
+	"on_penn_ave_west_of_thirty_first_st": [40.458881, -79.972675],
+	"on_carson_st_by_the_west_end_bridge": [40.445165, -80.029656],
+	"on_north_ave_west_of_allegheny_ave": [40.453144, -80.020696],
+	"ohio_river_blvd_far_end": [40.483094, -80.04884],
+	"on_carson_st_west_of_tenth_st": [40.428657, -79.9909],
+	"on_second_ave_east_of_tenth_st": [40.434559, -79.9871],
 }
 ## The cemetery's lanes, each with the row of the reference table it is.
 const LANES: Dictionary = {&"cemetery_through": &"lane:cemetery-through", &"cemetery_north": &"lane:cemetery-north",
@@ -25,6 +31,9 @@ const LANES: Dictionary = {&"cemetery_through": &"lane:cemetery-through", &"ceme
 ## The sides of the Commons in order round the square, each with its name and the row of the reference table it is on.
 const SIDES: Dictionary = {&"south_commons": ["South Commons", "road:commons"], &"east_commons": ["East Commons", "road:commons"],
 	&"north_commons": ["North Commons", "road:commons"], &"west_commons": ["West Commons", "road:west-commons"]}
+## The bridges that round 2 adds, each with the name the page shows and the road that carries it.
+const BRIDGES: Dictionary = {&"thirty_first_street_bridge": ["31st Street Bridge", &"thirty_first_st"],
+	&"west_end_bridge": ["West End Bridge", &"west_end_bridge"], &"tenth_street_bridge": ["10th Street Bridge", &"south_tenth_st"]}
 ## A lane may leave the cemetery's outline this near a gate, in real metres: the gates stand on the streets.
 const GATE_M := 20.0
 ## The zoo keeps this far from every road a car may use, in metres of the game.
@@ -511,6 +520,212 @@ func test_the_museum_has_the_first_name_put_to_the_owner_until_the_owner_chooses
 	assert_eq(museum.get("name"), "Kids N'at Museum")
 	assert_eq(museum.get("status"), "candidate")
 
+# --- Note 5: the 31st Street Bridge crosses the river and joins Route 28; straight on, a street climbs to Troy Hill ---
+
+## Where two roads join, as metres along the first, and whether each of those is an interchange.
+func _junctions_of(a: StringName, b: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for junction in _built.roads.junctions:
+		if junction.a.id == a and junction.b.id == b:
+			out.append({"m": junction.a_m, "interchange": junction.interchange})
+		elif junction.a.id == b and junction.b.id == a:
+			out.append({"m": junction.b_m, "interchange": junction.interchange})
+	return out
+
+func _built_road(id: StringName) -> MapRoads.Road:
+	for road in _built.roads.roads:
+		if road.id == id:
+			return road
+	return null
+
+## A bridge is on the list of links with the name the page shows, as one stretch of its road. Both its ends stand on
+## the outer bank of the river, there is water between them, and the road runs on over land past either end.
+func _assert_lands_on_both_banks(id: StringName) -> void:
+	var shown: String = BRIDGES[id][0]
+	var link := _entry(_built.data.links, id, "link")
+	var entry := _road(BRIDGES[id][1])
+	if link.is_empty() or entry.is_empty():
+		return
+	assert_eq(link["name"], shown)
+	assert_eq(link["kind"], &"bridge", shown)
+	assert_eq(link["road"], BRIDGES[id][1], shown)
+	var spans: Array = entry["spans"].filter(func(span: Dictionary) -> bool: return span["link"] == id)
+	assert_eq(spans.size(), 1, "stretches of %s that are the %s" % [entry["id"], shown])
+	if spans.size() != 1:
+		return
+	var points: PackedVector2Array = entry["points_real"]
+	var ends: Array[int] = [spans[0]["from"], spans[0]["to"]]
+	assert_true(ends[0] > 0 and ends[1] < points.size() - 1, "%s: the road runs on past both its ends" % shown)
+	if ends[0] == 0 or ends[1] == points.size() - 1:
+		return
+	for end in ends:
+		var from_shore := INF
+		for shore: PackedVector2Array in _built.banks_game:
+			from_shore = minf(from_shore, MapGeo.distance_to_polyline(_built.warp.to_game(points[end]), shore))
+		assert_lt(from_shore, 1.0, "%s: metres in the game from the river bank to its end at point %d" % [shown, end])
+	var wet := 0
+	for p in _along(points.slice(ends[0], ends[1] + 1)):
+		wet += int(_built.ref.is_water(p))
+	assert_gt(wet * STEP_M, 100.0, "%s: real metres of water under it" % shown)
+	for beyond: Vector2 in [points[ends[0]].move_toward(points[ends[0] - 1], 3.0), points[ends[1]].move_toward(points[ends[1] + 1], 3.0)]:
+		assert_false(_built.ref.is_water(beyond), "%s: 3 m past its end the road is on land" % shown)
+	var named := 0
+	for anchor: Dictionary in _built.data.anchors.values():
+		named += int(anchor["name"] == shown and anchor["kind"] == &"crossing")
+	assert_eq(named, 2, "ends of the %s among the anchors" % shown)
+
+func test_note_5_thirty_first_street_runs_from_penn_avenue_to_the_foot_of_rialto_street() -> void:
+	if not _is_loaded():
+		return
+	var road := _road(&"thirty_first_st")
+	if road.is_empty():
+		return
+	assert_eq(road["name"], "31st Street")
+	assert_eq(road["kind"], &"main")
+	assert_string_starts_with(road["source"], "road:thirty-first-st")
+	var points: PackedVector2Array = road["points_real"]
+	assert_lt(MapGeo.distance_to_polyline(points[0], _road(&"penn_ave")["points_real"]), 1.0, "metres from Penn Avenue to where it starts")
+	var bridge_row := _built.ref.line_real(&"road:thirty-first-street-bridge")
+	assert_lt(points[points.size() - 1].distance_to(bridge_row[0]), 0.5, "metres from the north end of the bridge's row to where it ends")
+	var at_penn := _junctions_of(&"thirty_first_st", &"penn_ave")
+	assert_eq(at_penn.size(), 1, "places where it joins Penn Avenue")
+	if at_penn.size() == 1:
+		assert_lt(at_penn[0]["m"], 1.0, "metres along it where it joins Penn Avenue")
+
+func test_note_5_the_31st_street_bridge_lands_on_both_banks() -> void:
+	if not _is_loaded():
+		return
+	_assert_lands_on_both_banks(&"thirty_first_street_bridge")
+
+func test_note_5_the_bridge_joins_route_28_on_the_north_bank() -> void:
+	if not _is_loaded() or _road(&"thirty_first_st").is_empty():
+		return
+	var joins := _junctions_of(&"thirty_first_st", &"route_28")
+	assert_eq(joins.size(), 1, "places where 31st Street joins Route 28")
+	var road := _built_road(&"thirty_first_st")
+	if joins.size() != 1 or road.spans.size() != 1:
+		return
+	assert_true(joins[0]["interchange"], "it is an interchange: Route 28 has no crossing at grade")
+	assert_gt(joins[0]["m"], road.spans[0][1], "metres along 31st Street to Route 28, which is past the north end of the bridge")
+	var legs := _probed.roads.legs(&"on_penn_ave_west_of_thirty_first_st", &"millvale_centre")
+	var way: Array = legs.map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id)
+	assert_eq(way.slice(0, 3), [&"penn_ave", &"thirty_first_st", &"route_28"], "from Penn Avenue to Millvale it is over the bridge and up Route 28")
+
+func test_note_5_rialto_street_goes_straight_on_up_to_lowrie_street() -> void:
+	if not _is_loaded():
+		return
+	var road := _road(&"rialto_st")
+	if road.is_empty() or _road(&"thirty_first_st").is_empty():
+		return
+	assert_eq(road["name"], "Rialto Street")
+	assert_eq(road["kind"], &"steep")
+	assert_string_starts_with(road["source"], "road:rialto-st")
+	var points: PackedVector2Array = road["points_real"]
+	var foot := points[0]
+	var top := points[points.size() - 1]
+	var bridge_road: PackedVector2Array = _road(&"thirty_first_st")["points_real"]
+	assert_lt(foot.distance_to(bridge_road[bridge_road.size() - 1]), 0.5, "metres from the end of 31st Street to its foot")
+	assert_lt(foot.distance_to(_built.ref.line_real(&"road:rialto-st")[0]), 0.5, "metres from the foot of its row to its foot")
+	assert_lt(MapGeo.distance_to_polyline(top, _built.ref.line_real(&"road:rialto-st")), 1.0, "metres from its row to its top")
+	assert_lt(MapGeo.distance_to_polyline(top, _road(&"lowrie_st")["points_real"]), 1.0, "metres from Lowrie Street to its top")
+	assert_between(MapGeo.polyline_length(points), 140.0, 150.0, "real metres from Route 28 up to Lowrie Street")
+	assert_gt(_built.ref.height_at(top) - _built.ref.height_at(foot), 30.0, "real metres that the ground climbs from its foot to its top")
+	var built := _built_road(&"rialto_st")
+	var at_foot := _junctions_of(&"rialto_st", &"thirty_first_st")
+	var at_top := _junctions_of(&"rialto_st", &"lowrie_st")
+	assert_eq(at_foot.size(), 1, "places where it joins 31st Street")
+	assert_eq(at_top.size(), 1, "places where it joins Lowrie Street")
+	if at_foot.size() == 1 and at_top.size() == 1:
+		assert_lt(at_foot[0]["m"], 1.0, "metres along it where it joins 31st Street")
+		assert_gt(at_top[0]["m"], built.length() - 1.0, "metres along it where it joins Lowrie Street, which is its top")
+
+## One of the biggest hills in the city: steeper than any main street may be, and no steeper than a steep street may.
+func test_note_5_rialto_street_is_the_steepest_road_on_the_map() -> void:
+	if not _is_loaded() or _road(&"rialto_st").is_empty():
+		return
+	var steepest := _built.roads.steepest_pct(&"rialto_st")
+	assert_gt(steepest, MapRoads.CAP_PCT[&"main"], "percent, and a main street may have 15")
+	assert_lte(steepest, 35.0, "percent")
+	for road in _built.roads.roads:
+		if MapRoads.CAR_KINDS.has(road.kind):
+			assert_lte(_built.roads.steepest_pct(road.id), steepest + 5.0, "percent that %s is at its steepest, and Rialto Street is at %.1f" % [road.id, steepest])
+	assert_lte(_built.roads.deepest_cut(&"rialto_st")["depth_m"], 6.0, "metres it is cut into the hill or banked up at the most")
+	var profile := _built.roads.profile(&"rialto_st")
+	assert_gt(profile[profile.size() - 1] - profile[0], 12.0, "metres in the game that it climbs")
+
+## Between the bridge and the hill the two streets meet at Route 28, where the join is an interchange, so a drive may
+## count a few metres of Route 28 between them.
+func test_note_5_a_car_from_downtown_reaches_troy_hill_over_the_bridge() -> void:
+	if not _is_loaded() or _road(&"rialto_st").is_empty() or _road(&"thirty_first_st").is_empty():
+		return
+	assert_true(is_finite(_probed.roads.drive_time(&"downtown_centre", &"on_penn_ave_west_of_thirty_first_st")), "there is a way from Downtown to Penn Avenue by 31st Street")
+	var up: Array = _way(&"on_penn_ave_west_of_thirty_first_st", &"troy_hill_centre").filter(func(id: StringName) -> bool: return id != &"route_28")
+	assert_eq(up, [&"penn_ave", &"thirty_first_st", &"rialto_st", &"lowrie_st"], "from Penn Avenue up to Troy Hill")
+	var down: Array = _way(&"troy_hill_centre", &"on_penn_ave_west_of_thirty_first_st").filter(func(id: StringName) -> bool: return id != &"route_28")
+	assert_eq(down, [&"lowrie_st", &"rialto_st", &"thirty_first_st", &"penn_ave"], "and back down")
+	var on_route_28 := 0.0
+	var over_the_bridge := false
+	var bridge := _built_road(&"thirty_first_st")
+	for leg in _probed.roads.legs(&"on_penn_ave_west_of_thirty_first_st", &"troy_hill_centre"):
+		if leg.road.id == &"route_28":
+			on_route_28 += absf(leg.to_m - leg.from_m)
+		if leg.road.id == &"thirty_first_st" and bridge.spans.size() == 1:
+			over_the_bridge = minf(leg.from_m, leg.to_m) <= bridge.spans[0][0] and maxf(leg.from_m, leg.to_m) >= bridge.spans[0][1]
+	assert_true(over_the_bridge, "the whole of the bridge is driven")
+	assert_lt(on_route_28, 20.0, "metres of Route 28 between the bridge and the hill")
+
+# --- The known gaps in the main roads: two bridges, and five streets of the East End, Oakland and Squirrel Hill ---
+
+func test_the_west_end_bridge_lands_on_both_banks_and_joins_a_street_on_each() -> void:
+	if not _is_loaded():
+		return
+	_assert_lands_on_both_banks(&"west_end_bridge")
+	if _road(&"west_end_bridge").is_empty() or _road(&"ohio_river_blvd").is_empty():
+		return
+	assert_eq(_road(&"west_end_bridge")["name"], "West End Bridge")
+	assert_string_starts_with(_road(&"west_end_bridge")["source"], "road:west-end-bridge")
+	assert_eq(_way(&"on_carson_st_by_the_west_end_bridge", &"on_north_ave_west_of_allegheny_ave"),
+		[&"carson_st", &"west_end_bridge", &"ohio_river_blvd", &"north_ave"] as Array[StringName], "from Carson Street over to the North Side")
+	assert_eq(_way(&"on_north_ave_west_of_allegheny_ave", &"on_carson_st_by_the_west_end_bridge"),
+		[&"north_ave", &"ohio_river_blvd", &"west_end_bridge", &"carson_st"] as Array[StringName], "and back")
+
+func test_the_10th_street_bridge_lands_on_both_banks_and_joins_a_street_on_each() -> void:
+	if not _is_loaded():
+		return
+	_assert_lands_on_both_banks(&"tenth_street_bridge")
+	if _road(&"south_tenth_st").is_empty():
+		return
+	assert_eq(_road(&"south_tenth_st")["name"], "South 10th Street")
+	assert_eq(_road(&"south_tenth_st")["kind"], &"main")
+	assert_string_starts_with(_road(&"south_tenth_st")["source"], "road:south-tenth-st")
+	assert_string_contains(_road(&"south_tenth_st")["source"], "road:tenth-street-bridge")
+	assert_eq(_way(&"on_carson_st_west_of_tenth_st", &"on_second_ave_east_of_tenth_st"),
+		[&"carson_st", &"south_tenth_st", &"second_ave"] as Array[StringName], "from Carson Street over to Second Avenue")
+	assert_eq(_way(&"on_second_ave_east_of_tenth_st", &"on_carson_st_west_of_tenth_st"),
+		[&"second_ave", &"south_tenth_st", &"carson_st"] as Array[StringName], "and back")
+	assert_eq(_junctions_of(&"south_tenth_st", &"parkway_east").size(), 0, "it goes over the Parkway East and does not join it")
+
+func test_ohio_river_boulevard_runs_from_the_west_end_bridge_to_the_edge_of_the_city() -> void:
+	if not _is_loaded():
+		return
+	var road := _road(&"ohio_river_blvd")
+	if road.is_empty() or _road(&"west_end_bridge").is_empty():
+		return
+	assert_eq(road["name"], "Ohio River Boulevard")
+	assert_eq(road["kind"], &"boulevard")
+	assert_string_starts_with(road["source"], "road:ohio-river-blvd")
+	var row := _built.ref.line_real(&"road:ohio-river-blvd")
+	var points: PackedVector2Array = road["points_real"]
+	var bridge: PackedVector2Array = _road(&"west_end_bridge")["points_real"]
+	assert_lt(points[points.size() - 1].distance_to(bridge[0]), 0.5, "metres from the north end of the West End Bridge to its end")
+	assert_lt(MapGeo.distance_to_polyline(points[0], row), 1.0, "metres from its row to its far end")
+	# The row ends at the edge of the city. Its last 200 m drop into a ravine, and are left out.
+	assert_almost_eq(MapGeo.polyline_length(row) - MapGeo.polyline_length(points), 200.0, 2.0, "real metres of the row left out at the edge of the city")
+	assert_almost_eq(points[0].distance_to(row[0]), 200.0, 2.0, "real metres from the row's far end to its far end")
+	assert_true(is_finite(_probed.roads.drive_time(&"downtown_centre", &"ohio_river_blvd_far_end")), "a car reaches its far end from Downtown")
+	assert_eq(_way(&"on_carson_st_by_the_west_end_bridge", &"ohio_river_blvd_far_end"),
+		[&"carson_st", &"west_end_bridge", &"ohio_river_blvd"] as Array[StringName])
+
 # --- The centre of a place is somewhere a car would stop ---
 
 ## A neighborhood's centroid may fall in a cemetery, as Central Lawrenceville's does in Allegheny Cemetery. Its centre
@@ -564,5 +779,5 @@ func test_every_check_of_round_2_passes_or_is_a_listed_exception() -> void:
 	for result in MapChecks.run(_built, 2):
 		states[result["id"]] = result["state"]
 		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
-	for id: StringName in [&"reachable", &"slopes", &"crossings", &"dry", &"landmarks_dry"]:
+	for id: StringName in [&"links_present", &"reachable", &"slopes", &"crossings", &"dry", &"landmarks_dry"]:
 		assert_eq(states.get(id), "pass", str(id))
