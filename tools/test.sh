@@ -15,8 +15,9 @@ writers=(test_map_build test_map_data test_map_drawing test_tunables test_ui)
 # longest first. A script that is not listed still runs, and counts as unlisted_seconds.
 declare -A seconds=(
 	[test_vehicle_impacts]=96 [test_map_checks]=79 [test_map_warp]=71 [test_map_roads]=62
-	[test_map_round2]=32 [test_main_scene]=29 [test_pedestrian]=25 [test_knockdown]=23
-	[test_map_round1]=23 [test_raycast_car]=22 [test_map_heights]=22 [test_bike]=22
+	[test_map_round2]=32 [test_main_scene]=29 [test_pedestrian]=25 [test_map_streets]=24
+	[test_knockdown]=23 [test_map_round1]=23 [test_raycast_car]=22 [test_map_heights]=22
+	[test_bike]=22
 	[test_vehicle_entry]=10 [test_player_on_foot]=9 [test_map_grades]=9 [test_map_drawing]=9
 	[test_combat]=8 [test_hard_fall]=8 [test_map_build]=7 [test_map_data]=4
 	[test_ui]=4 [test_test_area]=3 [test_camera_rig]=3 [test_tunables]=1

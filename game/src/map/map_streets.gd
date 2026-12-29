@@ -100,7 +100,8 @@ class Join:
 class Ground:
 	## Closed rings. Streets are laid inside any of them.
 	var outlines: Array[PackedVector2Array] = []
-	## No street enters a closed ring of these, and none crosses a line of them.
+	## No street enters a closed ring of these, and none crosses a line of them. A ring is closed when it has more
+	## than three points and repeats its first point as its last; anything else is an open line.
 	var keep_out: Array[PackedVector2Array] = []
 	## The roads and streets that are there already, whole or in part, in the order to grow from them. Streets start
 	## on them, end on them and keep their distance from them, also where one lies outside the outlines. Only what
@@ -676,6 +677,11 @@ class Laying:
 				elif walked >= 1.5 * rung:
 					# It met nothing to end on. It stops a block's depth up, and a street is laid across its end.
 					half.cut_to(rung)
+					# Unless a line lies just ahead of that end or another free end beside it: then it ends as
+					# any street that meets nothing does.
+					var top := half.points[half.points.size() - 1]
+					if not _first_crossing(top, top + way * (SHORT_OF_M + SPARE_M), 0.05, false).is_empty() or _is_by_a_free_end(top):
+						return _end_free(half, rung, last_m, way)
 					half.end = WANTS
 					return half
 		return _end_free(half, walked, last_m, way)
@@ -808,6 +814,8 @@ class Laying:
 					if absf(out.dot(way)) > cos(deg_to_rad(BESIDE_DEG)) or own_m - last_m < JUNCTION_M + SPARE_M or p.distance_to(at) < 0.05:
 						# It cannot be joined here, and would stop just short of this street: it loses its free end.
 						if other >= seed_count:
+							if not _can_drop(other, which):
+								return {"blocked": true}    # nor can it lose its tail: this street stops instead
 							half.drops.append({"line": other, "which": which, "own_m": own_m})
 							continue
 					if other < seed_count:
@@ -870,6 +878,7 @@ class Laying:
 	func _cut_back(half: Half) -> Half:
 		if half.met.is_empty():
 			half.end = EMPTY
+			half.drops.clear()    # it is not laid: no street loses its tail to it
 			return half
 		var last: Dictionary = half.met[half.met.size() - 1]
 		half.cut_to(last["own_m"])
@@ -1123,15 +1132,28 @@ class Laying:
 
 	## Takes away the part of a street beyond its last junction at a free end.
 	func _drop_tail(index: int, which: int) -> void:
-		if not free[index] & which or join_m[index].is_empty():
+		if not _can_drop(index, which):
 			return
-		var last := join_m[index][0]
-		for m in join_m[index]:
-			last = minf(last, m) if which == 1 else maxf(last, m)
+		var last := _last_join(index, which)
 		if (which == 1 and last > SAME_M) or (which == 2 and last < _length(index) - SAME_M):
 			_move_end(index, which, _place(index, last), last)
 		free[index] &= ~which
 		wants[index] &= ~which
+
+	## The junction of a line nearest one of its ends, in metres along it. The line has one.
+	func _last_join(index: int, which: int) -> float:
+		var last := join_m[index][0]
+		for m in join_m[index]:
+			last = minf(last, m) if which == 1 else maxf(last, m)
+		return last
+
+	## Whether a street can lose its free tail at an end: a junction is left to end on, and a length of street
+	## between that and its other end.
+	func _can_drop(index: int, which: int) -> bool:
+		if index < seed_count or not free[index] & which or join_m[index].is_empty():
+			return false
+		var last := _last_join(index, which)
+		return (_length(index) - last if which == 1 else last) >= JUNCTION_M
 
 	## Moves a free end of a street to a place on its line or straight ahead of it, where another street now runs.
 	func _move_end(index: int, which: int, at: Vector2, metres: float) -> void:

@@ -110,13 +110,14 @@ func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVe
 	assert_eq(faults.size(), 0, "%s: %s" % [what, ", ".join(faults.slice(0, 6))])
 	return rules
 
-## Whether every place of every line is in one of the outlines, or no farther out than a street may go to meet a road.
+## Whether every place of every line is in one of the outlines, or no farther out than a street may go to end on a
+## line straight ahead of it: SHORT_OF_M and SPARE_M, 27 m.
 func _assert_inside(streets: Array[PackedVector2Array], outlines: Array[PackedVector2Array], what: String) -> void:
 	var outside := 0
 	for line in streets:
 		for p in MapGeo.resample(line, 5.0):
 			if not outlines.any(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(p, ring)) \
-					and outlines.all(func(ring: PackedVector2Array) -> bool: return MapGeo.distance_to_polyline(p, ring) > MapStreets.EDGE_REACH_M + 0.01):
+					and outlines.all(func(ring: PackedVector2Array) -> bool: return MapGeo.distance_to_polyline(p, ring) > MapStreets.SHORT_OF_M + MapStreets.SPARE_M + 0.01):
 				outside += 1
 	assert_eq(outside, 0, "%s: places outside the ground" % what)
 
@@ -555,6 +556,27 @@ func _random_ground(rng: RandomNumberGenerator) -> MapStreets.Ground:
 	if rng.randf() < 0.5:
 		ground.keep_out = [_box(Vector2(rng.randf_range(-300.0, 300.0), rng.randf_range(-300.0, 300.0)), Vector2(rng.randf_range(80.0, 300.0), rng.randf_range(80.0, 300.0)))]
 	return ground
+
+func test_a_street_never_loses_its_whole_length_or_its_tail_to_a_street_that_was_not_laid() -> void:
+	# A dead-end road, and the street that carries it on: its one junction is where it starts.
+	var road := PackedVector2Array([Vector2(-600.0, 0.0), Vector2(-100.0, 0.0)])
+	var seeds: Array[PackedVector2Array] = [road]
+	var laying := MapStreets.Laying.new(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+	laying._carry_on(0, 2)
+	assert_eq(laying.lines.size(), 2, "the road is carried on")
+	var before := MapGeo.polyline_length(laying.lines[1])
+	assert_gt(before, 100.0)
+	assert_false(laying._can_drop(1, 2), "its tail cannot be dropped: nothing would be left")
+	laying._drop_tail(1, 2)
+	assert_eq(MapGeo.polyline_length(laying.lines[1]), before, "and is not")
+	assert_eq(laying.free[1], 2, "it keeps its free end")
+	# A half that comes to nothing takes no tail with it.
+	var half := MapStreets.Half.new()
+	half.add(Vector2(100.0, -200.0), 0.0)
+	half.add(Vector2(100.0, -150.0), 50.0)
+	half.drops.append({"line": 1, "which": 2, "own_m": 40.0})
+	assert_eq(laying._cut_back(half).end, MapStreets.EMPTY)
+	assert_eq(half.drops.size(), 0, "a half that was not laid drops no tail")
 
 func test_a_road_that_ends_just_past_the_road_it_crosses_makes_one_junction_there() -> void:
 	# A road crosses the main road at a slant and stops a little beyond it. Its end lies near the main road, 17 m
