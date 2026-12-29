@@ -4,8 +4,8 @@ extends GutTest
 const MapCli := preload("res://src/tools/map_cli.gd")
 const SMALL := "res://test/fixtures/map_small"
 const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
-	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry"]
-const LATER: Array[StringName] = [&"local_streets", &"landmarks_dry"]
+	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry", &"landmarks_dry"]
+const LATER: Array[StringName] = [&"local_streets"]
 
 var _small: BuiltMap    # as it is, with heights
 var _files: Dictionary    # the map file, to be changed
@@ -16,7 +16,7 @@ func before_all() -> void:
 
 func before_each() -> void:
 	_files = {}
-	for file in MapData.FILES:
+	for file in MapData.FILES + MapData.OPTIONAL_FILES:
 		_files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
 	_tables = {}
 	for file: String in MapReference.FILES + (["heights"] as Array[String]):
@@ -88,6 +88,10 @@ func _add_anchor(id: String, real: Vector2, move: Vector2 = Vector2.ZERO) -> voi
 		anchor["move"] = {"dx": move.x, "dz": move.y, "reason": "made up for the test"}
 	_files["map"]["anchors"].append(anchor)
 
+func _add_road(id: String, kind: String, points: Array, joined_to: Array = []) -> void:
+	_files["roads"].append({"id": id, "name": id.capitalize(), "kind": kind, "source": "hand: made up for the test", "lanes_each_way": 1,
+		"points_real": points, "joins": joined_to.map(func(other: String) -> Dictionary: return {"with": other})})
+
 func _except(check: String, entry: String, reason: String = "made up for the test", limit: Variant = null) -> void:
 	var exception := {"check": check, "entry": entry, "reason": reason}
 	if limit != null:
@@ -106,13 +110,14 @@ func test_the_small_map_passes_every_live_check() -> void:
 		assert_ne(result["message"], "")
 	assert_eq(_small.data.exceptions.size(), 0)
 
-func test_round_1_reports_local_streets_as_later() -> void:
-	assert_eq(_result(_small, &"local_streets")["state"], "later")
-	assert_eq(_result(_small, &"landmarks_dry")["state"], "later")
+func test_rounds_1_and_2_report_local_streets_as_later() -> void:
+	for round_number: int in [1, 2]:
+		var result := _result(_small, &"local_streets", round_number)
+		assert_eq(result["state"], "later")
+		assert_string_ends_with(result["message"], "from round 3")
 
-func test_from_round_2_a_check_that_is_not_written_fails_and_does_not_pass() -> void:
-	_assert_fails(_result(_small, &"local_streets", 2), [["check", "not written"]])
-	_assert_fails(_result(_small, &"landmarks_dry", 2), [["check", "not written"]])
+func test_from_round_3_a_check_that_is_not_written_fails_and_does_not_pass() -> void:
+	_assert_fails(_result(_small, &"local_streets", 3), [["check", "due from round 3", "not written"]])
 
 func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 	_files["roads"] = []
@@ -127,7 +132,7 @@ func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 				_assert_fails(result, [["downtown_centre", "no road is within 150 m"]])
 			&"targets":
 				_assert_fails(result, [[HIGHLAND, "no such road is within 150 m"]])
-			&"local_streets", &"landmarks_dry":
+			&"local_streets":
 				assert_eq(result["state"], "later")
 			_:
 				_assert_passes(result)
@@ -398,7 +403,7 @@ func test_no_exception_covers_a_check_that_stopped_nor_is_one_blamed() -> void:
 
 func test_the_lists_say_how_much_was_looked_at() -> void:
 	for case: Array in [[&"places_present", "(4 places, 4 neighborhoods)"], [&"links_present", "(2 on the list)"], [&"reachable", "(4 areas)"],
-			[&"targets", "(1 drive)"]]:
+			[&"targets", "(1 drive)"], [&"landmarks_dry", "(2 landmarks, 4 grounds)"]]:
 		assert_string_ends_with(_result(_small, case[0])["message"], case[1])
 	_files["map"]["required_places"] = []
 	_files["map"]["targets"] = []
@@ -444,6 +449,18 @@ func test_a_link_must_lead_somewhere_at_both_ends() -> void:
 	_road("bridge_st").erase("joins")
 	_assert_fails(_check(&"links_present"), [["south_bridge", "leads nowhere at either end"]])
 
+func test_a_bridge_that_leads_to_a_trail_alone_leads_nowhere_for_a_car() -> void:
+	_road("tunnel_rd").erase("joins")
+	_road("bridge_st")["spans"][0]["to"] = 3    # the road's end
+	_add_road("trail", "trail", [[39.984, -79.981], [39.984, -79.985]], ["bridge_st"])
+	_assert_fails(_check(&"links_present"), [["south_bridge", "leads nowhere at its end at ("]])
+	_road("trail")["kind"] = "local"
+	_assert_passes(_check(&"links_present"))
+	# A bridge for bikes may lead to a trail.
+	_road("trail")["kind"] = "trail"
+	_road("bridge_st")["kind"] = "trail"
+	_assert_passes(_check(&"links_present"))
+
 func test_a_link_between_two_anchors_needs_both() -> void:
 	_files["map"]["links"].append({"id": "incline", "name": "The Incline", "kind": "incline", "anchors": ["the_point", "the_overlook"]})
 	_assert_passes(_check(&"links_present"))
@@ -459,6 +476,12 @@ func test_an_area_with_no_way_from_downtown_is_named_and_why() -> void:
 	_area("the_hill")["centre"] = "the_overlook"
 	_assert_fails(_check(&"reachable"), [["the_hill", "no road is within 150 m of the anchor the_overlook (The Overlook)"],
 		["southview", "southview_centre (Southview) is not marked routable"]])
+
+func test_an_area_that_only_a_trail_reaches_cannot_be_reached() -> void:
+	_road("tunnel_rd")["kind"] = "trail"
+	_assert_fails(_check(&"reachable"), [["southview", "not joined to each other"]])
+	_road("southview_rd")["kind"] = "trail"
+	_assert_fails(_check(&"reachable"), [["southview", "no road is within 150 m of the anchor southview_centre (Southview)"]])
 
 func test_when_no_drive_can_start_downtown_that_is_said_once() -> void:
 	_anchor("downtown_centre")["routable"] = false
@@ -616,6 +639,11 @@ func test_a_place_just_within_7000_m_is_near_enough() -> void:
 
 # --- river_floor ---
 
+func test_a_ground_and_a_landmark_past_7000_m_are_named() -> void:
+	_of(_files["landmarks"], "bank_tower")["real"] = _ll(Vector2(40000.0, 0.0))
+	_of(_files["grounds"], "hill_cemetery")["outline_real"] = [_ll(Vector2(40000.0, 0.0)), _ll(Vector2(41000.0, 0.0)), _ll(Vector2(41000.0, 900.0))]
+	_assert_fails(_check(&"reach"), [["ground hill_cemetery", "the outline of Hill Cemetery"], ["landmark bank_tower", "Bony Melon"]])
+
 func test_a_river_that_a_hand_move_narrows_is_named_by_the_nearest_anchor() -> void:
 	_add_anchor("south_shore", Vector2(3400.0, 1570.0), Vector2(0.0, 60.0))
 	var result := _check(&"river_floor")
@@ -708,6 +736,16 @@ func test_the_members_of_one_area_need_not_touch_on_the_map() -> void:
 	rings[0] = Transform2D(0.0, Vector2(-20.0, 0.0)) * rings[0]
 	_assert_passes(_result(built, &"touching"))
 
+func test_a_further_piece_of_a_place_does_not_make_it_touch() -> void:
+	# The table has what touches from the largest piece alone.
+	_row("neighborhoods", "nb:Highland Park")["more"] = [_row("neighborhoods", "nb:Upper Hill")["outline"]]
+	var built := _built()
+	_assert_passes(_result(built, &"touching"))
+	var rings: Array[PackedVector2Array] = built.areas_game[&"highland_park"]
+	assert_eq(rings.size(), 2)
+	rings[0] = Transform2D(0.0, Vector2(400.0, 0.0)) * rings[0]
+	_assert_fails(_result(built, &"touching"), [["the_hill x highland_park", "m apart"]])
+
 func test_a_neighborhood_in_no_area_touches_nothing() -> void:
 	_files["areas"].remove_at(2)    # Highland Park
 	_assert_passes(_check(&"touching"))
@@ -772,6 +810,14 @@ func test_a_main_street_just_under_400_m_is_too_short() -> void:
 func test_the_main_street_of_any_area_must_be_a_road() -> void:
 	_area("southview")["main_street"] = "south_st"
 	_assert_fails(_check(&"room"), [["southview", "Southview", "south_st", "no such road"]])
+
+func test_the_main_street_of_an_area_may_not_be_a_trail() -> void:
+	_add_road("trail", "trail", [[40.0005, -79.997], [40.0025, -79.987]])
+	_area("downtown")["main_street"] = "trail"
+	_assert_fails(_check(&"room"), [["downtown", "the main street of Downtown is given as Trail", "a trail"]])
+	_area("downtown")["main_street"] = "main_st"
+	_area("the_hill")["main_street"] = "trail"
+	_assert_fails(_check(&"room"), [["the_hill", "a trail"]])
 
 func test_a_recognizable_area_may_have_a_short_main_street() -> void:
 	_area("the_hill")["main_street"] = "southview_rd"
@@ -959,3 +1005,54 @@ func test_water_between_two_points_of_a_road_is_found_and_each_stretch_counted()
 	built.banks_game = shores
 	built.islands_game = []
 	_assert_fails(_result(built, &"dry"), [["main_st", "3 m from the shore", "the worst of 2 such places"]])
+
+func test_a_trail_by_a_river_must_be_dry_like_any_road() -> void:
+	_add_road("trail", "trail", [[39.993, -79.985], [39.987, -79.985]])    # straight across the South River
+	_assert_fails(_check(&"dry"), [["trail", "Trail is in the river at ("]])
+
+# --- landmarks_dry ---
+
+func test_a_landmark_in_the_river_is_named() -> void:
+	_of(_files["landmarks"], "bank_tower")["real"] = [39.9895, -79.98]
+	_assert_fails(_check(&"landmarks_dry"), [["landmark bank_tower", "Bony Melon is in the river at (", "near South Bridge", "m from the shore"]])
+
+func test_a_ground_that_runs_into_the_river_is_named() -> void:
+	_of(_files["grounds"], "hill_cemetery")["outline_real"] = [[39.996, -79.98], [39.988, -79.98], [39.988, -79.975], [39.996, -79.975]]
+	_assert_fails(_check(&"landmarks_dry"), [["ground hill_cemetery", "the outline of Hill Cemetery is in the river at (", "m from the shore"]])
+
+## The small map without heights, whose only water is a square 200 m wide. Its west shore is this far east of the
+## east side of one thing.
+func _with_water_beside(thing: Rect2, gap: float) -> BuiltMap:
+	var built := _built()
+	built.banks_game = [_ring(Rect2(thing.end.x + gap, thing.get_center().y - 100.0, 200.0, 200.0))]
+	built.islands_game = []
+	return built
+
+func _ring(box: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y), box.position])
+
+func test_a_landmark_s_whole_footprint_must_be_dry() -> void:
+	# 40 m from west to east and 30 m from north to south.
+	var at: Vector2 = _small.landmarks_game[&"bank_tower"]
+	var tower := Rect2(at - Vector2(20.0, 15.0), Vector2(40.0, 30.0))
+	_assert_passes(_result(_with_water_beside(tower, 0.1), &"landmarks_dry"))
+	_assert_fails(_result(_with_water_beside(tower, -0.5), &"landmarks_dry"), [["landmark bank_tower", "0.5 m from the shore"]])
+
+func test_a_ground_may_stray_a_metre_over_the_shore_and_no_more() -> void:
+	var box := Rect2(_small.grounds_game[&"hill_cemetery"][0], Vector2.ZERO)
+	for p: Vector2 in _small.grounds_game[&"hill_cemetery"]:
+		box = box.expand(p)
+	var built := _with_water_beside(box, 0.0)
+	built.grounds_game[&"hill_cemetery"] = _ring(box)
+	_assert_passes(_result(built, &"landmarks_dry"))
+	for case: Array in [[0.8, "pass"], [1.3, "fail"]]:
+		built.banks_game = _with_water_beside(box, -case[0]).banks_game
+		assert_eq(_result(built, &"landmarks_dry")["state"], case[1], str(case))
+
+func test_a_basin_is_no_river() -> void:
+	# Round a stretch of Highland Avenue, which has no bridge.
+	_of(_files["grounds"], "hilltop_reservoir")["outline_real"] = [[40.019, -79.951], [40.019, -79.949], [40.021, -79.949], [40.021, -79.951]]
+	var built := _built()
+	assert_true(MapGeo.point_in_polygon(built.warp.to_game(MapGeo.to_real(40.02, -79.95, 40.0, -80.0)), built.grounds_game[&"hilltop_reservoir"]))
+	_assert_passes(_result(built, &"dry"))
+	_assert_passes(_result(built, &"landmarks_dry"))

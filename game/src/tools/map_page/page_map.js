@@ -108,8 +108,9 @@ const contours = data.contours.map((contour) => ({
 }));
 
 const areas = data.areas.map((area) => {
-	const box = boxOf(area.rings.flatMap((ring) => Array.from(unpack(ring, data.unit))));
-	return { name: area.name, level: area.level, at: area.at, box, width: box[2] - box[0], fill: pathOf(area.rings, true),
+	const boxOfRings = (rings) => boxOf(rings.flatMap((ring) => Array.from(unpack(ring, data.unit))));
+	const main = boxOfRings(area.rings.slice(0, area.mains));
+	return { name: area.name, level: area.level, at: area.at, box: boxOfRings(area.rings), width: main[2] - main[0], fill: pathOf(area.rings, true),
 		outer: pathOf(area.outer, false), inner: pathOf(area.inner, false) };
 });
 

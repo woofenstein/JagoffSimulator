@@ -55,12 +55,10 @@ static func make(roads: Array[MapRoads.Road], junctions: Array[MapRoads.Junction
 		graph._stops_m.append(metres)
 	return graph
 
-## A set of road kinds as one number. No kinds means every kind.
+## A set of road kinds as one number. No kinds means those a car may use.
 static func kind_bits(kinds: Array[StringName]) -> int:
-	if kinds.is_empty():
-		return (1 << MapData.ROAD_KINDS.size()) - 1
 	var bits := 0
-	for kind in kinds:
+	for kind in MapRoads.CAR_KINDS if kinds.is_empty() else kinds:
 		if MapData.ROAD_KINDS.has(kind):
 			bits |= 1 << MapData.ROAD_KINDS.find(kind)
 	return bits

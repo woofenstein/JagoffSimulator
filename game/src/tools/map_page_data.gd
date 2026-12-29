@@ -173,6 +173,8 @@ static func _water_places(built: BuiltMap, ref_id: StringName) -> Array[Vector2]
 
 # --- Areas ---
 
+## The first `mains` of the `rings` are the main outlines, and the room for the name is measured on those. The rest
+## are further pieces.
 static func _area(built: BuiltMap, area: Dictionary) -> Dictionary:
 	var rings: Array[PackedVector2Array] = []
 	for ring: PackedVector2Array in built.areas_game[area["id"]]:
@@ -184,7 +186,7 @@ static func _area(built: BuiltMap, area: Dictionary) -> Dictionary:
 	var borders := _borders(rings)
 	var at: Vector2 = built.anchors_game[area["centre"]].round()
 	return {"name": area["name"], "level": area["level"], "at": [int(at.x), int(at.y)], "rings": rings.map(_drawn),
-		"outer": borders[0].map(_drawn), "inner": borders[1].map(_drawn)}
+		"mains": built.main_rings(area).size(), "outer": borders[0].map(_drawn), "inner": borders[1].map(_drawn)}
 
 ## The edges of an area's outlines, joined into lines: [those round the whole area, those between its members].
 static func _borders(rings: Array[PackedVector2Array]) -> Array[Array]:

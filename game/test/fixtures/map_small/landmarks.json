@@ -1,0 +1,4 @@
+[
+	{"id": "bank_tower", "parody": "bank_tower", "kind": "building", "real": [40.003, -79.989], "footprint_m": [40.0, 30.0], "height_m": 120.0, "source": "hand: made up, north of road:main-st in nb:Downtown"},
+	{"id": "zoo", "name": "The Old Gate", "kind": "monument", "real": [40.0305, -79.9512], "footprint_m": [8, 6], "height_m": 5, "source": "hand: made up, beside the zoo. It has the zoo's id, as the two files may"}
+]

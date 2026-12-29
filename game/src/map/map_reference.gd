@@ -132,6 +132,9 @@ func line_real(id: StringName) -> PackedVector2Array:
 ## The outline's further pieces, largest first: closed loops, the first point repeated last. Empty for a
 ## place in one piece.
 func more_real(id: StringName) -> Array[PackedVector2Array]:
+	if not _lines_real.has(id):
+		push_error("MapReference.more_real: no outline for %s (unknown, or project() not called)" % id)
+		return []
 	return _more_real.get(id, [] as Array[PackedVector2Array])
 
 func touches(id: StringName) -> Array[StringName]:

@@ -227,7 +227,15 @@ func test_the_further_pieces_of_an_outline_are_handed_out_in_real_metres() -> vo
 	assert_almost_eq(more[1][2], _at(45, 5), Vector2(0.01, 0.01))
 	assert_eq(ref.line_real(&"nb:A").size(), 5, "the outline is the largest piece alone")
 	assert_eq(ref.more_real(&"nb:B"), [] as Array[PackedVector2Array])
+
+func test_asking_for_the_further_pieces_of_a_place_with_no_outline_is_an_error() -> void:
+	var ref := MapReference.from_tables({"neighborhoods": {"items": [_neighborhood("nb:A", {"touches": [], "more": [_square(20, 0)]})]}})
+	assert_eq(ref.more_real(&"nb:A"), [] as Array[PackedVector2Array])
+	assert_push_error("more_real: no outline for nb:A (unknown, or project() not called)")
+	ref.project(40.0, -80.0)
+	assert_eq(ref.more_real(&"nb:A").size(), 1)
 	assert_eq(ref.more_real(&"nb:Nowhere"), [] as Array[PackedVector2Array])
+	assert_push_error("more_real: no outline for nb:Nowhere")
 
 func test_a_further_piece_that_is_no_closed_ring_is_reported() -> void:
 	var open := _square(20, 0)

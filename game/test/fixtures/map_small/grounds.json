@@ -1,0 +1,6 @@
+[
+	{"id": "highland_park", "name": "Highland Park", "kind": "park", "ref": "lm:highland-park", "source": "lm:highland-park"},
+	{"id": "hilltop_reservoir", "name": "Hilltop Reservoir", "kind": "basin", "outline_real": [[40.0296, -79.9506], [40.0296, -79.9494], [40.0304, -79.9494], [40.0304, -79.9506]], "source": "hand: a made-up basin in the middle of lm:highland-park"},
+	{"id": "zoo", "parody": "amusement_park", "kind": "zoo", "outline_real": [[40.0306, -79.9518], [40.0306, -79.9508], [40.0316, -79.9508], [40.0316, -79.9518], [40.0306, -79.9518]], "source": "hand: made up, in the north-west corner of lm:highland-park"},
+	{"id": "hill_cemetery", "name": "Hill Cemetery", "kind": "cemetery", "outline_real": [[40.009, -79.97], [40.009, -79.966], [40.012, -79.966], [40.012, -79.97]], "source": "hand: made up, north of road:main-st in nb:Upper Hill"}
+]

@@ -1,7 +1,7 @@
 class_name MapChecks
 extends RefCounted
-## The checks that say whether the map file is sound. The checks themselves are in MapPlaceChecks and
-## MapRoadChecks; here they are run, and what they find is set against the exceptions listed in the map file.
+## The checks that say whether the map file is sound. The checks themselves are in MapPlaceChecks, MapRoadChecks
+## and MapGroundChecks; here they are run, and what they find is set against the exceptions listed in the map file.
 
 const LONGEST_BUILD_S := 120.0
 
@@ -22,11 +22,11 @@ const TITLES: Dictionary = {
 	&"crossings": "Wherever two roads meet, the file says how",
 	&"build_time": "The map is built quickly enough",
 	&"dry": "No road runs in a river, but for its bridges and tunnels",
+	&"landmarks_dry": "No landmark is in a river, and no park or other ground runs into one",
 	&"local_streets": "Local streets",
-	&"landmarks_dry": "No landmark is in a river",
 }
-## These have nothing to look at until round 2.
-const FROM_ROUND_2: Array[StringName] = [&"local_streets", &"landmarks_dry"]
+## These have nothing to look at until round 3.
+const FROM_ROUND_3: Array[StringName] = [&"local_streets"]
 
 ## Said of an exception in `well_formed`.
 const LIMIT_FOR_NOTHING := "it has a limit, and what is wrong there has no figure to hold to it, so take the limit out or correct its entry"
@@ -41,7 +41,7 @@ class Faults extends Logger:
 		if error_type == ERROR_TYPE_SCRIPT and first == "":
 			first = code if rationale == "" else rationale
 
-## What does the looking, for each check but `well_formed` and those of round 2.
+## What does the looking, for each check but `well_formed` and those of round 3.
 static func makers() -> Dictionary:
 	return {
 		&"places_present": MapPlaceChecks.places_present,
@@ -58,6 +58,7 @@ static func makers() -> Dictionary:
 		&"crossings": MapRoadChecks.crossings,
 		&"build_time": _build_time,
 		&"dry": MapRoadChecks.dry,
+		&"landmarks_dry": MapGroundChecks.landmarks_dry,
 	}
 
 ## One result for each check: {id: StringName, state: "pass" | "fail" | "excepted" | "later", entries, notes:
@@ -88,7 +89,7 @@ static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 	for id: StringName in TITLES:
 		if found.has(id):
 			results.append(_settle(id, found[id], used))
-		elif FROM_ROUND_2.has(id):
+		elif FROM_ROUND_3.has(id):
 			results.append(_not_written(id, round_number))
 	results.push_front(_well_formed(built, found, used))
 	return results
@@ -182,10 +183,10 @@ static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -
 	return _result(&"well_formed", entries, 0, PackedStringArray())
 
 static func _not_written(id: StringName, round_number: int) -> Dictionary:
-	if round_number > 1:
-		return _result(id, PackedStringArray(["check: it is due from round 2, and is not written yet"]), 0, PackedStringArray())
+	if round_number > 2:
+		return _result(id, PackedStringArray(["check: it is due from round 3, and is not written yet"]), 0, PackedStringArray())
 	return {"id": id, "state": "later", "entries": PackedStringArray(), "notes": PackedStringArray(),
-		"message": TITLES[id] + ": checked from round 2"}
+		"message": TITLES[id] + ": checked from round 3"}
 
 static func _build_time(found: MapFindings) -> void:
 	if found.built.build_seconds > LONGEST_BUILD_S:

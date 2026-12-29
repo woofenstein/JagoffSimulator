@@ -5,11 +5,19 @@ extends RefCounted
 ## PackedVector2Array in real metres. An optional field left out has its default, except the
 ## figures about_s, min_s, max_s, limit, by_m and to_m, which are then absent.
 
-const ROAD_KINDS: Array[StringName] = [&"parkway", &"ramp", &"boulevard", &"main", &"local", &"steep"]
+const ROAD_KINDS: Array[StringName] = [&"parkway", &"ramp", &"boulevard", &"main", &"local", &"steep", &"trail"]
 const ANCHOR_KINDS: Array[StringName] = [&"centre", &"landmark", &"crossing", &"station"]
 const LINK_KINDS: Array[StringName] = [&"bridge", &"tunnel", &"incline"]
 const AREA_LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
+const GROUND_KINDS: Array[StringName] = [&"park", &"cemetery", &"zoo", &"basin"]
+const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument"]
 const FILES: Array[String] = ["map", "areas", "roads", "rivers", "heights"]
+## A map may do without these.
+const OPTIONAL_FILES: Array[String] = ["grounds", "landmarks"]
+## The game's one list of made-up names, whatever folder the map is in.
+const NAMES_PATH := "res://data/names.json"
+## The rows of the reference table that begin so have an outline.
+const OUTLINED: Array[String] = ["lm:", "nb:", "mu:"]
 ## Position comes before drive times, and a longer move tears the map.
 const LONGEST_MOVE_M := 300.0
 ## A place farther than this from the origin is no place of the map, but a latitude and longitude the wrong way
@@ -28,6 +36,7 @@ const FLAG := "true or false"
 const PLACE := "a [latitude, longitude]"
 const LINE := "a list of at least 2 [latitude, longitude] points"
 const OUTLINE := "a list of at least 3 [latitude, longitude] points"
+const SIZE := "[width, depth] in metres, both above 0"
 const LIST := "a list"
 const OBJECT := "an object"
 
@@ -55,6 +64,10 @@ const SPAN_FIELDS: Dictionary = {"kind": ID, "from": INDEX, "to": INDEX, "link":
 const RIVER_FIELDS: Dictionary = {"id": ID, "name": TEXT, "ref": ID}
 const HEIGHT_FIELDS: Dictionary = {"kind": ID, "centre_real": PLACE, "radius_real_m": POSITIVE,
 	"by_m": [POSITIVE, null], "to_m": [NUMBER, null], "reason": TEXT}
+const GROUND_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "ref": [ID, &""],
+	"outline_real": [OUTLINE, []], "source": TEXT}
+const LANDMARK_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "real": PLACE,
+	"footprint_m": SIZE, "height_m": POSITIVE, "source": TEXT}
 
 ## Every fault found, each naming its file and entry, the reference table's own included.
 ## An entry with a fault is left out of the lists below, so use none of them unless this is empty.
@@ -70,19 +83,22 @@ var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []
 var rivers: Array[Dictionary] = []
 var height_edits: Array[Dictionary] = []
+var grounds: Array[Dictionary] = []      # `name` is the one to show, also where the file gives a parody
+var landmarks: Array[Dictionary] = []    # likewise; `footprint_m` is a Vector2: west to east, north to south
 var targets: Array[Dictionary] = []
 var links: Array[Dictionary] = []
 var exceptions: Array[Dictionary] = []
 
 var _ref: MapReference
 var _has_origin := false    # whether there is one to measure from
+var _parodies: Dictionary = {}    # id -> the name to show; read when an entry first asks for one
 var _known: Dictionary = {}    # "anchor", "road", "link" -> {id: true}; absent when its file could not be read
 
 ## Reads the map file in `dir`, and projects `ref` about the map's origin.
 static func load_from(dir: String, ref: MapReference) -> MapData:
 	var data := MapData.new()
 	var tables := {}
-	for file in FILES:
+	for file: String in FILES + OPTIONAL_FILES.filter(func(name: String) -> bool: return FileAccess.file_exists("%s/%s.json" % [dir, name])):
 		var table: Variant = MapReference.read_json("%s/%s.json" % [dir, file], file + ".json", data.errors)
 		if table != null:
 			tables[file] = table
@@ -116,7 +132,7 @@ func _build(tables: Dictionary, ref: MapReference) -> void:
 	if map.has("links"):
 		_known["link"] = _ids(map["links"], "map.json: link")
 	var lists := {}
-	for file: String in ["areas", "roads", "rivers", "heights"]:
+	for file: String in ["areas", "roads", "rivers", "heights"] + OPTIONAL_FILES:
 		if tables.has(file) and not tables[file] is Array:
 			errors.append("%s.json: must be a list" % file)
 		elif tables.has(file):
@@ -125,6 +141,8 @@ func _build(tables: Dictionary, ref: MapReference) -> void:
 		_known["road"] = _ids(lists["roads"], "roads.json: road")
 	_ids(lists.get("areas", []), "areas.json: area")
 	_ids(lists.get("rivers", []), "rivers.json: river")
+	_ids(lists.get("grounds", []), "grounds.json: ground")
+	_ids(lists.get("landmarks", []), "landmarks.json: landmark")
 
 	if map.has("river_level_real_m"):
 		river_level_real = map["river_level_real_m"]
@@ -142,6 +160,8 @@ func _build(tables: Dictionary, ref: MapReference) -> void:
 	_check_pairs("passes", "pass")
 	rivers = _entries(lists.get("rivers", []), "rivers.json: river", RIVER_FIELDS, _check_river)
 	height_edits = _entries(lists.get("heights", []), "heights.json: edit", HEIGHT_FIELDS, _check_height_edit)
+	grounds = _entries(lists.get("grounds", []), "grounds.json: ground", GROUND_FIELDS, _check_ground)
+	landmarks = _entries(lists.get("landmarks", []), "landmarks.json: landmark", LANDMARK_FIELDS, _check_landmark)
 
 func _take_origin(raw: Variant) -> void:
 	var origin := _fields(raw, ORIGIN_FIELDS, "map.json: origin")
@@ -206,13 +226,14 @@ func _check_hand_reason(e: Dictionary, where: String) -> void:
 func _check_required_place(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "level", AREA_LEVELS, where)
 
+## Targets are for cars, so none is by trail.
 ## `known` holds the targets before this one: a drive, as its ends and kinds -> what to call it.
 func _check_target(e: Dictionary, where: String, known: Dictionary) -> void:
 	_check_known(e, "from", "anchor", where)
 	_check_known(e, "to", "anchor", where)
 	for kind: StringName in e.get("kinds", []):
-		if not ROAD_KINDS.has(kind):
-			errors.append("%s: kinds: %s is not one of %s" % [where, kind, ", ".join(ROAD_KINDS)])
+		if not MapRoads.CAR_KINDS.has(kind):
+			errors.append("%s: kinds: %s is not one of %s" % [where, kind, ", ".join(MapRoads.CAR_KINDS)])
 	# A figure left out is absent, not null, so that has() answers whether the target asks for it.
 	var asked := false
 	for field: String in ["about_s", "min_s", "max_s"]:
@@ -224,7 +245,7 @@ func _check_target(e: Dictionary, where: String, known: Dictionary) -> void:
 	if e.has_all(["min_s", "max_s"]) and e["min_s"] > e["max_s"]:
 		errors.append("%s: min_s is %s and max_s is %s, so no time is right" % [where, e["min_s"], e["max_s"]])
 	if e.has_all(["from", "to", "kinds"]):
-		var kinds := ROAD_KINDS.filter(func(kind: StringName) -> bool: return e["kinds"].has(kind))
+		var kinds := MapRoads.CAR_KINDS.filter(func(kind: StringName) -> bool: return e["kinds"].has(kind))
 		var drive := [e["from"], e["to"], kinds]
 		if known.has(drive):
 			errors.append("%s: asks for the same drive as %s, by the same kinds of road" % [where, known[drive]])
@@ -253,17 +274,21 @@ func _check_area(e: Dictionary, where: String) -> void:
 	for id: StringName in e.get("members", []):
 		if not _ref.has(id):
 			errors.append("%s: member %s is not in the reference" % [where, id])
-	if e.has("outline_real"):
-		_check_near(e["outline_real"], where + ": outline_real")
-		var outline := _places(e["outline_real"])
-		if not outline.is_empty() and outline[0] != outline[outline.size() - 1]:
-			outline.append(outline[0])
-		e["outline_real"] = outline
+	_take_outline(e, where)
+
+## Turns an outline drawn by hand into a closed ring in real metres.
+func _take_outline(e: Dictionary, where: String) -> void:
+	if not e.has("outline_real"):
+		return
+	_check_near(e["outline_real"], where + ": outline_real")
+	var outline := _places(e["outline_real"])
+	if not outline.is_empty() and outline[0] != outline[outline.size() - 1]:
+		outline.append(outline[0])
+	e["outline_real"] = outline
 
 func _check_road(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", ROAD_KINDS, where)
-	if e.has("source") and not _is_road_source(e["source"]):
-		errors.append("%s: source must begin with an id of the reference, or be hand: and the reason, and is \"%s\"" % [where, e["source"]])
+	_check_source(e, where)
 	var count := -1    # points in the line, when that is known
 	if e.has("points_real"):
 		_check_near(e["points_real"], where + ": points_real")
@@ -280,8 +305,12 @@ func _check_road(e: Dictionary, where: String) -> void:
 	if e.has("y_overrides"):
 		e["y_overrides"] = _y_overrides(e["y_overrides"], count, where)
 
+func _check_source(e: Dictionary, where: String) -> void:
+	if e.has("source") and not _is_source(e["source"]):
+		errors.append("%s: source must begin with an id of the reference, or be hand: and the reason, and is \"%s\"" % [where, e["source"]])
+
 ## A reference id may be followed by a remark, but not by more letters: that is another id.
-func _is_road_source(source: String) -> bool:
+func _is_source(source: String) -> bool:
 	if source.begins_with("hand:"):
 		return not source.trim_prefix("hand:").strip_edges().is_empty()
 	for n in range(1, source.length() + 1):
@@ -332,6 +361,44 @@ func _check_height_edit(e: Dictionary, where: String) -> void:
 	if e[used] == null or e[unused] != null:
 		errors.append("%s: %s takes %s and not %s" % [where, e["kind"], used, unused])
 	e.erase(unused)
+
+func _check_ground(e: Dictionary, where: String) -> void:
+	_check_one_of(e, "kind", GROUND_KINDS, where)
+	_take_shown_name(e, where)
+	_check_source(e, where)
+	if e.has("ref") and e.has("outline_real") and (e["ref"] == &"") == e["outline_real"].is_empty():
+		errors.append("%s: needs ref or outline_real, and not both" % where)
+	elif e.has("ref") and e["ref"] != &"" and not (_ref.has(e["ref"]) and OUTLINED.has(str(e["ref"]).left(3))):
+		errors.append("%s: ref %s is not a row of the reference with an outline" % [where, e["ref"]])
+	_take_outline(e, where)
+
+func _check_landmark(e: Dictionary, where: String) -> void:
+	_check_one_of(e, "kind", LANDMARK_KINDS, where)
+	_take_shown_name(e, where)
+	_check_source(e, where)
+	if e.has("real"):
+		_check_near([e["real"]], where + ": real")
+		e["real"] = _place(e["real"])
+
+## Fills in the name to show of an entry that gives a parody.
+func _take_shown_name(e: Dictionary, where: String) -> void:
+	if not e.has_all(["name", "parody"]):
+		return
+	if (e["name"] == "") == (e["parody"] == &""):
+		errors.append("%s: needs name or parody, and not both" % where)
+	elif e["parody"] != &"":
+		if _parodies.is_empty():
+			_read_parodies()
+		if _parodies.has(e["parody"]):
+			e["name"] = _parodies[e["parody"]]
+		else:
+			errors.append("%s: parody: there is no %s in names.json" % [where, e["parody"]])
+
+func _read_parodies() -> void:
+	var list: Variant = MapReference.read_json(NAMES_PATH, "names.json", errors)
+	for entry: Variant in list if list is Array else []:
+		if entry is Dictionary and entry.get("id") is String and entry.get("name") is String:
+			_parodies[StringName(entry["id"])] = entry["name"]
 
 ## A join or a pass is declared on one road of the pair, once.
 func _check_pairs(field: String, what: String) -> void:
@@ -449,6 +516,10 @@ func _value(type: String, raw: Variant) -> Variant:
 			return raw if raw is Array and raw.size() >= 2 and raw.all(MapReference.is_latlon) else null
 		OUTLINE:
 			return raw if raw is Array and raw.size() >= 3 and raw.all(MapReference.is_latlon) else null
+		SIZE:
+			if not raw is Array or raw.size() != 2 or raw.any(func(side: Variant) -> bool: return _value(POSITIVE, side) == null):
+				return null
+			return Vector2(raw[0], raw[1])
 		LIST:
 			return raw if raw is Array else null
 		OBJECT:

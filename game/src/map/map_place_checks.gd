@@ -56,7 +56,8 @@ static func places_present(found: MapFindings) -> void:
 			found.add(id, "this city neighborhood is listed %d times, in %s, and must be in one area only" % [names.size(), " and ".join(names)])
 
 ## How far each thing on the map goes from the origin: {key, name, far_m, at, past, of}, where `past` of its `of`
-## points are farther than FARTHEST_M. Keys: "anchor <id>", "area <id>", "road <id>".
+## points are farther than FARTHEST_M. Keys: "anchor <id>", "area <id>", "road <id>",
+## "ground <id>", "landmark <id>".
 static func farthest(built: BuiltMap) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for id: StringName in built.anchors_game:
@@ -68,6 +69,10 @@ static func farthest(built: BuiltMap) -> Array[Dictionary]:
 		out.append(_farthest_of("area %s" % area["id"], "the outline of %s" % area["name"], points))
 	for road in built.data.roads:
 		out.append(_farthest_of("road %s" % road["id"], road["name"], built.roads.line(road["id"])))
+	for ground in built.data.grounds:
+		out.append(_farthest_of("ground %s" % ground["id"], "the outline of %s" % ground["name"], built.grounds_game[ground["id"]]))
+	for landmark in built.data.landmarks:
+		out.append(_farthest_of("landmark %s" % landmark["id"], landmark["name"], PackedVector2Array([built.landmarks_game[landmark["id"]]])))
 	return out
 
 static func _farthest_of(key: String, name: String, points: PackedVector2Array) -> Dictionary:
@@ -138,8 +143,8 @@ static func touching(found: MapFindings) -> void:
 	for pair: Vector2i in allowed:
 		var a := data.areas[pair.x]
 		var b := data.areas[pair.y]
-		var rings_a: Array[PackedVector2Array] = found.built.areas_game[a["id"]]
-		var rings_b: Array[PackedVector2Array] = found.built.areas_game[b["id"]]
+		var rings_a := found.built.main_rings(a)    # as the table tells what touches by these alone
+		var rings_b := found.built.main_rings(b)
 		if not MapOutlines.any_within(rings_a, rings_b, allowed[pair]):
 			var gap := MapOutlines.gap(rings_a, rings_b)
 			found.add_measured("%s x %s" % [a["id"], b["id"]], "%s and %s touch in reality, and are %.0f m apart on the map, where %.0f m is the limit" % [
@@ -167,8 +172,11 @@ static func room(found: MapFindings) -> void:
 	for area in found.built.data.areas:
 		var rings: Array[PackedVector2Array] = found.built.areas_game[area["id"]]
 		var street: StringName = area["main_street"]
-		if not found.built.data.roads.any(func(road: Dictionary) -> bool: return road["id"] == street):
+		var index := found.built.data.roads.find_custom(func(road: Dictionary) -> bool: return road["id"] == street)
+		if index < 0:
 			found.add(area["id"], "the main street of %s is given as %s, and there is no such road" % [area["name"], street])
+		elif not MapRoads.CAR_KINDS.has(found.built.data.roads[index]["kind"]):
+			found.add(area["id"], "the main street of %s is given as %s, and that is a trail" % [area["name"], found.road_name(street)])
 		elif area["level"] == &"full":
 			var served := MapOutlines.length_served(found.built.roads.line(street), rings, EDGE_M, ALONG_EDGE_M)
 			if served < MAIN_STREET_M:

@@ -53,11 +53,15 @@ static func _fault_of_crossing(found: MapFindings, link: Dictionary) -> String:
 	return fault
 
 ## Whether there is more of the road, or a junction, past one end of its span: 0 for the first end, 1 for the last.
+## A junction with a trail leads nowhere for a car.
 static func _leads_on(roads: MapRoads, road: MapRoads.Road, span: int, end: int) -> bool:
 	var metres := road.spans[span][end]
 	if metres > MapRoads.TOUCH_M if end == 0 else metres < road.length() - MapRoads.TOUCH_M:
 		return true
 	for junction in roads.junctions:
+		var other := junction.b if junction.a == road else junction.a
+		if MapRoads.CAR_KINDS.has(road.kind) and not MapRoads.CAR_KINDS.has(other.kind):
+			continue
 		if junction.a == road and absf(junction.a_m - metres) <= MapRoads.TOUCH_M \
 				or junction.b == road and absf(junction.b_m - metres) <= MapRoads.TOUCH_M:
 			return true
@@ -203,7 +207,6 @@ static func crossings(found: MapFindings) -> void:
 
 ## Keys: a road's id.
 static func dry(found: MapFindings) -> void:
-	var shores := found.built.banks_game + found.built.islands_game
 	for road in found.built.roads.roads:
 		var stretches := 0
 		var deepest := 0.0
@@ -211,11 +214,7 @@ static func dry(found: MapFindings) -> void:
 		var was_wet := false
 		for metres in _places_along(road):
 			var at := road.at(metres)
-			var depth := 0.0
-			if not road.in_span(metres, -MapRoads.TOUCH_M) and _is_wet(found.built, at):
-				depth = INF
-				for shore in shores:
-					depth = minf(depth, MapGeo.distance_to_polyline(at, shore))
+			var depth := 0.0 if road.in_span(metres, -MapRoads.TOUCH_M) else out_from_shore(found.built, at)
 			var is_wet := depth > DRY_SLACK_M
 			if is_wet and not was_wet:
 				stretches += 1
@@ -236,6 +235,15 @@ static func _places_along(road: MapRoads.Road) -> PackedFloat64Array:
 		for step in steps:
 			out.append(lerpf(from, road.along[i], (step + 1.0) / steps))
 	return out
+
+## How far a place in a river is from the nearest shore, and 0 on land. A basin is no river: it is land here.
+static func out_from_shore(built: BuiltMap, at: Vector2) -> float:
+	if not _is_wet(built, at):
+		return 0.0
+	var least := INF
+	for shore in built.banks_game + built.islands_game:
+		least = minf(least, MapGeo.distance_to_polyline(at, shore))
+	return least
 
 static func _is_wet(built: BuiltMap, at: Vector2) -> bool:
 	return built.banks_game.any(func(loop: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(at, loop)) \

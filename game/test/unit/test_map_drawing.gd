@@ -28,7 +28,7 @@ func after_all() -> void:
 
 func before_each() -> void:
 	_files = {}
-	for file in MapData.FILES:
+	for file in MapData.FILES + MapData.OPTIONAL_FILES:
 		_files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
 	_tables = {}
 	for file: String in MapReference.FILES + (["heights"] as Array[String]):
@@ -200,6 +200,14 @@ func test_an_area_of_two_members_is_drawn_as_one() -> void:
 	assert_almost_eq(outer + inner, MapGeo.polyline_length(rings[0]) + MapGeo.polyline_length(rings[1]), 5.0)
 	assert_gt(outer, inner)
 	assert_eq(_named(_data["areas"], "Downtown")["inner"], [], "an area of one member has no border inside it")
+
+func test_the_page_is_told_which_outlines_of_an_area_are_its_main_ones() -> void:
+	# The room for its name is measured on those.
+	_tables["neighborhoods"]["items"][1]["more"] = [[[40.036, -79.93], [40.036, -79.926], [40.04, -79.926], [40.04, -79.93], [40.036, -79.93]]]
+	var areas: Array = _data_of(_write(_built(), [], "pieces.html"))["areas"]
+	for wanted: Array in [["Downtown", 1, 1], ["The Hill", 3, 2], ["Southview", 1, 1]]:
+		var area := _named(areas, wanted[0])
+		assert_eq([area["rings"].size(), int(area["mains"])], [wanted[1], wanted[2]], wanted[0])
 
 func test_the_two_members_of_an_area_run_the_same_way_round() -> void:
 	# So that the page can fill them in one go, also where they overlap.
@@ -586,6 +594,9 @@ func test_an_unused_exception_says_which_it_is() -> void:
 		["links_present", "south_bridge"]: "South Bridge",
 		["reach", "road main_st"]: "the road Main Street",
 		["reach", "anchor southview_centre"]: "the place Southview",
+		["reach", "ground hill_cemetery"]: "the outline of Hill Cemetery",
+		["landmarks_dry", "ground zoo"]: "the outline of Kennywouldn't",
+		["landmarks_dry", "landmark zoo"]: "the landmark The Old Gate",
 		["river_floor", "the Point"]: "the Point",
 		["dry", "main_stret"]: "\"main_stret\"",
 		["places_present", "nb:Upper Hill"]: "a city neighborhood in The Hill",

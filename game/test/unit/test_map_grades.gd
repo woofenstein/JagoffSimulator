@@ -232,7 +232,8 @@ func test_of_a_cut_and_a_fill_as_deep_the_first_along_the_road_is_named() -> voi
 		assert_eq(deepest["is_fill"], set[2])
 
 func test_limits_are_those_of_the_plan() -> void:
-	assert_eq(MapRoads.CUT_LIMIT_M, {&"parkway": 10.0, &"ramp": 10.0, &"boulevard": 6.0, &"main": 6.0, &"local": 6.0, &"steep": 6.0})
+	assert_eq(MapRoads.CUT_LIMIT_M, {&"parkway": 10.0, &"ramp": 10.0, &"boulevard": 6.0, &"main": 6.0, &"local": 6.0, &"steep": 6.0,
+		&"trail": 6.0})
 
 func test_a_profile_is_not_held_to_the_limit() -> void:
 	# 60 m in 20: (60 - 3) / 2.

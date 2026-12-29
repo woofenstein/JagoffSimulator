@@ -34,6 +34,11 @@ static func _build(map: BuiltMap, with_heights: bool) -> void:
 		map.anchors_game[id] = map.warp.to_game(map.data.real_of(id))
 	for area in map.data.areas:
 		map.areas_game[area["id"]] = _area_rings(area, map)
+	for ground in map.data.grounds:
+		map.grounds_game[ground["id"]] = map.warp.line_to_game(
+			ground["outline_real"] if ground["ref"] == &"" else map.ref.line_real(ground["ref"]))
+	for landmark in map.data.landmarks:
+		map.landmarks_game[landmark["id"]] = map.warp.to_game(landmark["real"])
 	map.extent = _extent(map)
 	if with_heights:
 		map.heights = MapHeights.make(map.data, map.ref, map.warp, map.extent)
@@ -43,6 +48,9 @@ static func _area_rings(area: Dictionary, map: BuiltMap) -> Array[PackedVector2A
 	var rings: Array[PackedVector2Array] = []
 	for member: StringName in area["members"]:
 		rings.append(map.warp.line_to_game(map.ref.line_real(member)))
+	for member: StringName in area["members"]:
+		for piece in map.ref.more_real(member):
+			rings.append(map.warp.line_to_game(piece))
 	if rings.is_empty():
 		rings.append(map.warp.line_to_game(area["outline_real"]))
 	return rings

@@ -110,9 +110,10 @@ static func _of_exception(key: String, text: String, data: MapData) -> String:
 static func _thing(check: StringName, entry: String, data: MapData) -> String:
 	if check == &"places_present":
 		return _neighborhood(entry, data) if entry.begins_with("nb:") else entry
-	if check == &"reach":
+	if check in [&"reach", &"landmarks_dry"]:
 		var kind := entry.get_slice(" ", 0)
-		var called: String = {"anchor": "the place ", "area": "the outline of ", "road": "the road "}.get(kind, "")
+		var called: String = {"anchor": "the place ", "area": "the outline of ", "road": "the road ", "ground": "the outline of ",
+			"landmark": "the landmark "}.get(kind, "")
 		return _quoted(entry) if called == "" else called + _name(kind, entry.substr(kind.length() + 1), data)
 	if entry in ["the Point", "the map"]:
 		return entry
@@ -139,7 +140,8 @@ static func _name(list: String, id: String, data: MapData) -> String:
 		return _quoted(id)
 	if list == "anchor":
 		return data.anchors[StringName(id)]["name"] if data.anchors.has(StringName(id)) else _quoted(id)
-	for thing: Dictionary in {"road": data.roads, "link": data.links, "area": data.areas}.get(list, []):
+	for thing: Dictionary in {"road": data.roads, "link": data.links, "area": data.areas, "ground": data.grounds,
+			"landmark": data.landmarks}.get(list, []):
 		if thing["id"] == StringName(id):
 			return thing["name"]
 	return _quoted(id)

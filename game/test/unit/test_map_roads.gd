@@ -120,8 +120,10 @@ func test_length_by_kind_adds_up_to_the_total() -> void:
 	assert_almost_eq(sum, total, 0.01)
 
 func test_speeds_and_caps_are_those_of_the_plan() -> void:
-	assert_eq(MapRoads.SPEED, {&"parkway": 26.8, &"ramp": 26.8, &"boulevard": 17.9, &"main": 13.0, &"local": 11.2, &"steep": 11.2})
-	assert_eq(MapRoads.CAP_PCT, {&"parkway": 8.0, &"ramp": 8.0, &"boulevard": 10.0, &"main": 15.0, &"local": 25.0, &"steep": 35.0})
+	assert_eq(MapRoads.SPEED, {&"parkway": 26.8, &"ramp": 26.8, &"boulevard": 17.9, &"main": 13.0, &"local": 11.2, &"steep": 11.2,
+		&"trail": 9.0})
+	assert_eq(MapRoads.CAP_PCT, {&"parkway": 8.0, &"ramp": 8.0, &"boulevard": 10.0, &"main": 15.0, &"local": 25.0, &"steep": 35.0,
+		&"trail": 10.0})
 	assert_eq(MapRoads.TOP_SPEED, 58.34)
 
 # --- The tightest bend ---
@@ -762,6 +764,119 @@ func _walk(places: Array[Vector2]) -> float:
 			total += last.distance_to(next)
 			last = next
 	return total
+
+# --- Trails ---
+
+## The small map with two more places, one on each side of the way that Main Street and Bridge Street take round
+## by North Parkway, and with these roads added.
+func _small_with(added: Array) -> MapRoads:
+	var files := {}
+	for file in MapData.FILES:
+		files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
+	for place: Array in [["on_the_hill", [40.0045, -79.9755]], ["by_the_bridge", [40.0005, -79.9795]]]:
+		files["map"]["anchors"].append({"id": place[0], "name": place[0], "kind": "landmark", "ref": "hand", "real": place[1],
+			"height_real_m": 200.0, "source": "hand: made up for the test", "routable": true})
+	files["roads"].append_array(added)
+	var ref := MapReference.load_from(SMALL + "/reference")
+	var data := MapData.from_tables(files, ref)
+	assert_eq(data.errors, PackedStringArray())
+	return MapRoads.make(data, MapWarp.make(data, ref), null)
+
+## Straight from Main Street to Bridge Street, over both places and joined to both streets.
+func _short_cut(kind: String) -> Dictionary:
+	return {"id": "short_cut", "name": "Short Cut", "kind": kind, "source": "hand: made up for the test", "lanes_each_way": 1,
+		"points_real": [[40.005, -79.975], [40.0, -79.98]], "joins": [{"with": "main_st"}, {"with": "bridge_st"}]}
+
+func test_a_trail_changes_no_drive() -> void:
+	var without := _small_with([])
+	var with_trail := _small_with([_short_cut("trail")])
+	assert_eq(with_trail.unjoined_crossings(), [] as Array[Dictionary])
+	var from := &"on_the_hill"
+	var to := &"by_the_bridge"
+	var by_street := _small_with([_short_cut("local")])
+	assert_lt(by_street.drive_time(from, to), without.drive_time(from, to) / 2.0, "a street there would halve the drive")
+	var every_kind := MapData.ROAD_KINDS.duplicate()
+	assert_lt(with_trail.drive_time(from, to, every_kind), without.drive_time(from, to) / 2.0, "and so would the trail")
+	var stops: Array[StringName] = [from, to, &"downtown_centre", &"the_hill_centre", &"highland_park_centre", &"highland_park_entrance",
+		&"southview_centre"]
+	var mains: Array[StringName] = [&"main"]
+	for start in stops:
+		for end in stops:
+			var drive := "%s to %s" % [start, end]
+			for kinds: Array[StringName] in [[] as Array[StringName], mains]:
+				# The trail's junctions cut the streets into more stretches, and adding those up rounds another way.
+				assert_almost_eq(with_trail.drive_time(start, end, kinds), without.drive_time(start, end, kinds), 0.000001, drive)
+				assert_almost_eq(with_trail.route_length(start, end, kinds), without.route_length(start, end, kinds), 0.00001, drive)
+				assert_eq(with_trail.route(start, end, kinds), without.route(start, end, kinds), drive)
+				assert_eq(with_trail.legs(start, end, kinds).map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id),
+					without.legs(start, end, kinds).map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id), drive)
+
+func test_a_trail_is_ridden_when_it_is_asked_for() -> void:
+	var roads := _small_with([_short_cut("trail")])
+	var trail: Array[StringName] = [&"trail"]
+	var length := roads.route_length(&"on_the_hill", &"by_the_bridge", trail)
+	assert_almost_eq(length, 0.8 * MapGeo.polyline_length(roads.line(&"short_cut")), 2.0, "both places are on it, a tenth of the way in from its ends")
+	assert_almost_eq(roads.drive_time(&"on_the_hill", &"by_the_bridge", trail), length / 9.0, 0.0001)
+	assert_eq(roads.drive_time(&"on_the_hill", &"highland_park_centre", trail), INF, "no trail comes near the second")
+
+func test_no_kinds_means_every_kind_but_the_trail() -> void:
+	assert_eq(MapRoads.CAR_KINDS, MapData.ROAD_KINDS.filter(func(kind: StringName) -> bool: return kind != &"trail"))
+	assert_true(MapData.ROAD_KINDS.has(&"trail"))
+	assert_eq(MapGraph.kind_bits([]), MapGraph.kind_bits(MapRoads.CAR_KINDS))
+	assert_eq(MapGraph.kind_bits([]) & MapGraph.kind_bits([&"trail"]), 0)
+
+func test_a_place_on_a_trail_drives_from_the_nearest_street() -> void:
+	var places := {"west": Vector2(0, 0), "east": Vector2(400, 0)}
+	var trail := _road("t", "trail", [-50, 0, 450, 0])
+	var roads := _roads([trail, _road("a", "local", [0, 60, 400, 60])], places)
+	assert_almost_eq(roads.drive_time(&"west", &"east"), 400.0 / 11.2, 0.02)
+	assert_almost_eq(roads.route(&"west", &"east")[0], Vector2(0, 60), Vector2(NEAR, NEAR))
+	assert_eq(_roads([trail], places).drive_time(&"west", &"east"), INF, "with a trail alone there is no drive")
+
+func test_a_trail_may_cross_all_but_parkways_and_ramps_with_nothing_declared() -> void:
+	for kind in MapData.ROAD_KINDS:
+		var is_due := kind in [&"parkway", &"ramp"]
+		var road := _road("a", str(kind), [-100, 0, 100, 0])
+		for ways: Array in [[30, -100, 30, 100], [30, 12, 30, 100]]:    # across it, and stopping 12 m short of it
+			var trail := _road("t", "trail", ways)
+			var at := Vector2(ways[0], maxf(ways[1], 0.0))
+			for pair: Array in [[road, trail], [trail, road]]:
+				var listed: Array[Vector2] = []
+				if is_due:
+					listed.append(at)
+				_assert_listed(_roads(pair), listed)
+			_assert_listed(_roads([road, trail.merged(_passing("a"))]), [])
+			_assert_listed(_roads([road, trail.merged(_join("a"))]), [])
+
+func test_a_trail_joins_a_street_only_where_it_says_so() -> void:
+	var places := {"west": Vector2(-100, 0), "south": Vector2(30, 100)}
+	var street := _road("a", "main", [-100, 0, 100, 0])
+	var ways := [30, -100, 30, 100]
+	var both: Array[StringName] = [&"main", &"trail"]
+	var level := _roads([street, _road("t", "trail", ways)], places)
+	assert_eq(level.junctions.size(), 0)
+	assert_eq(level.drive_time(&"west", &"south", both), INF)
+	var joined := _roads([street, _road("t", "trail", ways, _join("a"))], places)
+	assert_almost_eq(joined.drive_time(&"west", &"south", both), 130.0 / 13.0 + 100.0 / 9.0, 0.03)
+	assert_almost_eq(joined.route_length(&"west", &"south"), 130.0, 0.2, "and a car stops on the street, at the place nearest")
+
+func test_a_trail_that_meets_itself_is_listed_like_any_road() -> void:
+	_assert_listed(_roads([_road("t", "trail", [0, 0, 200, 0, 200, 100, 100, 100, 100, -100])]), [Vector2(100, 0)])
+
+# --- Loops ---
+
+func test_a_loop_of_two_halves_is_gone_round_the_shorter_way() -> void:
+	var short_half := _road("short", "local", [0, 0, 50, 50, 0, 100]).merged({"name": "Loop Drive"}, true)
+	var long_half := _road("long", "local", [0, 0, -150, 50, 0, 100]).merged({"name": "Loop Drive"}, true)
+	var street := _road("street", "local", [0, -100, 0, 0], {"joins": [{"with": "short"}, {"with": "long"}]})
+	var way := 100.0 + 2.0 * Vector2(50, 50).length()
+	for halves: Array in [[short_half, long_half.merged(_join("short"))], [long_half, short_half.merged(_join("long"))]]:
+		var roads := _roads(halves + [street], {"south": Vector2(0, -100), "north": Vector2(0, 100), "west": Vector2(-150, 50)})
+		_assert_listed(roads, [])
+		assert_almost_eq(roads.route_length(&"south", &"north"), way, 0.3)
+		assert_almost_eq(roads.route_length(&"north", &"south"), way, 0.3)
+		assert_almost_eq(roads.drive_time(&"south", &"north"), way / 11.2, 0.03)
+		assert_almost_eq(roads.route_length(&"south", &"west"), 100.0 + Vector2(150, 50).length(), 0.3, "and the longer half can be driven too")
 
 func test_the_quickest_route_takes_the_parkway_and_the_main_street_only_route_does_not() -> void:
 	var quick := _small.drive_time(&"downtown_centre", &"highland_park_entrance")

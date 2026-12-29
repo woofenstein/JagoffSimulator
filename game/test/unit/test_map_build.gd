@@ -40,6 +40,115 @@ func test_build_of_the_small_map_has_every_anchor_area_and_river() -> void:
 	assert_gt(_map.roads.line(&"main_st").size(), 2)
 	assert_lt(_map.roads.drive_time(&"downtown_centre", &"highland_park_entrance"), 300.0)
 
+func test_build_of_the_small_map_has_every_ground_and_landmark() -> void:
+	assert_eq(_map.grounds_game.keys(), [&"highland_park", &"hilltop_reservoir", &"zoo", &"hill_cemetery"])
+	assert_eq(_map.grounds_game[&"highland_park"], _map.warp.line_to_game(_map.ref.line_real(&"lm:highland-park")), "from the reference")
+	var drawn: PackedVector2Array = _map.grounds_game[&"hill_cemetery"]
+	assert_eq(drawn, _map.warp.line_to_game(_map.data.grounds[3]["outline_real"]), "drawn by hand")
+	assert_eq(drawn[0], drawn[drawn.size() - 1], "a closed ring")
+	assert_eq(_map.landmarks_game, {&"bank_tower": _map.warp.to_game(MapGeo.to_real(40.003, -79.989, 40.0, -80.0)),
+		&"zoo": _map.warp.to_game(MapGeo.to_real(40.0305, -79.9512, 40.0, -80.0))})
+
+## The small map from its files, changed by `change`, which gets the map file's tables and the reference table's.
+func _changed(change: Callable, with_heights: bool = false) -> BuiltMap:
+	var files := {}
+	for file in MapData.FILES + MapData.OPTIONAL_FILES:
+		files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
+	var tables := {}
+	for file: String in MapReference.FILES + (["heights"] as Array[String]):
+		tables[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/reference/%s.json" % [SMALL, file]))
+	change.call(files, tables)
+	var ref := MapReference.from_tables(tables, FileAccess.get_file_as_bytes(SMALL + "/reference/heights.bin"))
+	var map := MapBuild.build_from(MapData.from_tables(files, ref), ref, with_heights)
+	assert_eq(map.data.errors, PackedStringArray())
+	return map
+
+func test_a_basin_changes_neither_the_ground_nor_the_rivers() -> void:
+	var without := _changed(func(files: Dictionary, _tables: Dictionary) -> void: files.erase("grounds"), true)
+	assert_eq(without.grounds_game, {})
+	assert_eq(_map.data.grounds[1]["kind"], &"basin")
+	assert_eq(_map.extent, without.extent)
+	assert_eq(_map.heights.grid(), without.heights.grid())
+	assert_eq(_map.banks_game, without.banks_game)
+	assert_eq(_map.islands_game, without.islands_game)
+	assert_eq(_map.anchors_game, without.anchors_game)
+	var middle := Vector2.ZERO
+	var basin: PackedVector2Array = _map.grounds_game[&"hilltop_reservoir"].slice(1)
+	for p in basin:
+		middle += p / basin.size()
+	for at: Vector2 in Array(basin) + [middle]:
+		assert_false(_map.heights.is_by_water(at), str(at))
+		assert_gt(_map.heights.height_at(at), 10.0, "metres above the river")
+		assert_eq(_map.heights.height_at(at), without.heights.height_at(at))
+
+func test_the_further_pieces_of_a_member_follow_the_outlines_of_all_members() -> void:
+	var piece := [[40.036, -79.93], [40.036, -79.926], [40.04, -79.926], [40.04, -79.93], [40.036, -79.93]]
+	var map := _changed(func(_files: Dictionary, tables: Dictionary) -> void:
+		for row: Dictionary in tables["neighborhoods"]["items"]:
+			if row["id"] == "nb:Lower Hill":
+				row["more"] = [piece])
+	for area in map.data.areas:
+		var before: Array[PackedVector2Array] = _map.areas_game[area["id"]]
+		var now: Array[PackedVector2Array] = map.areas_game[area["id"]]
+		assert_eq(now.slice(0, before.size()), before, "%s keeps its outlines, in their places" % area["id"])
+		assert_eq(now.size(), before.size() + int(area["id"] == &"the_hill"), str(area["id"]))
+		assert_eq(map.main_rings(area), before, str(area["id"]))
+	var further: PackedVector2Array = map.areas_game[&"the_hill"][2]
+	assert_eq(further, map.warp.line_to_game(map.ref.more_real(&"nb:Lower Hill")[0]))
+	assert_gt(map.extent.end.x, _map.extent.end.x, "and the map reaches round it")
+
+## Whether a closed ring goes round the way another does, and nowhere across itself.
+func _assert_keeps_its_shape(real: PackedVector2Array, game: PackedVector2Array, what: String) -> void:
+	assert_eq(game[0], game[game.size() - 1], what)
+	assert_eq(Geometry2D.is_polygon_clockwise(game), Geometry2D.is_polygon_clockwise(real), "%s is not turned inside out" % what)
+	var crossings := 0
+	for i in range(1, game.size()):
+		for j in range(i + 1, game.size()):
+			crossings += int(MapGeo.segment_crossing(game[i - 1], game[i], game[j - 1], game[j]) != null)
+	assert_eq(crossings, 0, "%s does not cross itself" % what)
+
+func test_the_grounds_of_the_real_map_keep_their_shape() -> void:
+	var ref := MapReference.load_from("res://data/map/reference")
+	var data := MapData.load_from("res://data/map", ref)
+	assert_eq(data.errors, PackedStringArray())
+	data.grounds = []
+	for row: StringName in [&"lm:highland-park", &"lm:highland-park-reservoir", &"lm:allegheny-cemetery", &"lm:west-park", &"lm:east-park"]:
+		data.grounds.append({"id": row, "name": str(row), "kind": &"park", "ref": row, "outline_real": PackedVector2Array()})
+	data.grounds.append({"id": &"bank_park", "name": "Bank Park", "kind": &"park", "ref": &"", "outline_real": _park_where_the_river_is_pushed_widest(data, ref)})
+	var map := MapBuild.build_from(data, ref, false)
+	assert_eq(map.grounds_game.size(), 6)
+	for ground in data.grounds:
+		_assert_keeps_its_shape(ref.line_real(ground["ref"]) if ground["ref"] != &"" else ground["outline_real"],
+			map.grounds_game[ground["id"]], ground["name"])
+	var found := MapFindings.new(map)
+	MapGroundChecks.landmarks_dry(found)
+	assert_eq(found.list, [] as Array[Dictionary])
+
+## A park 150 m deep on 600 m or so of the bank, where the warp makes the river wider by most, as a closed ring in real metres.
+func _park_where_the_river_is_pushed_widest(data: MapData, ref: MapReference) -> PackedVector2Array:
+	var widest := {"width_game": 0.0, "width_step1": 0.0}
+	for width in MapWarp.make(data, ref).channel_widths():
+		if width["width_game"] - width["width_step1"] > widest["width_game"] - widest["width_step1"]:
+			widest = width
+	assert_gt(widest["width_game"] - widest["width_step1"], 100.0, "metres the river is pushed apart there")
+	var bank := ref.banks_real()[0]
+	var nearest := 0
+	for i in bank.size():
+		if bank[i].distance_to(widest["at_real"]) < bank[nearest].distance_to(widest["at_real"]):
+			nearest = i
+	var inland: Vector2 = (bank[nearest] - widest["at_real"]).normalized() * 150.0
+	var first := nearest
+	var last := nearest
+	while bank[first].distance_to(bank[nearest]) < 300.0:
+		first -= 1
+	while bank[last].distance_to(bank[nearest]) < 300.0:
+		last += 1
+	var ring := bank.slice(first, last + 1)
+	for i in range(last, first - 1, -1):
+		ring.append(bank[i] + inland)
+	ring.append(ring[0])
+	return ring
+
 func test_the_extent_covers_the_anchors_areas_and_roads_with_200_m_to_spare() -> void:
 	var points := PackedVector2Array(_map.anchors_game.values())
 	for rings: Array[PackedVector2Array] in _map.areas_game.values():

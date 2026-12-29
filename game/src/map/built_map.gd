@@ -9,11 +9,19 @@ var warp: MapWarp
 var heights: MapHeights    # null when built without them
 var roads: MapRoads
 var anchors_game: Dictionary = {}    # anchor id -> Vector2
-## Area id -> Array[PackedVector2Array]: a closed ring for each member, or the one drawn by hand. The
-## rings of neighbours do not share exact edges.
+## Area id -> Array[PackedVector2Array]: closed rings. First its main_rings(), and after those the further pieces
+## of the members that the reference table has in several. The rings of neighbours do not share exact edges.
 var areas_game: Dictionary = {}
+var grounds_game: Dictionary = {}      # ground id -> PackedVector2Array, a closed ring
+var landmarks_game: Dictionary = {}    # landmark id -> Vector2, the middle of its footprint
 var banks_game: Array[PackedVector2Array] = []
 var islands_game: Array[PackedVector2Array] = []
-## Holds every anchor, area and road, as far as MapBuild.REACH_M from the origin.
+## Holds every anchor, area and road, as far as MapBuild.REACH_M from the origin. Grounds and landmarks have no say
+## in it: the grid of heights starts at its corner, so a park at the edge would shift the ground everywhere.
 var extent := Rect2()
 var build_seconds: float = 0.0
+
+## The main outline of each member of an area, or the one drawn by hand. What touches what is told by these alone,
+## and a name is placed by them. `area` is an entry of `data.areas`.
+func main_rings(area: Dictionary) -> Array[PackedVector2Array]:
+	return areas_game[area["id"]].slice(0, maxi(area["members"].size(), 1))

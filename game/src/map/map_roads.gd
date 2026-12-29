@@ -7,19 +7,32 @@ extends RefCounted
 ## junction when the pair is declared joined in the map file; is nothing when they are declared to
 ## pass, or when it is on a bridge or in a tunnel; and is otherwise listed by unjoined_crossings().
 ## An end that stops short of the other road by no more than JOIN_REACH_M counts as a meeting too.
+## A trail may meet any road but a parkway or a ramp with nothing declared. That is a level crossing: it is not
+## listed, and there is no way from the one to the other there.
 ## A road is a single line with no way across from one part of it to another, so one that crosses or
 ## touches itself is listed as well: it has to be split in two in the map file, and the two joined. An
 ## end that only comes near its own line is not, as the legs of any hairpin do that.
 ##
 ## A place on a road is given as metres in the game along its line from the line's first point.
 
-## Cruising speed in metres per second.
-const SPEED: Dictionary = {&"parkway": 26.8, &"ramp": 26.8, &"boulevard": 17.9, &"main": 13.0, &"local": 11.2, &"steep": 11.2}
-## The steepest slope allowed.
-const CAP_PCT: Dictionary = {&"parkway": 8.0, &"ramp": 8.0, &"boulevard": 10.0, &"main": 15.0, &"local": 25.0, &"steep": 35.0}
+## The kinds that a car may use: every kind but the trail, which is for bikes and people on foot. A drive goes by
+## these unless it says otherwise.
+const CAR_KINDS: Array[StringName] = [&"parkway", &"ramp", &"boulevard", &"main", &"local", &"steep"]
+## A trail that crosses one of these has to go over or under it. Any other it may cross on the level.
+const NO_LEVEL_CROSSING: Array[StringName] = [&"parkway", &"ramp"]
+
+## Cruising speed in metres per second. A trail's is the bike's own top speed on the flat, as measured in Stage 1
+## (docs/stage1-metrics.md).
+const SPEED: Dictionary = {&"parkway": 26.8, &"ramp": 26.8, &"boulevard": 17.9, &"main": 13.0, &"local": 11.2, &"steep": 11.2,
+	&"trail": 9.0}
+## The steepest slope allowed. A trail's is from the design's calls for round 2 (section 11a).
+const CAP_PCT: Dictionary = {&"parkway": 8.0, &"ramp": 8.0, &"boulevard": 10.0, &"main": 15.0, &"local": 25.0, &"steep": 35.0,
+	&"trail": 10.0}
 ## The deepest that a road is meant to be cut into the ground, or filled over it, in metres. No road is held
-## to it: deepest_cut() tells how deep one is.
-const CUT_LIMIT_M: Dictionary = {&"parkway": 10.0, &"ramp": 10.0, &"boulevard": 6.0, &"main": 6.0, &"local": 6.0, &"steep": 6.0}
+## to it: deepest_cut() tells how deep one is. A trail's is that of every kind but parkways and ramps (the design,
+## section 11a).
+const CUT_LIMIT_M: Dictionary = {&"parkway": 10.0, &"ramp": 10.0, &"boulevard": 6.0, &"main": 6.0, &"local": 6.0, &"steep": 6.0,
+	&"trail": 6.0}
 ## The car's own top speed: no route takes less time than its length at this.
 const TOP_SPEED := 58.34
 
@@ -227,12 +240,12 @@ func length_by_kind() -> Dictionary:
 		out[road.kind] += road.length()
 	return out
 
-## What the map file leaves open, as {a, b, at}, with `a` before `b` in the file. Where two roads meet
-## with neither a join nor a pass declared, `at` is the place, or the first along `a` of a stretch they
-## share, or the end that stops short of the other road. Where a join is declared and makes no junction,
-## because the two never meet or do so only on a bridge or in a tunnel, `at` is null. Where a road crosses
-## or touches itself, `a` and `b` are both that road, and `at` is the place, or an end of a stretch it goes
-## over twice. An end that comes near its own road is not listed unless it is within TOUCH_M. No pair is
+## What the map file leaves open, as {a, b, at}, with `a` before `b` in the file. Where two roads meet with
+## neither a join nor a pass declared, and may not cross on the level, `at` is the place, or the first along `a`
+## of a stretch they share, or the end that stops short of the other road. Where a join is declared and makes no
+## junction, because the two never meet or do so only on a bridge or in a tunnel, `at` is null. Where a road
+## crosses or touches itself, `a` and `b` are both that road, and `at` is the place, or an end of a stretch it
+## goes over twice. An end that comes near its own road is not listed unless it is within TOUCH_M. No pair is
 ## listed twice at one place.
 func unjoined_crossings() -> Array[Dictionary]:
 	return _unjoined
@@ -260,7 +273,7 @@ func passes() -> Array[Dictionary]:
 		out.append(found)
 	return out
 
-## Seconds by the quickest route on roads of these kinds, or of any kind when none is given. INF when
+## Seconds by the quickest route on roads of these kinds, or of CAR_KINDS when none is given. INF when
 ## there is none: also when a place is not a routable anchor, or has no such road within ANCHOR_REACH_M.
 func drive_time(from: StringName, to: StringName, kinds: Array[StringName] = []) -> float:
 	var start := _place(from, kinds)
@@ -367,7 +380,7 @@ func _meet(entries: Array[Dictionary]) -> void:
 				_add_junction(a, b, end["a_m"], end["b_m"], joins[pair])
 			if junctions.size() == before:
 				_unjoined.append({"a": a.id, "b": b.id, "at": null})
-		elif not passes.has(pair):
+		elif not passes.has(pair) and not _may_cross_level(a.kind, b.kind):
 			for meeting in meetings:
 				_list(a, b, a.at(meeting[0].x))
 			for end in _near_ends(a, b, open):
@@ -379,6 +392,10 @@ func _meet(entries: Array[Dictionary]) -> void:
 				open.append(touch)
 		for meeting in _meetings(road, road, open):
 			_list(road, road, road.at(meeting[0].x))
+
+## Whether two roads of these kinds may meet with nothing declared, as a trail and a street do.
+static func _may_cross_level(a: StringName, b: StringName) -> bool:
+	return (a == &"trail" or b == &"trail") and not NO_LEVEL_CROSSING.has(a) and not NO_LEVEL_CROSSING.has(b)
 
 ## A declared pass, as `_passes` holds it. `touches` are metres along the earlier of the two roads, and the later.
 static func _pass(road: Road, with: Road, is_over: bool, touches: PackedVector2Array) -> Dictionary:

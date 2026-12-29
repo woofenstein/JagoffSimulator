@@ -11,7 +11,7 @@ func before_all() -> void:
 
 func before_each() -> void:
 	_files = {}
-	for file: String in ["map", "areas", "roads", "rivers", "heights"]:
+	for file: String in MapData.FILES + MapData.OPTIONAL_FILES:
 		_files[file] = JSON.parse_string(FileAccess.get_file_as_string("%s/%s.json" % [SMALL, file]))
 
 func _entry(list: Array, id: String) -> Dictionary:
@@ -29,6 +29,12 @@ func _anchor(id: String) -> Dictionary:
 
 func _area(id: String) -> Dictionary:
 	return _entry(_files["areas"], id)
+
+func _ground(id: String) -> Dictionary:
+	return _entry(_files["grounds"], id)
+
+func _landmark(id: String) -> Dictionary:
+	return _entry(_files["landmarks"], id)
 
 ## The spoiled map gives exactly one error, and it holds every one of `parts`.
 func _assert_one_error(parts: Array[String]) -> void:
@@ -53,6 +59,8 @@ func test_the_small_map_loads_with_no_errors() -> void:
 	assert_eq(data.links.size(), 2)
 	assert_eq(data.exceptions.size(), 0)
 	assert_eq(data.required_places.size(), 4)
+	assert_eq(data.grounds.size(), 4)
+	assert_eq(data.landmarks.size(), 2)
 
 func test_what_is_loaded_is_typed_and_has_its_defaults() -> void:
 	var data := MapData.load_from(SMALL, _ref)
@@ -145,7 +153,7 @@ func test_a_road_s_source_may_be_a_lane_of_the_reference() -> void:
 	assert_true(_names_a_source_fault(ref))
 
 func _names_a_source_fault(ref: MapReference) -> bool:
-	return "\n".join(MapData.from_tables(_files, ref).errors).contains("source must begin with")
+	return "\n".join(MapData.from_tables(_files, ref).errors).contains("road far_lane: source must begin with")
 
 func test_a_road_whose_source_names_no_reference_row_is_reported() -> void:
 	# The third begins with the letters of a real id, road:main-st, and is another word.
@@ -262,6 +270,10 @@ func test_a_target_with_an_unknown_kind_is_reported() -> void:
 	_files["map"]["targets"][0]["kinds"] = ["alley"]
 	_assert_one_error(["map.json", "target 1", "alley"])
 
+func test_a_target_by_trail_is_reported_as_targets_are_for_cars() -> void:
+	_files["map"]["targets"][0]["kinds"] = ["main", "trail"]
+	_assert_one_error(["map.json", "target 1", "trail is not one of", "steep"])
+
 func test_a_link_needs_a_road_or_anchors_that_exist() -> void:
 	_files["map"]["links"][0]["road"] = "no_road"
 	_assert_one_error(["map.json", "south_bridge", "no_road"])
@@ -300,9 +312,105 @@ func test_a_height_edit_needs_the_figure_its_kind_uses() -> void:
 	_files["heights"][0]["to_m"] = 20.0
 	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
 
+# --- Grounds and landmarks ---
+
+func test_grounds_and_landmarks_are_loaded_with_the_name_to_show() -> void:
+	var data := MapData.load_from(SMALL, _ref)
+	assert_eq(data.grounds.map(func(ground: Dictionary) -> String: return ground["name"]),
+		["Highland Park", "Hilltop Reservoir", "Kennywouldn't", "Hill Cemetery"])
+	assert_eq(data.grounds.map(func(ground: Dictionary) -> StringName: return ground["kind"]), [&"park", &"basin", &"zoo", &"cemetery"])
+	assert_eq(data.grounds[0]["ref"], &"lm:highland-park")
+	var outline: PackedVector2Array = data.grounds[1]["outline_real"]
+	assert_eq(outline.size(), 5, "an outline left open is closed")
+	assert_eq(outline[0], outline[4])
+	assert_almost_eq(outline[0], MapGeo.to_real(40.0296, -79.9506, 40.0, -80.0), Vector2(0.001, 0.001))
+	assert_eq(data.landmarks.map(func(landmark: Dictionary) -> String: return landmark["name"]), ["Bony Melon", "The Old Gate"])
+	assert_almost_eq(data.landmarks[0]["real"], MapGeo.to_real(40.003, -79.989, 40.0, -80.0), Vector2(0.001, 0.001))
+	assert_eq(data.landmarks[0]["footprint_m"], Vector2(40.0, 30.0))
+	assert_eq(data.landmarks[1]["height_m"], 5.0)
+
+func test_a_map_may_do_without_grounds_and_landmarks() -> void:
+	for empty: bool in [false, true]:
+		for file in MapData.OPTIONAL_FILES:
+			_files.erase(file)
+			if empty:
+				_files[file] = []
+		var data := MapData.from_tables(_files, _ref)
+		assert_eq(data.errors, PackedStringArray())
+		assert_eq(data.grounds, [] as Array[Dictionary])
+		assert_eq(data.landmarks, [] as Array[Dictionary])
+	_files["grounds"] = {}
+	_assert_one_error(["grounds.json", "a list"])
+
+func test_an_unknown_kind_of_ground_or_landmark_is_reported() -> void:
+	_ground("highland_park")["kind"] = "lake"
+	_assert_one_error(["grounds.json: ground highland_park: kind", "lake is not one of park, cemetery, zoo, basin"])
+	_ground("highland_park")["kind"] = "park"
+	_landmark("bank_tower")["kind"] = "tower"
+	_assert_one_error(["landmarks.json: landmark bank_tower: kind", "tower is not one of building, monument"])
+
+func test_a_ground_or_a_landmark_has_a_name_or_a_parody_and_not_both() -> void:
+	for case: Array in [[_ground("highland_park"), "grounds.json: ground highland_park"], [_landmark("bank_tower"), "landmarks.json: landmark bank_tower"]]:
+		var entry: Dictionary = case[0]
+		var good := entry.duplicate()
+		entry.merge({"name": "A Name", "parody": "bank_tower"}, true)
+		_assert_one_error([case[1], "name or parody, and not both"])
+		entry.erase("name")
+		entry.erase("parody")
+		_assert_one_error([case[1], "name or parody, and not both"])
+		entry.merge(good, true)
+
+func test_a_parody_that_is_not_in_the_names_file_is_reported() -> void:
+	_ground("zoo")["parody"] = "aquarium"
+	_assert_one_error(["grounds.json: ground zoo: parody", "aquarium", "names.json"])
+	_ground("zoo")["parody"] = "amusement_park"
+	_landmark("bank_tower")["parody"] = "town_hall"
+	_assert_one_error(["landmarks.json: landmark bank_tower: parody", "town_hall", "names.json"])
+
+func test_a_ground_has_a_ref_or_an_outline_and_not_both() -> void:
+	_ground("zoo")["ref"] = "lm:highland-park"
+	_assert_one_error(["grounds.json: ground zoo", "ref or outline_real, and not both"])
+	_ground("zoo").erase("ref")
+	_ground("zoo").erase("outline_real")
+	_assert_one_error(["grounds.json: ground zoo", "ref or outline_real, and not both"])
+
+func test_a_ground_s_ref_must_be_a_row_with_an_outline() -> void:
+	# The last three are in the table: a road's line, a crossing's place and a river.
+	for ref: String in ["lm:nowhere", "road:main-st", "wd:Q1", "river:north"]:
+		_ground("highland_park")["ref"] = ref
+		_assert_one_error(["grounds.json: ground highland_park: ref", ref, "outline"])
+	_ground("highland_park")["ref"] = "nb:Downtown"
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+
+func test_a_ground_or_a_landmark_says_what_it_was_placed_by() -> void:
+	for source: String in ["from memory", "hand:"]:
+		_ground("zoo")["source"] = source
+		_assert_one_error(["grounds.json: ground zoo", "source", source])
+	_ground("zoo")["source"] = "hand: the owner's note"
+	_landmark("bank_tower")["source"] = "from memory"
+	_assert_one_error(["landmarks.json: landmark bank_tower", "source", "from memory"])
+
+func test_a_ground_or_a_landmark_far_from_the_origin_is_named() -> void:
+	_ground("zoo")["outline_real"][1].reverse()
+	_assert_one_error(["grounds.json: ground zoo: outline_real: point 1", "km from the origin", "[latitude, longitude]"])
+	_ground("zoo")["outline_real"][1].reverse()
+	_landmark("bank_tower")["real"].reverse()
+	_assert_one_error(["landmarks.json: landmark bank_tower: real", "km from the origin", "[latitude, longitude]"])
+
+func test_a_footprint_is_two_lengths_above_0() -> void:
+	for bad: Variant in [[40.0], [40.0, 0.0], [40.0, -3.0], [40.0, 30.0, 5.0], ["40", 30.0], 40.0]:
+		_landmark("bank_tower")["footprint_m"] = bad
+		_assert_one_error(["landmarks.json: landmark bank_tower: footprint_m", "[width, depth]"])
+
 func test_an_id_used_twice_is_reported() -> void:
 	_files["rivers"][1]["id"] = "north_river"
 	_assert_one_error(["rivers.json", "north_river", "twice"])
+	_files["rivers"][1]["id"] = "south_river"
+	_ground("hill_cemetery")["id"] = "zoo"
+	_assert_one_error(["grounds.json: ground zoo", "twice"])
+	_files["grounds"][3]["id"] = "hill_cemetery"
+	_landmark("zoo")["id"] = "bank_tower"
+	_assert_one_error(["landmarks.json: landmark bank_tower", "twice"])
 
 func test_a_position_that_is_not_a_latitude_and_a_longitude_is_reported() -> void:
 	_road("main_st")["points_real"][2] = [40.0]
