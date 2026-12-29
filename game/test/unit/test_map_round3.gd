@@ -248,3 +248,12 @@ func test_note_4_frick_park_is_green_and_wooded() -> void:
 	_assert_is_a_park(&"frick_park", "Frick Park", &"lm:frick-park", &"woods")
 	assert_string_contains(_ground(&"frick_park")["source"], "the owner's round 2 note 4")
 	assert_between(_open_share(&"frick_park"), 0.01, 0.08, "how much of it is open")
+
+func test_the_other_two_big_parks_have_their_cover_too() -> void:
+	if not _is_loaded() or _ground(&"riverview_park").is_empty() or _ground(&"highland_park").is_empty():
+		return
+	_assert_is_a_park(&"riverview_park", "Riverview Park", &"lm:riverview-park", &"woods")
+	assert_between(_open_share(&"riverview_park"), 0.01, 0.08, "how much of Riverview Park is open")
+	assert_eq(_ground(&"highland_park")["cover"], &"mixed")
+	assert_between(_open_share(&"highland_park"), 0.30, 0.45, "how much of Highland Park is open")
+	assert_eq(_built.open_ground.keys().size(), _built.data.grounds.filter(func(ground: Dictionary) -> bool: return ground["kind"] == &"park").size(), "parks")
