@@ -486,13 +486,14 @@ func test_every_link_of_a5_is_listed() -> void:
 		assert_has(roads, name)
 	assert_true(_built.data.anchors.has(&"the_point"), "the Point")
 
-## A road's source begins with the row its line is taken from, and its line is that row's, or another row's
-## that the source names. What was drawn by hand is said in metres, and no more than that is off the rows.
+## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
+## row's, or another row's that the source names. What was drawn by hand is said in metres, and no more than that is
+## off the rows.
 func test_every_road_names_its_reference_line() -> void:
 	if not _is_loaded():
 		return
 	assert_gt(_built.data.roads.size(), 60, "roads")
-	var row := RegEx.create_from_string("road:[a-z0-9-]+")
+	var row := RegEx.create_from_string("(road|lane):[a-z0-9-]+")
 	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
 	for road in _built.data.roads:
 		var source: String = road["source"]
@@ -501,7 +502,8 @@ func test_every_road_names_its_reference_line() -> void:
 			assert_true(_built.ref.has(StringName(found.get_string())), "%s: %s is not in the reference" % [road["id"], found.get_string()])
 			if _built.ref.has(StringName(found.get_string())):
 				lines.append(_built.ref.line_real(StringName(found.get_string())))
-		assert_true(source.begins_with("road:") and not lines.is_empty(), "%s: its source begins with a road of the reference: %s" % [road["id"], source])
+		assert_true((source.begins_with("road:") or source.begins_with("lane:")) and not lines.is_empty(),
+			"%s: its source begins with a road or a lane of the reference: %s" % [road["id"], source])
 		var allowed := 0.0
 		for found in by_hand.search_all(source):
 			allowed += found.get_string(1).to_float()

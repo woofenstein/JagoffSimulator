@@ -11,7 +11,15 @@ const PROBES: Dictionary = {
 	"reservoir_dr_far_side": [40.484539, -79.915252],
 	"reservoir_dr_west_side": [40.481455, -79.916912],
 	"reservoir_dr_east_side": [40.480761, -79.912464],
+	"on_butler_st_north_of_the_gate": [40.4755, -79.957671],
+	"on_penn_ave_east_of_the_gate": [40.465201, -79.9445],
+	"cemetery_east_end": [40.473045, -79.941354],
 }
+## The cemetery's lanes, each with the row of the reference table it is.
+const LANES: Dictionary = {&"cemetery_through": &"lane:cemetery-through", &"cemetery_north": &"lane:cemetery-north",
+	&"cemetery_middle": &"lane:cemetery-middle", &"cemetery_east_out": &"lane:cemetery-east-out", &"cemetery_east_back": &"lane:cemetery-east-back"}
+## A lane may leave the cemetery's outline this near a gate, in real metres: the gates stand on the streets.
+const GATE_M := 20.0
 ## The zoo keeps this far from every road a car may use, in metres of the game.
 const ZOO_CLEAR_M := 15.0
 ## Along an outline, places are looked at no farther apart than this.
@@ -285,6 +293,94 @@ func test_the_zoo_has_the_first_name_put_to_the_owner_until_the_owner_chooses() 
 	var zoo := _name_of("zoo")
 	assert_eq(zoo.get("name"), "The Yinzoo")
 	assert_eq(zoo.get("status"), "candidate")
+
+# --- Note 4: Allegheny Cemetery, with lanes to drive on ---
+
+func _has_lanes() -> bool:
+	for id: StringName in LANES:
+		if _road(id).is_empty():
+			return false
+	return true
+
+func test_note_4_allegheny_cemetery_is_a_cemetery_with_its_census_outline() -> void:
+	if not _is_loaded():
+		return
+	var ground := _ground(&"allegheny_cemetery")
+	if ground.is_empty():
+		return
+	assert_eq(ground["name"], "Allegheny Cemetery")
+	assert_eq(ground["kind"], &"cemetery")
+	assert_eq(ground["ref"], &"lm:allegheny-cemetery")
+
+func test_note_4_the_lanes_are_local_roads_each_on_the_whole_of_its_census_line() -> void:
+	if not _is_loaded() or not _has_lanes():
+		return
+	for id: StringName in LANES:
+		var lane := _road(id)
+		var row := _built.ref.line_real(LANES[id])
+		var points: PackedVector2Array = lane["points_real"]
+		assert_eq(lane["name"], "Cemetery lanes", str(id))
+		assert_eq(lane["kind"], &"local", str(id))
+		assert_string_starts_with(lane["source"], str(LANES[id]))
+		assert_lt(points[0].distance_to(row[0]), 0.5, "%s: metres from the start of its row" % id)
+		assert_lt(points[points.size() - 1].distance_to(row[row.size() - 1]), 0.5, "%s: metres from the end of its row" % id)
+		assert_almost_eq(MapGeo.polyline_length(points), MapGeo.polyline_length(row), 1.0, "%s: metres long" % id)
+
+func test_note_4_every_lane_stays_inside_the_cemetery_but_for_its_last_20_m_at_a_gate() -> void:
+	if not _is_loaded() or not _has_lanes():
+		return
+	var outline := _built.ref.line_real(&"lm:allegheny-cemetery")
+	var through := _built.ref.line_real(&"lane:cemetery-through")
+	var gates := PackedVector2Array([through[0], through[through.size() - 1]])
+	assert_lt(MapGeo.distance_to_polyline(gates[0], _road(&"butler_st")["points_real"]), 5.0, "metres from the first gate to Butler Street")
+	assert_lt(MapGeo.distance_to_polyline(gates[1], _road(&"penn_ave")["points_real"]), 5.0, "metres from the second gate to Penn Avenue")
+	for id: StringName in LANES:
+		var outside := 0
+		for p in _along(_road(id)["points_real"]):
+			outside += int(not MapGeo.point_in_polygon(p, outline) and p.distance_to(gates[0]) > GATE_M and p.distance_to(gates[1]) > GATE_M)
+		assert_eq(outside, 0, "places on %s that are outside the cemetery and not at a gate" % id)
+
+func test_note_4_a_car_can_go_in_at_one_gate_and_out_at_the_other() -> void:
+	if not _is_loaded() or not _has_lanes():
+		return
+	assert_eq(_way(&"on_butler_st_north_of_the_gate", &"on_penn_ave_east_of_the_gate"), [&"butler_st", &"cemetery_through", &"penn_ave"] as Array[StringName])
+	assert_eq(_way(&"on_penn_ave_east_of_the_gate", &"on_butler_st_north_of_the_gate"), [&"penn_ave", &"cemetery_through", &"butler_st"] as Array[StringName])
+	var legs := _probed.roads.legs(&"on_butler_st_north_of_the_gate", &"on_penn_ave_east_of_the_gate")
+	if legs.size() == 3:
+		assert_almost_eq(absf(legs[1].to_m - legs[1].from_m), legs[1].road.length(), 0.5, "the way through is driven from gate to gate")
+
+## The two loops off the way through: each lane leads on at both its ends, and a car reaches the far end of the
+## east loop from either gate by lanes alone.
+func test_note_4_the_lanes_join_into_two_loops_off_the_way_through() -> void:
+	if not _is_loaded() or not _has_lanes():
+		return
+	for id: StringName in LANES:
+		var at_start := 0
+		var at_end := 0
+		for junction in _built.roads.junctions:
+			if junction.a.id != id and junction.b.id != id:
+				continue
+			var m := junction.a_m if junction.a.id == id else junction.b_m
+			var length := (junction.a if junction.a.id == id else junction.b).length()
+			at_start += int(m < 1.0)
+			at_end += int(m > length - 1.0)
+		assert_gt(at_start, 0, "roads that %s joins where it starts" % id)
+		assert_gt(at_end, 0, "roads that %s joins where it ends" % id)
+	for gate: StringName in [&"on_butler_st_north_of_the_gate", &"on_penn_ave_east_of_the_gate"]:
+		var way := _way(gate, &"cemetery_east_end")
+		assert_gt(way.size(), 2, "there is a way from %s to the east end" % gate)
+		for id in way.slice(1):
+			assert_true(LANES.has(id), "from %s to the east end by lanes alone, and not by %s" % [gate, id])
+
+func test_note_4_the_quickest_listed_drives_do_not_cut_through_the_cemetery() -> void:
+	if not _is_loaded() or not _has_lanes():
+		return
+	for target in _built.data.targets:
+		for kinds: Array[StringName] in [target["kinds"], [] as Array[StringName]]:
+			var legs := _built.roads.legs(target["from"], target["to"], kinds)
+			assert_false(legs.is_empty(), "there is a way to %s" % target["to"])
+			for leg in legs:
+				assert_false(LANES.has(leg.road.id), "Downtown to %s goes by %s" % [target["to"], leg.road.id])
 
 # --- All the notes together ---
 
