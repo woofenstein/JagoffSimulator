@@ -514,6 +514,23 @@ func test_no_street_is_carried_on_or_set_out_over_a_line_to_keep_out_of() -> voi
 		assert_eq(found.size(), 0, "%s: %s" % [what, ", ".join(found.slice(0, 3))])
 		assert_gt(_length(streets), 2000.0, "%s: streets are laid all the same" % what)
 
+func test_a_street_that_comes_slantwise_to_a_line_to_keep_out_of_ends_clear_of_it() -> void:
+	# A road with the ground north of it, and through the ground a parkway that the cross streets come to at
+	# six degrees: 8 m short of it along their way they would be under a metre from it.
+	var main := _line([Vector2(0, 0), Vector2(600, 0)])
+	var parkway := _line([Vector2(-50, -65), Vector2(650, -135)])
+	var ground := _laid_on([_line([Vector2(0, -300), Vector2(600, -300), Vector2(600, 10), Vector2(0, 10), Vector2(0, -300)])], [main], _field(90.0, 1.0, [main]))
+	ground.keep_out = [parkway]
+	var streets := MapStreets.lay(ground)
+	assert_gt(streets.size(), 3, "streets are laid")
+	_assert_no_faults(streets, [main], "by a slanting parkway", ground.keep_out)
+	var least := INF
+	for line in streets:
+		for p in MapGeo.resample(line, 2.0):
+			least = minf(least, MapGeo.distance_to_polyline(p, parkway))
+		least = minf(least, MapGeo.distance_to_polyline(line[line.size() - 1], parkway))
+	assert_gt(least, MapStreetLaying.KEEP_CLEAR_M / 2.0 - 0.1, "no street comes nearer the parkway than half of what it keeps clear along its way")
+
 func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 	var main := _straight(Vector2.ZERO, 90.0)
 	var park := _box(Vector2(150.0, -180.0), Vector2(260.0, 170.0))
@@ -1004,7 +1021,8 @@ func test_a_pin_that_cannot_keep_40_m_from_the_roads_beside_it_is_laid_where_it_
 		return
 	assert_almost_eq(MapGeo.polyline_length(laid), 500.0, 1.0, "whole")
 	assert_almost_eq(_least_gap(laid, north), 35.0, 0.5, "and not moved: no move of 15 m gives it 40 m from both")
-	assert_string_contains(", ".join(notes), "30 m")
+	assert_string_contains(", ".join(notes), "it keeps 30 m from ")
+	assert_true(", ".join(notes).contains("30 m from North Road") or ", ".join(notes).contains("30 m from South Road"), "and names a road it is near: %s" % ", ".join(notes))
 	# One that cannot keep 30 m either, all its length, is not laid.
 	notes.clear()
 	assert_eq(_among([[north, "North Road"], [_line([Vector2(-200, 50), Vector2(900, 50)]), "South Road"],
@@ -1026,6 +1044,8 @@ func test_the_part_of_a_pin_that_runs_beside_a_road_is_cut_off_and_the_rest_is_l
 	assert_gt(_least_gap(laid, road), 29.0, "none of it is beside the road")
 	assert_almost_eq(MapGeo.distance_to_polyline(laid[laid.size() - 1], cross), 0.0, 0.05, "its far end is on the cross road as before")
 	assert_true(making.is_last_in_part, "it is told that the pin is laid in part")
+	assert_string_contains(", ".join(notes), "cut off where it runs beside Long Road")
+	assert_false(", ".join(notes).contains("it keeps 30 m"), "what is laid keeps 40 m, and no note says otherwise: %s" % ", ".join(notes))
 	# A pin of which less than 100 m is left is not laid.
 	notes.clear()
 	var short := _among([[road, "Long Road"], [_line([Vector2(380, -200), Vector2(380, 500)]), "Cross Road"]])
@@ -1059,6 +1079,34 @@ func test_a_pin_that_crosses_itself_is_cut_to_its_longest_part_that_does_not() -
 	assert_eq(rules.itself().size(), 0, "it does not cross itself")
 	assert_gt(MapGeo.polyline_length(laid), 100.0)
 
+func test_a_pin_with_a_hook_at_its_end_is_laid_up_to_where_it_comes_back_to_itself() -> void:
+	var making := _among([[_line([Vector2(-100, -150), Vector2(400, -150)]), "Far Row"]])
+	var notes := PackedStringArray()
+	# 300 m east, round a block, and back across itself 200 m from its start: 650 m in all.
+	var laid := making.fit(_line([Vector2(0, 0), Vector2(300, 0), Vector2(300, 100), Vector2(200, 100), Vector2(200, -50)]), "Hook Street", notes)
+	assert_gt(laid.size(), 1, "a part is laid: %s" % ", ".join(notes))
+	if laid.size() < 2:
+		return
+	var rules := Rules.new([laid] as Array[PackedVector2Array], [] as Array[PackedVector2Array])
+	assert_eq(rules.itself().size(), 0, "it does not cross itself")
+	assert_gt(MapGeo.polyline_length(laid), 500.0, "all of it but the end that comes back, not only what lies before the crossing")
+	assert_eq(laid[0], Vector2(0, 0))
+
+func test_a_pin_with_a_short_jog_near_a_pin_it_crosses_does_not_run_beside_that_pin() -> void:
+	var making := _among([[_line([Vector2(-300, -250), Vector2(300, -250)]), "North Row"], [_line([Vector2(-300, 250), Vector2(300, 250)]), "South Row"],
+		[_line([Vector2(-300, -250), Vector2(-300, 250)]), "West Road"], [_line([Vector2(300, -250), Vector2(300, 250)]), "East Road"]])
+	var notes := PackedStringArray()
+	assert_gt(making.fit(_line([Vector2(0, -250), Vector2(0, 250)]), "Mill Street", notes).size(), 1, "the first pin is laid: %s" % ", ".join(notes))
+	# The second crosses the first at a right angle and, 25 m beyond, jogs 7 m the first one's way.
+	notes.clear()
+	var laid := making.fit(_line([Vector2(-300, 0), Vector2(25, 0), Vector2(25, 7), Vector2(300, 7)]), "Friend Street", notes)
+	assert_gt(laid.size(), 1, "it is laid: %s" % ", ".join(notes))
+	if laid.size() < 2:
+		return
+	assert_almost_eq(MapGeo.polyline_length(laid), 607.0, 1.0, "whole: %s" % ", ".join(notes))
+	assert_false(making.is_last_in_part)
+	assert_eq(", ".join(notes), "", "and where the table has it: nothing was done to it")
+
 func test_pins_of_one_name_whose_ends_meet_overlap_or_lie_within_60_m_are_one_line() -> void:
 	var first := _line([Vector2(0, 0), Vector2(500, 0)])
 	var gap := MapStreets.as_one(first, _line([Vector2(540, 0), Vector2(900, 0)]), 60.0)
@@ -1089,7 +1137,9 @@ func test_a_pin_starts_at_the_end_of_the_road_of_its_name_and_does_not_fail_for_
 	# Beside a road of another name it would have lost that part.
 	notes.clear()
 	var other := _among([[road, "Oak Street"], [_line([Vector2(800, -200), Vector2(800, 200)]), "Cross Road"]])
-	assert_lt(MapGeo.polyline_length(other.fit(_line([Vector2(150, 8), Vector2(800, 8)]), "Elm Street", notes)), 480.0)
+	var beside := other.fit(_line([Vector2(150, 8), Vector2(800, 8)]), "Elm Street", notes)
+	assert_lt(MapGeo.polyline_length(beside), 510.0, "the 150 m beside the road are gone")
+	assert_gt(_least_gap(MapStreets.piece_of(beside, 5.0, MapGeo.polyline_length(beside)), road), 4.0, "it may start at the road's end, and leads away from it")
 
 # --- The heights of a block over made-up ground ---
 
@@ -1702,7 +1752,11 @@ func test_a_suburb_has_side_streets_only_near_its_roads() -> void:
 				var least := INF
 				for line in _on_ground:
 					least = minf(least, MapGeo.distance_to_polyline(p, line))
-				if least > MapStreets.SUBURB_REACH_M + 0.5:
+				# The laying lets a street go EDGE_REACH_M beyond its ground to end on a line just outside: so far
+				# its last metres may be farther, and no more of it.
+				var to_end := minf(p.distance_to(street.line[0]), p.distance_to(street.line[street.line.size() - 1]))
+				var reach := MapStreets.SUBURB_REACH_M + (MapStreetLaying.EDGE_REACH_M if to_end < MapStreetLaying.EDGE_REACH_M else 0.0)
+				if least > reach + 0.5:
 					far.append("%s at %s: %.0f m" % [street.id, p.round(), least])
 					break
 	assert_gt(looked_at, 20, "the suburbs have side streets")
