@@ -437,8 +437,9 @@ From the owner's six notes and message on the round 2 drawing (`docs/stage2a-mar
   already covers Schenley.
 - **"Stop the GAP trail where you have it" is read as: it ends where it is drawn to end. [Call]** It is made no longer and
   no shorter, and the Youghiogheny is not drawn. Its name is the owner's: the GASP Trail, Great Allegheny Scenic Passage.
-- **Lake Drive's link to North Negley Avenue and the west end of Bunkerhill Street are drawn by hand. [Call]** The Census
-  has no street at either. So are the places of the two stadiums and Frick Park's paths, which follow the owner's notes.
+- **Lake Drive's link to North Negley Avenue and the west end of Bunkerhill Street are drawn by hand. [Call]** No Census
+  street joins the ends that either has to join: Hill St runs near the link but does not meet Lake Drive, and goes on
+  through the zoo's outline. So are the places of the two stadiums and Frick Park's paths, which follow the owner's notes.
 - **Trails join streets at trailheads and access paths. [Call]** On the flat map only there; in 2b a player can get on or
   off a trail anywhere the ground allows, on foot or by bike.
 - **Each neighborhood's street direction is measured, not stated by hand. [Call]** It is the direction most of its real
