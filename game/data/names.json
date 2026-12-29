@@ -3,6 +3,7 @@
 	{"id": "ballpark", "real_kind": "Ballpark", "name": "Pay-N-See Park", "status": "candidate"},
 	{"id": "sandwich_shop", "real_kind": "Sandwich shop with fries on it", "name": "Frymanti Bros.", "status": "candidate"},
 	{"id": "football_team", "real_kind": "Football team", "name": "The Stillers", "status": "candidate"},
+	{"id": "football_stadium", "real_kind": "Football stadium", "name": "Accursed Stadium", "status": "owner"},
 	{"id": "towel", "real_kind": "The towel", "name": "The Dreadful Dishrag", "status": "candidate"},
 	{"id": "hockey_team", "real_kind": "Hockey team", "name": "Pittsburgh Puffins", "status": "candidate"},
 	{"id": "local_beer", "real_kind": "Local beer", "name": "Arn City", "status": "candidate"},

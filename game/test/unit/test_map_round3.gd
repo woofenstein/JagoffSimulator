@@ -311,3 +311,21 @@ func test_note_5_the_ballpark_is_on_the_north_shore_between_federal_street_and_t
 	assert_true(_is_right_of(footprint, [40.44664, -80.007333], [40.447665, -80.007654]), "east of North Shore Drive's east end")
 	var bridge: Vector2 = _built.anchors_game[&"sixth_street_bridge_north"]
 	assert_lt(_built.landmarks_game[&"ballpark"].distance_to(bridge), 120.0, "metres from the north end of the Sixth Street Bridge")
+
+func test_note_6_the_football_stadium_is_between_allegheny_avenue_reedsdale_street_and_north_shore_drive() -> void:
+	if not _is_loaded():
+		return
+	var stadium := _landmark(&"football_stadium")
+	if stadium.is_empty():
+		return
+	_assert_is_a_stadium(stadium, 6, "P16", Vector2(110.0, 85.0), 40.0)
+	var footprint := _footprint_of(stadium)
+	assert_true(_is_right_of(footprint, [40.4468, -80.017463], [40.447952, -80.018289]), "east of Allegheny Avenue's south end")
+	assert_true(_is_right_of(footprint, [40.44822, -80.016746], [40.448249, -80.010443]), "south of Reedsdale Street")
+	assert_true(_is_right_of(footprint, [40.445063, -80.015218], [40.445115, -80.016264]), "north of North Shore Drive")
+	assert_lt(stadium["real"].distance_to(MapGeo.to_real(40.4467, -80.0158, _built.data.origin_lat, _built.data.origin_lon)), 50.0,
+		"real metres from the place the note was read as")
+
+func test_note_6_the_football_stadium_has_the_name_the_owner_gave_it() -> void:
+	assert_eq(_name_of("football_stadium").get("name"), "Accursed Stadium")
+	assert_eq(_name_of("football_stadium").get("status"), "owner")

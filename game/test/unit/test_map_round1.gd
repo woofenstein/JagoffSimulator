@@ -826,7 +826,7 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 	for road in _built.data.roads:
 		assert_eq(road["y_overrides"], {}, "%s has no height set by hand" % road["id"])
 
-func test_names_file_holds_the_two_owner_names() -> void:
+func test_names_file_holds_the_names_the_owner_chose() -> void:
 	var names: Variant = JSON.parse_string(FileAccess.get_file_as_string(NAMES))
 	assert_true(names is Array, "names.json is a list")
 	if not names is Array:
@@ -844,5 +844,5 @@ func test_names_file_holds_the_two_owner_names() -> void:
 			assert_true(entry[field] is String and not entry[field].strip_edges().is_empty(), "%s: %s" % [entry["id"], field])
 		if entry["status"] == "owner":
 			owner[entry["name"]] = true
-	assert_eq(owner, {"University of Picksburg": true, "Bony Melon": true})
+	assert_eq(owner, {"University of Picksburg": true, "Bony Melon": true, "Accursed Stadium": true})
 	assert_gte(names.size(), 17, "A7 lists seventeen names")
