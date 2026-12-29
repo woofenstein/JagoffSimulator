@@ -327,6 +327,39 @@ func test_a_bent_main_street_makes_no_slivers() -> void:
 			_assert_inside(streets, [outline], what)
 			assert_gt(_length(streets), 0.6 * _whole(900.0 * 800.0, FULL), "%s: the ground is filled" % what)
 
+## How far a line turns in all, to the left and to the right added up, and how far it has turned at its end, in degrees.
+func _turns(line: PackedVector2Array) -> Vector2:
+	var all := 0.0
+	var net := 0.0
+	var last := Vector2.ZERO
+	for i in range(1, line.size()):
+		if line[i].distance_to(line[i - 1]) < 1.0:
+			continue
+		if last != Vector2.ZERO:
+			all += absf(rad_to_deg(last.angle_to(line[i] - line[i - 1])))
+			net += rad_to_deg(last.angle_to(line[i] - line[i - 1]))
+		last = line[i] - line[i - 1]
+	return Vector2(all, absf(net))
+
+func test_a_main_street_off_the_bearing_gets_straight_blocks_all_the_same() -> void:
+	# The main street is no street of the neighborhood's grid. No street wanders between the main street's
+	# direction and the grid's: each is straight, or turns from the one to the other and no further, once on each
+	# side of the main street if it crosses it.
+	for off: float in [20.0, 45.0, 33.0, -10.0]:
+		var what := "a main street %s degrees off the neighborhood's bearing" % off
+		var main := _straight(Vector2.ZERO, 90.0 + off)
+		var outline := _box(Vector2.ZERO, Vector2(900.0, 800.0))
+		var streets := MapStreets.lay(_ground([outline], [main], _field(90.0, 0.8, [main])))
+		_assert_no_faults(streets, [main], what)
+		_assert_inside(streets, [outline], what)
+		assert_gt(_length(streets), 0.7 * _whole(900.0 * 800.0, FULL), "%s: the ground is filled" % what)
+		var wander := PackedStringArray()
+		for i in streets.size():
+			var turns := _turns(streets[i])
+			if turns.x > 2.0 * absf(off) + 3.0 or turns.y > absf(off) + 3.0:
+				wander.append("street %d turns %.1f degrees in all and %.1f from end to end" % [i, turns.x, turns.y])
+		assert_eq(wander.size(), 0, "%s: %s" % [what, ", ".join(wander.slice(0, 5))])
+
 func test_two_main_streets_that_meet_at_a_sharp_angle_make_no_slivers() -> void:
 	for angle: float in [25.0, 40.0, 70.0]:
 		var what := "main streets %s degrees apart" % angle

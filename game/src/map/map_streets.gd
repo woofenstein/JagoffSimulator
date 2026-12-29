@@ -35,12 +35,17 @@ const BESIDE_DEG := 50.0
 ## A street is grown this far at a time, and turns no more than this in one such step.
 const STEP_M := 10.0
 const TURN_DEG := 8.0
+## How many more times at most streets are set out from every line, after the first.
+const SWEEPS := 4
 ## A street runs straight while the field is no further off its direction than this: a bend is not worth so little.
 const HOLD_DEG := 12.0
 ## On level ground it also runs straight where the field is further off than this. A quarter turn of the field
 ## counts for nothing, so no direction is further off than 45 degrees, and one this far off is as near to the next
 ## of the field's four: it is another grid, that of another road, and the street keeps to its own.
 const OTHER_GRID_DEG := 33.0
+const AHEAD_M := 30.0
+## A street leaves a line in the field's direction, if that is no further than this from the right angle.
+const AIM_DEG := 30.0
 const MOST_M := 4000.0
 ## A street stops this far short of what it must keep out of.
 const KEEP_CLEAR_M := 8.0
@@ -212,6 +217,18 @@ class Laying:
 		while next < lines.size():    # every street that is laid is set out from in its turn
 			_branch(next)
 			next += 1
+		# And again from every line, while that adds streets: a street that had nothing to end on the first time
+		# may have now, and a gap that was whole then may have been cut in two unevenly.
+		for again in SWEEPS:
+			var before := lines.size()
+			for i in before:
+				_branch(i)
+			if lines.size() == before:
+				break
+			next = before
+			while next < lines.size():
+				_branch(next)
+				next += 1
 		var out: Array[PackedVector2Array] = []
 		for i in range(seed_count, lines.size()):
 			out.append(_with_junctions(i))
@@ -494,13 +511,24 @@ class Laying:
 				left = -2 if left == -1 else left    # past its first step, no line but the one it met last
 				var wanted := _wanted(way, p)
 				var off := absf(way.angle_to(wanted))
-				if bends or (off > deg_to_rad(HOLD_DEG) and (off < deg_to_rad(OTHER_GRID_DEG) or _hillside(p).z > MapStreetField.FLAT_PCT)):
+				var on_hill := _hillside(p).z > MapStreetField.FLAT_PCT
+				# On level ground it turns only to a direction that still holds farther on: where a road bends
+				# for a moment, or the field swings on to another road's grid, the street keeps to its own.
+				var lasts := on_hill or off < deg_to_rad(OTHER_GRID_DEG)
+				if lasts and not on_hill and not bends:
+					for ahead: int in [1, 2, 3]:
+						var then := way.angle_to(_wanted(way, p + way * AHEAD_M * ahead))
+						if absf(then) >= deg_to_rad(OTHER_GRID_DEG) or then * way.angle_to(wanted) <= 0.0 or absf(then) < deg_to_rad(HOLD_DEG) / 2.0:
+							lasts = false
+				if lasts and (bends or off > deg_to_rad(HOLD_DEG)):
 					bends = off > deg_to_rad(TURN_DEG)
 					way = way.rotated(signf(way.angle_to(wanted)) * deg_to_rad(TURN_DEG)) if bends else wanted
+				else:
+					bends = false
 			steps += 1
 			var clear := 0.5 if steps == 1 else 0.05
 			var q := p + way * STEP_M
-			if ground.most_pct > 0.0 and absf(field.height_at(q) - field.height_at(p)) / STEP_M * 100.0 > ground.most_pct:
+			if ground.most_pct > 0.0 and absf(field.rise((p + q) / 2.0).dot(way)) * 100.0 > ground.most_pct:
 				return _end_free(half, walked, last_m)
 			var crossing := _first_crossing(p, q, clear, false, left)
 			var crossing_m: float = crossing.get("m", INF)
@@ -524,7 +552,7 @@ class Laying:
 					met["own_m"] = half.length() + half.points[half.points.size() - 1].distance_to(met["at"])
 				half.add(met["at"], met["own_m"])
 				half.met.append(met)
-				if met["how"] == ENDS:
+				if met["how"] == ENDS or met.get("stops", false):
 					half.end = JOINED
 					return half
 				p = met["at"]
@@ -615,6 +643,7 @@ class Laying:
 				if other >= seed_count:
 					met["how"] = THEIRS
 					met["side"] = _side(way, -_way_out(other, which))
+					met["stops"] = must_end or _climbs(at, way)    # the two then end on each other
 					return met
 				met["how"] = ENDS
 				met["m"] = 0.0 if which == 1 else _length(other)
@@ -737,6 +766,8 @@ class Laying:
 		var way := _way_out(index, which)
 		if not (_inside(start) or _inside(start + way * EDGE_REACH_M)) or _kept_out(start + way):
 			return
+		if _to_join(index, 0.0 if which == 1 else _length(index)) < JUNCTION_M + SPARE_M:
+			return    # the seed ends just past a junction: a street from its end would make another too near
 		var half := _grow(start, way)
 		if half.end != EMPTY:
 			_commit(index, 0.0 if which == 1 else _length(index), 3, half, Half.new())
@@ -854,6 +885,8 @@ class Laying:
 				return
 			if apart <= SAME_M:
 				mask &= ~join_sides[index][i]
+		if metres <= SAME_M or metres >= _length(index) - SAME_M:
+			return    # from its end a line is carried on, if at all: the line it ends on has its own junctions
 		if metres < JUNCTION_M + SPARE_M or metres > _length(index) - JUNCTION_M - SPARE_M:
 			if _to_join(index, metres) > SAME_M:
 				return
@@ -862,6 +895,10 @@ class Laying:
 		var halves: Array[Half] = [Half.new(), Half.new()]
 		for side: int in [1, 2]:
 			var across := way.orthogonal() if _side(way, way.orthogonal()) == side else -way.orthogonal()
+			# It leaves in the field's direction half a block out, if that is near enough to the right angle.
+			var aim := _wanted(across, start + across * block.y / 2.0)
+			if absf(across.angle_to(aim)) <= deg_to_rad(AIM_DEG):
+				across = aim
 			if mask & side and (_inside(start) or _inside(start + across * EDGE_REACH_M)) and not _kept_out(start + across):
 				halves[side - 1] = _grow(start, across)
 		var sides := (1 if halves[0].end != EMPTY else 0) | (2 if halves[1].end != EMPTY else 0)
