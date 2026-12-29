@@ -750,28 +750,79 @@ func test_the_streets_of_the_known_gaps_are_main_streets_each_on_the_whole_of_it
 		assert_string_starts_with(road["source"], str(GAP_STREETS[id][2]))
 		# Two are carried on by hand from the first point of their rows; the others begin there.
 		var points: PackedVector2Array = road["points_real"]
-		var first := 1 if id in [&"baum_blvd", &"bates_st"] else 0
+		var first: int = {&"baum_blvd": 1, &"bates_st": 2}.get(id, 0)
 		assert_lt(points[first].distance_to(row[0]), 0.5, "%s: metres from the start of its row" % id)
 		assert_lt(points[points.size() - 1].distance_to(row[row.size() - 1]), 0.5, "%s: metres from the end of its row" % id)
 		assert_almost_eq(MapGeo.polyline_length(points.slice(first)), MapGeo.polyline_length(row), 1.0, "%s: metres long" % id)
 		for other: StringName in GAP_STREETS[id][3]:
 			assert_gt(_junctions_of(id, other).size(), 0, "places where %s joins %s" % [id, other])
 
-func test_baum_boulevard_is_carried_on_to_bigelow_boulevard_and_bates_street_to_the_parkway() -> void:
+## Baum Boulevard's row stops short of Bigelow Boulevard, and Bates Street's short of the Parkway East and of Second
+## Avenue beyond it. Each is carried straight on by hand to the line of the road it ends at, and says how far.
+func test_baum_boulevard_is_carried_on_to_bigelow_boulevard_and_bates_street_to_second_avenue() -> void:
 	if not _is_loaded() or _road(&"baum_blvd").is_empty() or _road(&"bates_st").is_empty():
 		return
-	var carried := {&"baum_blvd": [&"bigelow_blvd", 84.0], &"bates_st": [&"parkway_east", 16.0]}
+	# The road it is carried to, the metres, and how many of its points are drawn by hand.
+	var carried := {&"baum_blvd": [&"bigelow_blvd", 84.0, 1], &"bates_st": [&"second_ave", 65.0, 2]}
 	for id: StringName in carried:
 		var points: PackedVector2Array = _road(id)["points_real"]
+		var by_hand: int = carried[id][2]
 		assert_lt(MapGeo.distance_to_polyline(points[0], _road(carried[id][0])["points_real"]), 1.0, "%s: metres from %s to where it starts" % [id, carried[id][0]])
-		assert_almost_eq(points[0].distance_to(points[1]), carried[id][1], 1.0, "%s: metres it is carried on by hand" % id)
+		assert_almost_eq(MapGeo.polyline_length(points.slice(0, by_hand + 1)), carried[id][1], 1.0, "%s: metres it is carried on by hand" % id)
+		assert_lt(MapGeo.distance_to_polyline(points[by_hand], _built.ref.line_real(GAP_STREETS[id][2])), 1.0, "%s: metres from its row to where the hand-drawn piece ends" % id)
 		assert_string_contains(_road(id)["source"], "carried %d m on by hand" % carried[id][1])
 		# Straight on: the hand-drawn piece keeps the way the row sets off.
-		assert_gt((points[1] - points[0]).normalized().dot((points[2] - points[1]).normalized()), 0.999, "%s is carried straight on" % id)
+		for i in by_hand:
+			assert_gt((points[i + 1] - points[i]).normalized().dot((points[by_hand + 1] - points[by_hand]).normalized()), 0.999, "%s is carried straight on" % id)
 		var joins := _junctions_of(id, carried[id][0])
 		assert_eq(joins.size(), 1, "places where %s joins %s" % [id, carried[id][0]])
 		if joins.size() == 1:
 			assert_lt(joins[0]["m"], 1.0, "metres along %s where it joins %s" % [id, carried[id][0]])
+
+## Bates Street crosses the parkway's line on its way down to Second Avenue, and the interchange is at that crossing:
+## a car leaves the parkway there and drives the foot of the street to Second Avenue.
+func test_the_drive_to_west_mifflin_goes_down_the_foot_of_bates_street() -> void:
+	if not _is_loaded() or _road(&"bates_st").is_empty():
+		return
+	var on_the_parkway := _junctions_of(&"bates_st", &"parkway_east")
+	assert_eq(on_the_parkway.size(), 1, "places where Bates Street joins the Parkway East")
+	if on_the_parkway.size() == 1:
+		assert_gt(on_the_parkway[0]["m"], 10.0, "metres from the foot of Bates Street up to the parkway")
+	var on_bates_st := 0.0
+	var roads: Array[StringName] = []
+	for leg in _built.roads.legs(&"downtown_centre", &"west_mifflin_centre"):
+		roads.append(leg.road.id)
+		if leg.road.id == &"bates_st":
+			on_bates_st += absf(leg.to_m - leg.from_m)
+	var at := roads.find(&"bates_st")
+	assert_true(at > 0 and at + 1 < roads.size() and roads[at - 1] == &"parkway_east" and roads[at + 1] == &"second_ave",
+		"Downtown to West Mifflin leaves the parkway by Bates Street for Second Avenue: %s" % ", ".join(roads))
+	if on_the_parkway.size() == 1:
+		assert_almost_eq(on_bates_st, on_the_parkway[0]["m"], 0.5, "metres of Bates Street it drives, from the parkway to the street's foot")
+
+## Where a listed drive is on a road for no length, three roads meet at one corner: the place where the car comes
+## onto that road and the place where it leaves it are the same. Farther apart, the car would step across a gap
+## where no road is drawn.
+## The one known case: Downtown, Grant Street, Second Avenue and the Boulevard of the Allies, where the car steps
+## KNOWN_STEP_M (6.1 m on the map as it is fitted). Round 3 looks at it.
+const KNOWN_STEP := [&"grant_st", &"second_ave", &"blvd_of_the_allies"]
+const KNOWN_STEP_M := 6.1
+
+func test_no_listed_drive_steps_across_a_gap_on_a_road_it_drives_no_length_of() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(_built.data.targets.size(), 12, "drives")
+	for target in _built.data.targets:
+		var legs := _built.roads.legs(target["from"], target["to"], target["kinds"])
+		for i in range(1, legs.size() - 1):
+			if absf(legs[i].to_m - legs[i].from_m) >= 0.1:
+				continue
+			var step := legs[i - 1].road.at(legs[i - 1].to_m).distance_to(legs[i + 1].road.at(legs[i + 1].from_m))
+			var where := "%s: metres from %s to %s, by no length of %s" % [target["to"], legs[i - 1].road.id, legs[i + 1].road.id, legs[i].road.id]
+			if [legs[i - 1].road.id, legs[i].road.id, legs[i + 1].road.id] == KNOWN_STEP:
+				assert_almost_eq(step, KNOWN_STEP_M, 0.5, where)
+			else:
+				assert_lt(step, 1.0, where)
 
 func test_bates_street_has_an_interchange_with_the_parkway_east_at_oakland() -> void:
 	if not _is_loaded() or _road(&"bates_st").is_empty():
