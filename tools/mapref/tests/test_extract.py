@@ -14,6 +14,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 DOWNLOADS = os.path.join(ROOT, "downloads", "mapref")
 TABLE = os.path.join(ROOT, "game", "data", "map", "reference")
 ROAD_LIST = os.path.join(os.path.dirname(HERE), "road_list.json")
+AREAS = os.path.join(ROOT, "game", "data", "map", "areas.json")
+MAP_ROADS = os.path.join(ROOT, "game", "data", "map", "roads.json")
 
 LAT, LON = 40.44, -80.0
 LAT_M = 2 * math.pi * 6371008.8 / 360
@@ -88,6 +90,17 @@ def distance_to_line_m(point, points) -> float:
         t = min(1.0, max(0.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
         best = min(best, math.dist(p, (a[0] + t * dx, a[1] + t * dy)))
     return best
+
+
+def share_on(points, lines, within_m=15, step_m=10) -> float:
+    """The share of the way along (lat, lon) points that lies this near one of the lines."""
+    def near_box(place, some) -> bool:
+        return (min(p[0] for p in some) - 0.001 <= place[0] <= max(p[0] for p in some) + 0.001
+                and min(p[1] for p in some) - 0.001 <= place[1] <= max(p[1] for p in some) + 0.001)
+
+    lines = [some for some in lines if any(near_box(place, some) for place in along(points, 50))]
+    places = along(points, step_m)
+    return sum(any(distance_to_line_m(place, some) <= within_m for some in lines) for place in places) / len(places)
 
 
 def inside(point, ring) -> bool:
@@ -481,6 +494,105 @@ class LaneTest(unittest.TestCase):
         self.assertEqual(long_lane["line"][1], side_lane["line"][0])
 
 
+class PatternTest(unittest.TestCase):
+    """Which way a place's streets run, on made-up streets in a square of a kilometre."""
+
+    SQUARE = [line((0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 0))]
+
+    def test_streets_along_and_across_count_as_one_bearing(self):
+        # 600 m to 12 degrees east of north, 200 m square to it, 200 m to 50 degrees.
+        def run(x, y, bearing, length):
+            turn = math.radians(bearing)
+            return line((x, y), (x + length * math.sin(turn), y + length * math.cos(turn)))
+
+        streets = [run(200, 200, 12, 600), run(400, 500, 102, 200), run(700, 200, 50, 200)]
+        found = extract.pattern(streets, self.SQUARE)
+        self.assertEqual(found["bearing_deg"], 10)  # the steps from 10 to 15 and from 5 to 10 or 15 to 20, the first of them
+        self.assertEqual(found["share"], 0.8)
+        self.assertEqual(found["km"], 1.0)
+
+    def test_the_steps_on_either_side_of_north_are_neighbours(self):
+        streets = [line((100, 0), (100 + 17, 500)), line((300, 0), (300 - 17, 500)), line((500, 100), (800, 400))]
+        found = extract.pattern(streets, self.SQUARE)
+        self.assertEqual(found["bearing_deg"], 0)
+        self.assertAlmostEqual(found["share"], 0.7, delta=0.01)
+
+    def test_only_what_lies_inside_counts_and_a_stretch_filed_twice_counts_once(self):
+        street = line((500, 100), (500, 500), (500, 900), (500, 1300), (900, 1300))
+        found = extract.pattern([street, street[1::-1]], self.SQUARE)
+        self.assertEqual((found["share"], found["km"]), (1.0, 0.8))
+
+    def test_a_place_without_a_street_fails(self):
+        with self.assertRaises(ValueError):
+            extract.pattern([line((2000, 0), (2000, 500))], self.SQUARE)
+
+
+class SelectPinTest(unittest.TestCase):
+    """The one line of a name inside a place: a square of a kilometre with made-up streets."""
+
+    SQUARE = [line((0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 0))]
+
+    def ends(self, *pieces):
+        chosen = extract.select_pin(list(pieces), self.SQUARE, "Main St")
+        return [tuple(round(v) for v in place) for place in metres([(lat, lon) for lon, lat in (chosen[0], chosen[-1])])]
+
+    def test_pieces_no_more_than_60_m_apart_are_one_line(self):
+        self.assertEqual(self.ends(line((100, 500), (400, 500)), line((455, 500), (800, 500))), [(100, 500), (800, 500)])
+
+    def test_pieces_farther_apart_fail_with_both(self):
+        with self.assertRaises(ValueError) as caught:
+            self.ends(line((100, 500), (400, 500)), line((465, 500), (800, 500)))
+        self.assertIn("Main St", str(caught.exception))
+        self.assertEqual(str(caught.exception).count(" m from "), 2)
+
+    def test_the_longest_of_several_lines_is_kept_only_where_the_list_asks_for_it(self):
+        pieces = [line((100, 500), (400, 500)), line((465, 500), (900, 500))]
+        chosen = extract.select_pin(pieces, self.SQUARE, "Main St", longest=True)
+        self.assertEqual(chosen[-1], pieces[1][-1])
+        self.assertAlmostEqual(extract._length_m(chosen), 435, delta=1)
+        with self.assertRaises(ValueError):
+            extract.select_pin(pieces[:1], self.SQUARE, "Main St", longest=True)
+
+    def test_a_street_of_the_same_name_elsewhere_is_left_alone(self):
+        self.assertEqual(self.ends(line((3000, 500), (5000, 500)), line((100, 200), (400, 200))), [(100, 200), (400, 200)])
+
+    def test_another_place_s_street_of_the_name_that_reaches_in_is_left_alone(self):
+        self.assertEqual(self.ends(line((-900, 500), (150, 500)), line((300, 500), (900, 500))), [(300, 500), (900, 500)])
+
+    def test_a_street_that_runs_on_is_cut_at_the_edge(self):
+        (_, start), (_, end) = self.ends(line((500, -700), (500, 300), (500, 600)))
+        self.assertTrue(-extract.PIN_EDGE_M - 1 <= start <= 0, start)
+        self.assertEqual(end, 600)
+
+    def test_a_street_along_the_edge_is_whole_though_it_wavers_over_it(self):
+        self.assertEqual(self.ends(line((100, 5), (300, -10), (500, 5), (700, -10), (900, 5))), [(100, 5), (900, 5)])
+
+    def test_of_two_carriageways_one_is_kept(self):
+        self.assertEqual(self.ends(line((100, 500), (900, 500)), line((890, 520), (120, 520))), [(100, 500), (900, 500)])
+
+    def test_a_name_with_no_line_in_the_place_fails(self):
+        with self.assertRaises(ValueError):
+            self.ends(line((3000, 500), (5000, 500)))
+
+    def test_a_line_that_comes_back_to_itself_fails(self):
+        with self.assertRaises(ValueError):
+            self.ends(line((100, 100), (900, 100), (900, 900), (100, 900), (100, 100)))
+
+
+class ShownNameTest(unittest.TestCase):
+    def test_a_census_name_comes_out_in_full_words(self):
+        for census, shown in (("N Euclid Ave", "North Euclid Avenue"), ("S 18th St", "South 18th Street"),
+                              ("1st Ave", "First Avenue"), ("44th St", "44th Street"), ("Main St", "Main Street"),
+                              ("Fort Duquesne Blvd", "Fort Duquesne Boulevard"), ("E End Ave", "East End Avenue"),
+                              ("Darlington Rd", "Darlington Road"), ("W Circuit Rd", "West Circuit Road"),
+                              ("Overlook Dr", "Overlook Drive"), ("Lappe Ln", "Lappe Lane"), ("Lauer Way", "Lauer Way")):
+            self.assertEqual(extract.shown_name(census), shown)
+
+    def test_an_ending_it_does_not_know_fails(self):
+        with self.assertRaises(ValueError):
+            extract.shown_name("Forsythia Xing")
+
+
 class FurtherPiecesTest(unittest.TestCase):
     def test_every_piece_above_a_twentieth_of_a_square_kilometre_is_kept_largest_first(self):
         def square(x, size):
@@ -504,6 +616,21 @@ ROUND_1_ROWS = {
     "points.json": (22, "6aa7b918fa4675b93b7b537366537cd921695cc5a401400e592ba1541aff17e9"),
     "roads.json": (91, "305869c7edf8c242088071368fae87a479a682917befbed11605f45c1ce917f1"),
     "water.json": (3, "3c01326cecc4c517d09542c379cc33c1038f87d9fa5b499b810d34ab8d33ab6b"),
+}
+
+# What the table held before round 3's side streets: how many rows, and the SHA-256 of them.
+ROWS_BEFORE_THE_SIDE_STREETS = {
+    "neighborhoods.json": (90, "39d815feb63e6019267498ca84b7fc2d3e2dcb343ff7015ac2d83b496eeff179"),
+    "municipalities.json": (53, "590520cd69c8f63a393fd9da62078441a1fc5de96776e0f273ae493820b3b4e8"),
+    "landmarks.json": (9, "d15409d8975cc3a71c71d4c26be0df0d81eee586f212e5d378dc5b5d08cb6858"),
+    "points.json": (27, "ebea2b5a38f49aec5743b84c615af9e9a87e582be4a5f2dfe7cef59fbe26e7c4"),
+    "roads.json": (108, "2d3dd3681d3c621a2fb5c738a3bf4ebf03b3ca7066590a5112ceb43053be0ce5"),
+    "water.json": (3, "3c01326cecc4c517d09542c379cc33c1038f87d9fa5b499b810d34ab8d33ab6b"),
+    "lanes.json": (5, "f8f65b323ff73ccb1aca789dec20f6144e4d06947516ff6dcfd7900b4301f246"),
+}
+HEIGHTS_BEFORE_THE_SIDE_STREETS = {
+    "heights.json": "5b43e1577a4e9613b9173aacc8c7a4665addcbe9a75fdcc3a0fd323e8b32dcdb",
+    "heights.bin": "442b510f92b4ad760308ca6da180671dcfe3e8dec89c9257b402b1e16790b889",
 }
 
 
@@ -670,6 +797,114 @@ class Round3Test(unittest.TestCase):
         crossing = min(along(street), key=lambda place: distance_to_line_m(place, highland))
         self.assertLess(distance_to_line_m(crossing, highland), 2)
         self.assertAlmostEqual(apart_m(crossing, highland[-1]), 43, delta=3)
+
+
+class SideStreetsTest(unittest.TestCase):
+    """The committed patterns and pins: what the side streets are laid from."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROAD_LIST, encoding="utf-8") as f:
+            cls.listed = json.load(f)
+        with open(AREAS, encoding="utf-8") as f:
+            cls.areas = json.load(f)
+        cls.patterns = {item["of"]: item for item in load("patterns.json")["items"]}
+        cls.pins = load("pins.json")["items"]
+        cls.places = {**by_id("neighborhoods.json"), **by_id("municipalities.json"), **by_id("landmarks.json")}
+
+    def test_the_older_rows_are_as_they_were(self):
+        for name, (count, digest) in ROWS_BEFORE_THE_SIDE_STREETS.items():
+            rows = load(name)["items"][:count]
+            self.assertEqual(hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest(), digest, name)
+        for name, digest in HEIGHTS_BEFORE_THE_SIDE_STREETS.items():
+            with open(os.path.join(TABLE, name), "rb") as f:
+                self.assertEqual(hashlib.sha256(f.read()).hexdigest(), digest, name)
+
+    def test_every_member_of_every_area_has_a_pattern(self):
+        members = [member for area in self.areas for member in area["members"]]
+        self.assertEqual(sorted(self.patterns), sorted(members))
+        self.assertEqual(len(members), 102)
+        for of, item in self.patterns.items():
+            self.assertEqual(list(item), ["id", "of", "bearing_deg", "share", "km"], of)
+            self.assertEqual(item["id"], "pt:" + of.split(":", 1)[1])
+            self.assertTrue(0 <= item["bearing_deg"] < 90, of)
+            self.assertTrue(0.1 < item["share"] <= 1, of)
+            self.assertGreater(item["km"], 1, of)
+
+    def test_the_measured_bearings_are_those_of_the_real_streets(self):
+        for of, least, most, least_share, most_share in (("nb:Manchester", 75, 80, 0.9, 1), ("nb:Strip District", 50, 55, 0.8, 1),
+                                                         ("nb:Mount Washington", 0, 90, 0, 0.4)):
+            item = self.patterns[of]
+            self.assertTrue(least <= item["bearing_deg"] <= most, item)
+            self.assertTrue(least_share <= item["share"] < most_share, item)
+
+    def test_a_pin_has_a_name_in_full_words_a_kind_and_a_place(self):
+        self.assertEqual(len({pin["id"] for pin in self.pins}), len(self.pins))
+        abbreviated = {"St", "Ave", "Blvd", "Rd", "Dr", "Ln", "Ct", "Pl", "Ter", "N", "S", "E", "W"}
+        for pin in self.pins:
+            self.assertEqual(list(pin), ["id", "of", "name", "kind", "line"], pin["id"])
+            self.assertTrue(pin["id"].startswith("pin:"), pin["id"])
+            self.assertIn(pin["kind"], ("street", "steps", "drive"), pin["id"])
+            self.assertIn(pin["of"], self.places, pin["id"])
+            self.assertFalse(abbreviated & set(pin["name"].split()), pin["id"])
+
+    def test_a_pin_lies_in_its_area(self):
+        # A street along the border counts, and the outlines of the table are simplified to 15 m.
+        members = {member: area["members"] for area in self.areas for member in area["members"]}
+        for pin in self.pins:
+            outlines = [ring for place in members.get(pin["of"], [pin["of"]])
+                        for ring in [self.places[place]["outline"], *self.places[place].get("more", [])]]
+            for place in along(pin["line"], 20):
+                self.assertTrue(any(inside(place, ring) or distance_to_line_m(place, ring) < 45 for ring in outlines),
+                                f"{pin['id']} at {place}")
+
+    def test_no_pin_lies_on_a_road_of_the_map_or_on_another_pin(self):
+        with open(MAP_ROADS, encoding="utf-8") as f:
+            drawn = [road["points_real"] for road in json.load(f) if road["kind"] != "trail"]
+        streets = [pin for pin in self.pins if pin["kind"] == "street"]
+        for n, pin in enumerate(streets):
+            for others, what in ((drawn, "a road of the map"), ([other["line"] for other in streets[:n]], "another pin")):
+                # A crossing puts 30 m of a pin on the other line.
+                self.assertLess(share_on(pin["line"], others), 0.3, f"{pin['id']} lies on {what}")
+
+    def test_every_listed_street_is_a_pin_in_the_order_of_the_list(self):
+        listed = [(entry["of"], street) for entry in self.listed["pins"] for street in entry["streets"]]
+        streets = [pin for pin in self.pins if pin["kind"] == "street"]
+        self.assertEqual(len(streets), len(listed))
+        for pin, (of, street) in zip(streets, listed):
+            self.assertIn(pin["of"], of)
+            if not isinstance(street, str):
+                self.assertGreater(len(street["why"]), 40, street["names"])
+                self.assertTrue(len(street["names"]) > 1 or street["longest"], street["names"])
+                street = street["names"][0]
+            self.assertEqual(pin["name"], extract.shown_name(street))
+        self.assertEqual([pin["kind"] for pin in self.pins], sorted((pin["kind"] for pin in self.pins),
+                                                                    key=("street", "drive", "steps").index))
+
+    def test_every_area_has_pins_but_not_the_suburbs(self):
+        pinned = {pin["of"] for pin in self.pins if pin["kind"] == "street"}
+        for area in self.areas:
+            self.assertEqual(bool(pinned & set(area["members"])), area["level"] != "suburb", area["id"])
+        self.assertEqual(self.listed["suburbs"],
+                         [member for area in self.areas if area["level"] == "suburb" for member in area["members"]])
+
+    def test_every_street_left_out_has_a_reason_and_is_no_pin(self):
+        for entry in self.listed["pins_left_out"]:
+            self.assertGreater(len(entry["why"]), 40, entry["street"])
+            self.assertNotIn((entry["of"], extract.shown_name(entry["street"])), [(pin["of"], pin["name"]) for pin in self.pins])
+
+    def test_the_drives_are_schenley_park_s(self):
+        drives = [pin for pin in self.pins if pin["kind"] == "drive"]
+        self.assertEqual({pin["of"] for pin in drives}, {"lm:schenley-park"})
+        self.assertEqual([pin["name"] for pin in drives], ["Overlook Drive", "Panther Hollow Road", "East Circuit Road",
+                                                           "West Circuit Road", "Schenley Drive", "Greenfield Road"])
+
+    def test_the_steps_are_60_m_or_longer_and_in_the_city(self):
+        steps = [pin for pin in self.pins if pin["kind"] == "steps"]
+        self.assertEqual(len(steps), 24)
+        for pin in steps:
+            self.assertTrue(pin["of"].startswith("nb:"), pin["id"])
+            self.assertGreaterEqual(length_m(pin["line"]), 59, pin["id"])
 
 
 class CemeteryLanesTest(unittest.TestCase):

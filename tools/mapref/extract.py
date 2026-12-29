@@ -4,8 +4,8 @@
 
 Reads the eight downloads listed in SOURCES.md and road_list.json, and writes the small table of
 real positions and heights that the map is placed from. Every name in the table is the source's
-own. Coordinates are written as [lat, lon]; inside this file points are (lon, lat), as geom and
-shapefile have them.
+own, but for those of pins.json, which are written out in full words. Coordinates are written as
+[lat, lon]; inside this file points are (lon, lat), as geom and shapefile have them.
 """
 import argparse
 import heapq
@@ -40,6 +40,10 @@ OUTLINE_TOLERANCE_M = 15
 FURTHER_PIECE_KM2 = 0.05  # a place's outline beyond its largest ring is kept from this size up
 LANE_REACH_M = 15  # an end or a via of a lane is no farther than this from a street
 TOUCH_M, TOUCH_WITHIN_M = 50, 10  # places touch when they share this much border, this close
+PIN_GAP_M = 60  # pieces of a side street no farther apart than this are one line
+PIN_EDGE_M = 15  # beyond a place's outline a street is still in it: a border often runs down the middle of one
+STEPS_M = 60  # city steps are kept from this length up
+BEARING_STEP_DEG = 5
 MARGIN_M = 2000  # of height grid beyond everything else
 STEP_ARCSEC = 3
 STEPS_PER_DEGREE = 3600 // STEP_ARCSEC
@@ -48,9 +52,17 @@ COUNTY = "003"  # Allegheny, in the Census files
 CITY = "Pittsburgh city"  # its neighborhoods stand for it
 
 STREET = "S1400"  # the Census class of a local street, which is how a cemetery's lanes are filed
+THROUGH_STREET = "S1200"  # the class of a larger one, which a part of a side street may be filed under
+STEPS = "S1720"  # the class of a stairway
 POOL = "H2040"  # the Census class of a lake, pond or reservoir, which is how a dam's pool is filed
 RIVERS = {"Allegheny Riv": "river:allegheny", "Monongahela Riv": "river:monongahela", "Ohio Riv": "river:ohio"}
 KINDS = {"bridge": "bridge", "tunnel": "tunnel", "funicular": "incline"}
+
+DIRECTIONS = {"N": "North", "S": "South", "E": "East", "W": "West"}
+ORDINALS = {"1st": "First", "2nd": "Second", "3rd": "Third", "4th": "Fourth", "5th": "Fifth", "6th": "Sixth",
+            "7th": "Seventh", "8th": "Eighth", "9th": "Ninth"}
+ENDINGS = {"St": "Street", "Ave": "Avenue", "Blvd": "Boulevard", "Rd": "Road", "Dr": "Drive", "Ln": "Lane",
+           "Sq": "Square", "Way": "Way"}
 
 SOURCES = {
     "neighborhoods": "City of Pittsburgh neighborhoods, from the Western Pennsylvania Regional Data Center "
@@ -485,6 +497,174 @@ def unnamed_streets(downloads: str) -> list:
             if row["attrs"]["MTFCC"] == STREET and not row["attrs"]["FULLNAME"] for part in row["parts"]]
 
 
+def shown_name(census_name: str) -> str:
+    """A street's Census name in full words, as the map writes them: "S 18th St" is South 18th Street and
+    "1st Ave" First Avenue. An ending that ENDINGS does not hold raises ValueError."""
+    *words, ending = census_name.split()
+    if ending not in ENDINGS or not words:
+        raise ValueError(f"{census_name!r} does not end in one of {sorted(ENDINGS)}")
+    if len(words) > 1:
+        words[0] = DIRECTIONS.get(words[0], words[0])
+    return " ".join([ORDINALS.get(word, word) for word in words] + [ENDINGS[ending]])
+
+
+def pattern(streets: list, rings: list) -> dict:
+    """{"bearing_deg", "share", "km"} of the streets inside the rings.
+
+    The bearing, from 0 up to 90 degrees east of north, is the one that most of their length runs
+    along or across: the middle of the two neighbouring steps of BEARING_STEP_DEG that hold the most.
+    The share is what the two hold of the whole.
+    """
+    west, south, east, north = _box(rings)
+    steps = [0.0] * (90 // BEARING_STEP_DEG)
+    stretches = dict.fromkeys((min(p, q), max(p, q)) for street in streets for p, q in zip(street, street[1:]))
+    for a, b in stretches:  # each once, however many names it is filed under
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        if (a == b or not (west <= middle[0] <= east and south <= middle[1] <= north)
+                or not any(_inside(middle, ring) for ring in rings)):
+            continue
+        p, q = _flat([a, b], middle[1])
+        bearing = math.degrees(math.atan2(q[0] - p[0], q[1] - p[1])) % 90
+        steps[int(bearing // BEARING_STEP_DEG) % len(steps)] += math.dist(p, q)
+    whole = sum(steps)
+    if not whole:
+        raise ValueError("there is no street inside the outline")
+    pairs = [steps[i] + steps[(i + 1) % len(steps)] for i in range(len(steps))]
+    most = max(range(len(steps)), key=lambda i: round(pairs[i], 3))
+    return {"bearing_deg": (most + 1) * BEARING_STEP_DEG % 90, "share": round(pairs[most] / whole, 2),
+            "km": round(whole / 1000, 1)}
+
+
+def patterns(street_rows: list, places: dict) -> list:
+    """Items for patterns.json: one for each place, id -> its rings."""
+    streets = [(part, _box([part])) for row in street_rows if row["attrs"]["MTFCC"] == STREET for part in row["parts"]]
+    items = []
+    for place, rings in places.items():
+        west, south, east, north = _box(rings)
+        near = [street for street, box in streets
+                if box[0] <= east and box[2] >= west and box[1] <= north and box[3] >= south]
+        items.append({"id": "pt:" + place.split(":", 1)[1], "of": place, **pattern(near, rings)})
+    return items
+
+
+def select_pin(pieces: list, rings: list, label: str, longest=False) -> list:
+    """The one line of a name inside a place, cut where it leaves it. The pieces are every one filed
+    under the name, county-wide, so another street of the name elsewhere is among them.
+
+    A record that closes on itself, such as a loop to turn round in, is no part of the line. The others
+    are joined over gaps of up to PIN_GAP_M, and each line that comes out is cut to the place.
+    The longest cut is kept. Another carriageway of it is dropped, and so is a line that lies for the
+    most part in some other place, if the kept one does not. Whatever else is left raises ValueError with
+    every candidate, unless 'longest' says that the longest is wanted all the same, which in turn
+    raises where nothing is left. So do a name without a line in the place and a line that comes back
+    to itself.
+    """
+    pieces, _ = _one_side_of_each_island(_counted_once([piece for piece in pieces if piece[0] != piece[-1]]))
+    found = []  # (the cut, whether most of its line is in the place)
+    for chain in geom.join_pieces(pieces, PIN_GAP_M):
+        cuts = [cut for cut in _cuts(chain, rings) if _length_m(cut) > PIN_GAP_M]
+        inside = sum(map(_length_m, cuts)) >= _length_m(chain) / 2
+        found += [(cut, inside) for cut in cuts]
+    if not found:
+        raise ValueError(f"{label}: no line of that name in the place")
+    kept, mostly_inside = max(found, key=lambda cut: _length_m(cut[0]))
+    beside = _Beside(kept)
+    others = [cut for cut, inside in found
+              if cut is not kept and (inside or not mostly_inside) and not beside.runs_along(cut)]
+    if longest and not others:
+        raise ValueError(f"{label}: one line in the place, so there is no longest to choose: {_described(kept)}")
+    if others and not longest:
+        raise ValueError(f"{label}: {len(others) + 1} lines in the place that do not join: "
+                         + "; ".join(_described(cut) for cut in [kept] + others))
+    if _turning_point(kept) is not None:
+        raise ValueError(f"{label}: the line comes back to itself: {_described(kept)}")
+    return kept
+
+
+def _cuts(line: list, rings: list) -> list:
+    """The stretches of a line inside the rings or within PIN_EDGE_M of them. One that leaves for no more
+    than PIN_GAP_M before it comes back is not cut there."""
+    margin = 0.001  # of a degree: more than PIN_EDGE_M either way
+    west, south, east, north = _box(rings)
+
+    def is_in(point) -> bool:
+        return (west - margin <= point[0] <= east + margin and south - margin <= point[1] <= north + margin
+                and any(_inside(point, ring) or _distance_m(point, ring) <= PIN_EDGE_M for ring in rings))
+
+    places = [place for _, place in _spots(line, 0.00005)]  # degrees: about 5 m
+    runs = []  # [first index, last index] of places
+    for i, place in enumerate(places):
+        if not is_in(place):
+            continue
+        if runs and (runs[-1][1] == i - 1 or _length_m(places[runs[-1][1]:i + 1]) <= PIN_GAP_M):
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    return [places[first:last + 1] for first, last in runs if last > first]
+
+
+def pins(street_rows: list, places: dict, listed: list, kind: str) -> list:
+    """Items for pins.json of the listed streets: each entry of the list has 'of', the places that
+    its 'streets' lie in, and a pin is filed under the one of them that holds most of it. A street is its
+    Census name, or {"names", "why"} with every spelling it is filed under, the one to show first,
+    and "longest" where its pieces do not make one line and the longest of them is wanted."""
+    pieces = {}
+    for row in street_rows:
+        if row["attrs"]["MTFCC"] in (STREET, THROUGH_STREET):
+            pieces.setdefault(row["attrs"]["FULLNAME"], []).extend(row["parts"])
+    items = []
+    for entry in listed:
+        rings = [ring for place in entry["of"] for ring in places[place]]
+        for street in entry["streets"]:
+            settled = {"names": [street]} if isinstance(street, str) else street
+            names = settled["names"]
+            line = select_pin([piece for name in names for piece in pieces.get(name, [])], rings,
+                              f"{' / '.join(names)}, {entry['of'][0]}", settled.get("longest", False))
+            spots = [spot for _, spot in _spots(line, 0.0002)]
+            most = max(entry["of"], key=lambda place: sum(any(_inside(spot, ring) for ring in places[place])
+                                                          for spot in spots))
+            items.append(_pin(most, shown_name(names[0]), kind, line))
+    return items
+
+
+def steps(street_rows: list, hoods: dict) -> list:
+    """Items for pins.json: every named stairway of STEPS_M or longer whose middle is in a neighborhood."""
+    items = []
+    times = {}
+    for row in street_rows:
+        if row["attrs"]["MTFCC"] != STEPS or not row["attrs"]["FULLNAME"]:
+            continue
+        for part in row["parts"]:
+            middle = _middle(part)
+            hood = next((hood for hood, rings in hoods.items() if any(_inside(middle, ring) for ring in rings)), None)
+            if hood is None or _length_m(part) < STEPS_M:
+                continue
+            item = _pin(hood, shown_name(row["attrs"]["FULLNAME"]), "steps", part)
+            item["id"] += "-steps"
+            times[item["id"]] = times.get(item["id"], 0) + 1
+            if times[item["id"]] > 1:
+                item["id"] += f"-{times[item['id']]}"
+            items.append(item)
+    return items
+
+
+def _pin(of: str, name: str, kind: str, line: list) -> dict:
+    return {"id": f"pin:{_slug(of.split(':', 1)[1])}-{_slug(name)}", "of": of, "name": name, "kind": kind,
+            "line": _latlon(geom.simplify(line, ROAD_TOLERANCE_M))}
+
+
+def _middle(line: list) -> tuple:
+    """The place half-way along a line, to within a few metres."""
+    spots = _spots(line, 0.00005)
+    return min(spots, key=lambda spot: abs(spot[0] - spots[-1][0] / 2))[1]
+
+
+def _box(rings: list) -> tuple:
+    """(west, south, east, north) of all the rings together."""
+    lons, lats = zip(*(point for ring in rings for point in ring))
+    return min(lons), min(lats), max(lons), max(lats)
+
+
 def lanes(streets: list, outlines: dict, listed: list) -> list:
     """Items for lanes.json, simplified with every point kept where another lane of the list ends."""
     lines = [lane(streets, outlines[entry["within"]], entry) for entry in listed]
@@ -624,29 +804,39 @@ def _boxes_meet(ring: list, other: list) -> bool:
             and min(p[1] for p in other) - margin <= max(p[1] for p in ring))
 
 
-def neighborhoods(downloads: str) -> list:
+def neighborhood_rings(downloads: str) -> dict:
+    """Name -> rings of each neighborhood, unsimplified and in the file's order."""
     with open(os.path.join(downloads, "neighborhoods", "neighborhoods.geojson"), encoding="utf-8") as f:
         features = json.load(f)["features"]
-    named = []
+    rings = {}
     for feature in features:
         shape = feature["geometry"]
         polygons = shape["coordinates"] if shape["type"] == "MultiPolygon" else [shape["coordinates"]]
-        name = feature["properties"]["hood"]
         # A polygon's first ring is its outside; none of these has a hole.
-        named.append((name, name, [[(lon, lat) for lon, lat, *_ in polygon[0]] for polygon in polygons]))
-    return _places(named, "nb:")
+        rings[feature["properties"]["hood"]] = [[(lon, lat) for lon, lat, *_ in polygon[0]] for polygon in polygons]
+    return rings
 
 
-def municipalities(downloads: str, wanted_names: list, lines: list, spots: list) -> list:
-    """The county's boroughs and townships that are asked for by name, that a line passes through,
-    or that hold one of the spots."""
+def neighborhoods(rings: dict) -> list:
+    return _places([(name, name, some) for name, some in rings.items()], "nb:")
+
+
+def municipality_rings(downloads: str) -> list:
+    """(id name, name in full, rings without holes) of each borough and township of the county."""
     rows = [row for row in _census(downloads, "tiger_cousub", "tl_2026_42_cousub")
             if row["attrs"]["COUNTYFP"] == COUNTY and row["attrs"]["NAMELSAD"] != CITY]
-    known = [row["attrs"]["NAMELSAD"] for row in rows]
-    missing = sorted(set(wanted_names) - set(known))
+    short = [row["attrs"]["NAME"] for row in rows]
+    # Two places of the county can share a short name (Baldwin borough and Baldwin township).
+    return [(row["attrs"]["NAME"] if short.count(row["attrs"]["NAME"]) == 1 else row["attrs"]["NAMELSAD"],
+             row["attrs"]["NAMELSAD"], [ring for ring in row["parts"] if _signed_area(ring) < 0]) for row in rows]
+
+
+def municipalities(named: list, wanted_names: list, lines: list, spots: list) -> list:
+    """The county's boroughs and townships that are asked for by name, that a line passes through,
+    or that hold one of the spots."""
+    missing = sorted(set(wanted_names) - {name for _, name, _ in named})
     if missing:
         raise ValueError(f"no municipality of the county is called {missing}")
-    short = [row["attrs"]["NAME"] for row in rows]
     probes = [place for line in lines for _, place in _spots(line, 0.0005)] + list(spots)  # degrees: about 50 m
 
     def wanted(name, ring) -> bool:
@@ -655,9 +845,6 @@ def municipalities(downloads: str, wanted_names: list, lines: list, spots: list)
         return name in wanted_names or any(west <= lon <= east and south <= lat <= north
                                            and _inside((lon, lat), ring) for lon, lat in probes)
 
-    # Two places of the county can share a short name (Baldwin borough and Baldwin township).
-    named = [(row["attrs"]["NAME"] if short.count(row["attrs"]["NAME"]) == 1 else row["attrs"]["NAMELSAD"],
-              row["attrs"]["NAMELSAD"], [ring for ring in row["parts"] if _signed_area(ring) < 0]) for row in rows]
     return _places(named, "mu:", wanted)
 
 
@@ -830,11 +1017,20 @@ def main() -> int:
     landmark_items, grounds = landmarks(args.downloads, listed["landmarks"])
     landmark_items += basins(args.downloads, listed["basins"])
     lane_items = lanes(unnamed_streets(args.downloads), grounds, listed["lanes"])
-    hood_items = neighborhoods(args.downloads)
+    hoods = neighborhood_rings(args.downloads)
+    hood_items = neighborhoods(hoods)
     town_lines = [lines["road:" + entry["slug"]] for entry in listed["roads"] if "brings_no_places" not in entry]
-    town_items = municipalities(args.downloads, listed["municipalities"], town_lines,
+    towns = municipality_rings(args.downloads)
+    town_items = municipalities(towns, listed["municipalities"], town_lines,
                                 [(item["centroid"][1], item["centroid"][0]) for item in landmark_items])
     river_items = water(args.downloads)
+    street_rows = _census(args.downloads, "tiger_roads", "tl_2026_42003_roads")
+    city = {"nb:" + name: rings for name, rings in hoods.items()}
+    town_rings = {"mu:" + name: rings for name, _, rings in towns}
+    pattern_items = patterns(street_rows, {**city, **{town: town_rings[town] for town in listed["suburbs"]}})
+    pin_items = pins(street_rows, city, listed["pins"], "street")
+    pin_items += pins(street_rows, {ground: [ring] for ground, ring in grounds.items()}, listed["drives"], "drive")
+    pin_items += steps(street_rows, city)
 
     covered = [p for item in hood_items + town_items + landmark_items for p in item["outline"]]
     covered += [p for item in hood_items + town_items for ring in item.get("more", []) for p in ring]
@@ -851,6 +1047,8 @@ def main() -> int:
     _write(args.out, "lanes.json", lane_items, SOURCES["census"])
     _write(args.out, "points.json", point_items, SOURCES["wikidata"])
     _write(args.out, "landmarks.json", landmark_items, SOURCES["census"])
+    _write(args.out, "patterns.json", pattern_items, SOURCES["census"])
+    _write(args.out, "pins.json", pin_items, SOURCES["census"])
     with open(os.path.join(args.out, "heights.json"), "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(about) + "\n")
     with open(os.path.join(args.out, "heights.bin"), "wb") as f:
@@ -862,7 +1060,8 @@ def main() -> int:
     for name, count in (("neighborhoods.json", len(hood_items)), ("municipalities.json", len(town_items)),
                         ("water.json", len(river_items)), ("roads.json", len(road_items)),
                         ("lanes.json", len(lane_items)), ("points.json", len(point_items)),
-                        ("landmarks.json", len(landmark_items)),
+                        ("landmarks.json", len(landmark_items)), ("patterns.json", len(pattern_items)),
+                        ("pins.json", len(pin_items)),
                         ("heights.json", 1), ("heights.bin", about["cols"] * about["rows"])):
         size = os.path.getsize(os.path.join(args.out, name))
         total += size
