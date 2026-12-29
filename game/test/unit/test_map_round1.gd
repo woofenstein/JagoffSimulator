@@ -497,12 +497,40 @@ func test_every_link_of_a5_is_listed() -> void:
 ## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
 ## row's, or another row's that the source names. What was drawn by hand is said in metres, and no more than that is
 ## off the rows.
+## The roads that are drawn by hand, each by a ruling, where the reference has no line. Every other road is on rows
+## of the reference.
+const HAND_ROADS: Array[StringName] = [&"squirrel_hill_ramp"]
+
+## A road drawn by hand is a ramp under 60 m (real) that runs from a road's row of the reference to a parkway's line,
+## and its source gives its length.
+func _assert_is_a_short_ramp_drawn_by_hand(road: Dictionary) -> void:
+	var id: StringName = road["id"]
+	var source: String = road["source"]
+	var points: PackedVector2Array = road["points_real"]
+	var length := MapGeo.polyline_length(points)
+	assert_eq(road["kind"], &"ramp", "%s: its kind" % id)
+	assert_true(source.begins_with("hand:"), "%s: its source says it is drawn by hand: %s" % [id, source])
+	assert_lt(length, 60.0, "%s: metres of a ramp drawn by hand" % id)
+	var said := RegEx.create_from_string("(\\d+) m\\b").search(source)
+	assert_not_null(said, "%s: its source gives its length: %s" % [id, source])
+	if said != null:
+		assert_almost_eq(said.get_string(1).to_float(), length, 1.5, "%s: the metres its source gives" % id)
+	var on_a_row := false
+	for row in _built.ref.ids("road:"):
+		on_a_row = on_a_row or MapGeo.distance_to_polyline(points[0], _built.ref.line_real(row)) < 1.0
+	assert_true(on_a_row, "%s: its first point is on a road's row of the reference" % id)
+	var on_a_parkway := false
+	for other in _built.data.roads:
+		on_a_parkway = on_a_parkway or (other["kind"] == &"parkway" and MapGeo.distance_to_polyline(points[points.size() - 1], other["points_real"]) < 1.0)
+	assert_true(on_a_parkway, "%s: its last point is on a parkway's line" % id)
+
 func test_every_road_names_its_reference_line() -> void:
 	if not _is_loaded():
 		return
 	assert_gt(_built.data.roads.size(), 60, "roads")
 	var row := RegEx.create_from_string("(road|lane):[a-z0-9-]+")
 	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
+	var by_hand_roads := 0
 	for road in _built.data.roads:
 		var source: String = road["source"]
 		var lines: Array[PackedVector2Array] = []
@@ -511,9 +539,9 @@ func test_every_road_names_its_reference_line() -> void:
 			if _built.ref.has(StringName(found.get_string())):
 				lines.append(_built.ref.line_real(StringName(found.get_string())))
 		var points: PackedVector2Array = road["points_real"]
-		# A ramp may be drawn by hand where the reference has no line for it, and then it is a short one.
-		if road["kind"] == &"ramp" and source.begins_with("hand:"):
-			assert_lt(MapGeo.polyline_length(points), 60.0, "%s: metres of a ramp drawn by hand" % road["id"])
+		if road["id"] in HAND_ROADS:
+			by_hand_roads += 1
+			_assert_is_a_short_ramp_drawn_by_hand(road)
 			continue
 		assert_true((source.begins_with("road:") or source.begins_with("lane:")) and not lines.is_empty(),
 			"%s: its source begins with a road or a lane of the reference: %s" % [road["id"], source])
@@ -529,6 +557,7 @@ func test_every_road_names_its_reference_line() -> void:
 			if not is_on:
 				off += points[i].distance_to(points[i + 1])
 		assert_almost_eq(off, allowed, 1.5, "%s: metres of its line that are not on the rows it names: %s" % [road["id"], source])
+	assert_eq(by_hand_roads, HAND_ROADS.size(), "roads of the list of those drawn by hand that are in the map")
 
 func test_every_live_check_passes_or_is_a_listed_exception() -> void:
 	if not _is_loaded():

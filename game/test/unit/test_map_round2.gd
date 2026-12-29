@@ -835,7 +835,7 @@ func test_a_car_leaves_the_parkway_east_for_beechwood_boulevard_at_squirrel_hill
 		return
 	var off := _way(&"downtown_centre", &"on_beechwood_blvd_east_of_the_ramp")
 	var at := off.find(&"squirrel_hill_ramp")
-	assert_true(at > 0 and off[at - 1] == &"parkway_east" and off[at + 1] == &"beechwood_blvd" and at + 2 == off.size(),
+	assert_true(at > 0 and at + 2 == off.size() and off[at - 1] == &"parkway_east" and off[at + 1] == &"beechwood_blvd",
 		"from Downtown it is off the parkway by the ramp onto Beechwood Boulevard: %s" % ", ".join(off))
 	var on := _way(&"on_beechwood_blvd_east_of_the_ramp", &"downtown_centre")
 	assert_eq(on.slice(0, 3), [&"beechwood_blvd", &"squirrel_hill_ramp", &"parkway_east"] as Array[StringName], "and back on: %s" % ", ".join(on))

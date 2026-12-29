@@ -122,6 +122,18 @@ function addOneOfEach(data) {
 // The middle of that map's first place, moved by so many metres.
 const besideFirst = (page, x, y) => page.run("stops[0].at").map((figure, i) => figure + [x, y][i]);
 
+// Leaves a note at each spot, given in metres from the first place, and holds what each says it is near.
+function assertNotesSayWhere(page, wanted) {
+	wanted.forEach(([at, words], i) => {
+		const [x, y] = besideFirst(page, ...at);
+		page.look(x, y, 0.5);
+		page.click(...page.run(`toScreen(${x}, ${y})`), { shiftKey: true });
+		page.press("note-done");
+		const where = page.elements["notes-list"].children[i].children[0].children[2].textContent;
+		assert(where.endsWith(", near " + words), `${where}, not ${words}`);
+	});
+}
+
 function setLayers(page, names, isOn) {
 	for (const name of names) page.elements["layer-" + name].checked = isOn;
 	page.fire("layers", "change");
@@ -406,14 +418,7 @@ const checks = {
 		const wanted = [[[500, 150], "the Try Reservoir"], [[500, 215], "the Try Reservoir"], [[500, 231], "the Try Reservoir"], [[500, 265], NEW_NAMES.park],
 			[[250, 400], NEW_NAMES.park], [[700, 500], "The Try Zoo"],
 			[[-400, 250], "Try Cemetery"], [[300, -200], NEW_NAMES.landmark], [[330, -230], NEW_NAMES.landmark], [[-500, 730], "the Try Trail"], [[4, 3], first]];
-		wanted.forEach(([at, words], i) => {
-			const [x, y] = besideFirst(page, ...at);
-			page.look(x, y, 0.5);
-			page.click(...page.run(`toScreen(${x}, ${y})`), { shiftKey: true });
-			page.press("note-done");
-			const where = page.elements["notes-list"].children[i].children[0].children[2].textContent;
-			assert(where.endsWith(", near " + words), `${where}, not ${words}`);
-		});
+		assertNotesSayWhere(page, wanted);
 	},
 	"a note on a reservoir in a park says so, unless a place is within 25 m": () => {
 		const entrance = "Try Entrance";
@@ -428,14 +433,7 @@ const checks = {
 		} });
 		const wanted = [[[500, 185], "the Try Reservoir"], [[500, 191], entrance], [[500, 160], "the Try Reservoir"], [[500, 260], entrance],
 			[[500, 280], NEW_NAMES.park], [[700, 500], "The Try Zoo"]];
-		wanted.forEach(([at, words], i) => {
-			const [x, y] = besideFirst(page, ...at);
-			page.look(x, y, 0.5);
-			page.click(...page.run(`toScreen(${x}, ${y})`), { shiftKey: true });
-			page.press("note-done");
-			const where = page.elements["notes-list"].children[i].children[0].children[2].textContent;
-			assert(where.endsWith(", near " + words), `${where}, not ${words}`);
-		});
+		assertNotesSayWhere(page, wanted);
 	},
 	"the legend explains the marks that are on the map, and no others": () => {
 		const kinds = ["park", "zoo", "cemetery", "basin", "footprint", "trail"];
