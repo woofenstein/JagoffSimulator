@@ -664,7 +664,7 @@ func test_note_5_rialto_street_is_the_steepest_road_on_the_map() -> void:
 
 ## Between the bridge and the hill the two streets meet at Route 28, where the join is an interchange, so a drive may
 ## count a few metres of Route 28 between them.
-func test_note_5_a_car_from_downtown_reaches_troy_hill_over_the_bridge() -> void:
+func test_note_5_a_car_from_penn_avenue_reaches_troy_hill_over_the_bridge() -> void:
 	if not _is_loaded() or _road(&"rialto_st").is_empty() or _road(&"thirty_first_st").is_empty():
 		return
 	assert_true(is_finite(_probed.roads.drive_time(&"downtown_centre", &"on_penn_ave_west_of_thirty_first_st")), "there is a way from Downtown to Penn Avenue by 31st Street")
@@ -714,7 +714,7 @@ func test_the_10th_street_bridge_lands_on_both_banks_and_joins_a_street_on_each(
 		[&"second_ave", &"south_tenth_st", &"carson_st"] as Array[StringName], "and back")
 	assert_eq(_junctions_of(&"south_tenth_st", &"parkway_east").size(), 0, "it goes over the Parkway East and does not join it")
 
-func test_ohio_river_boulevard_runs_from_the_west_end_bridge_to_the_edge_of_the_city() -> void:
+func test_ohio_river_boulevard_runs_from_the_west_end_bridge_out_towards_the_edge_of_the_city() -> void:
 	if not _is_loaded():
 		return
 	var road := _road(&"ohio_river_blvd")
