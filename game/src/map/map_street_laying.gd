@@ -921,12 +921,16 @@ func _branch(index: int) -> void:
 	for i: int in by_place:
 		var outside := _set_out(index, places[i], masks[i])
 		# Opposite a street of a neighbor that ends just past the corner of the ground, the ground's own street
-		# would run outside it. It is set out as near along the line as junctions may be, where that is in the ground.
+		# would start outside it. One is set out as near along the line as junctions may be: farther along it,
+		# or else nearer its start. _set_out() judges that place as it does any other.
 		if i < opposite and outside != 0:
 			for shift: float in [JUNCTION_M + SPARE_M + 0.5, -(JUNCTION_M + SPARE_M + 0.5)]:
 				var metres := places[i] + shift
+				var before := lines.size()
 				if metres > 0.0 and metres < length:
 					_set_out(index, metres, outside)
+				if lines.size() > before:
+					break
 
 func _want(places: PackedFloat32Array, masks: PackedByteArray, metres: float, side: int) -> void:
 	for i in places.size():
