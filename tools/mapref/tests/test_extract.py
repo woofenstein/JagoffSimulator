@@ -4,6 +4,7 @@ import json
 import math
 import os
 import struct
+import tempfile
 import unittest
 
 import extract
@@ -593,6 +594,41 @@ class SelectPinTest(unittest.TestCase):
     def test_a_line_that_comes_back_to_itself_fails(self):
         with self.assertRaises(ValueError):
             self.ends(line((100, 100), (900, 100), (900, 900), (100, 900), (100, 100)))
+
+
+class PinRowsTest(unittest.TestCase):
+    """The rows of pins.json from made-up records, in two places side by side, each a square of a kilometre."""
+
+    PLACES = {"nb:West End": [line((0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 0))],
+              "nb:East End": [line((1000, 0), (2000, 0), (2000, 1000), (1000, 1000), (1000, 0))]}
+
+    def row(self, name, kind, *points):
+        return {"attrs": {"FULLNAME": name, "MTFCC": kind}, "parts": [line(*points)]}
+
+    def test_steps_are_kept_from_60_m_up_with_a_name_and_in_the_city(self):
+        rows = [self.row("Short St", "S1720", (100, 100), (100, 159)), self.row("Long St", "S1720", (200, 100), (200, 161)),
+                self.row("", "S1720", (300, 100), (300, 200)), self.row("Far St", "S1720", (5000, 100), (5000, 200)),
+                self.row("Street St", "S1400", (400, 100), (400, 200))]
+        found = extract.steps(rows, self.PLACES)
+        self.assertEqual([(pin["id"], pin["of"], pin["name"], pin["kind"]) for pin in found],
+                         [("pin:west-end-long-street-steps", "nb:West End", "Long Street", "steps")])
+        self.assertAlmostEqual(length_m(found[0]["line"]), 61, delta=0.5)
+
+    def test_steps_of_one_name_in_one_place_are_told_apart_by_a_number(self):
+        rows = [self.row("Hill St", "S1720", (x, 100), (x, 200)) for x in (100, 1100, 300)]
+        self.assertEqual([pin["id"] for pin in extract.steps(rows, self.PLACES)],
+                         ["pin:west-end-hill-street-steps", "pin:east-end-hill-street-steps", "pin:west-end-hill-street-steps-2"])
+
+    def test_a_pin_is_filed_under_the_place_that_holds_most_of_it(self):
+        rows = [self.row("Main St", "S1400", (700, 500), (1900, 500)), self.row("Oak St", "S1200", (200, 300), (1100, 300))]
+        found = extract.pins(rows, self.PLACES, [{"of": list(self.PLACES), "streets": ["Main St", "Oak St"]}], "street")
+        self.assertEqual([(pin["id"], pin["of"], pin["kind"]) for pin in found],
+                         [("pin:east-end-main-street", "nb:East End", "street"), ("pin:west-end-oak-street", "nb:West End", "street")])
+
+    def test_steps_of_a_street_s_name_are_no_part_of_its_pin(self):
+        rows = [self.row("Main St", "S1400", (100, 500), (500, 500)), self.row("Main St", "S1720", (500, 500), (700, 500))]
+        found, = extract.pins(rows, self.PLACES, [{"of": ["nb:West End"], "streets": ["Main St"]}], "street")
+        self.assertAlmostEqual(length_m(found["line"]), 400, delta=1)
 
 
 class ShownNameTest(unittest.TestCase):
@@ -1228,6 +1264,22 @@ class DownloadsTest(unittest.TestCase):
         _, outlines = extract.landmarks(DOWNLOADS, self.listed["landmarks"])
         again = extract.lanes(extract.unnamed_streets(DOWNLOADS), outlines, self.listed["lanes"])
         self.assertEqual(again, list(table.values()))
+
+    def test_the_patterns_and_pins_come_out_again_to_the_byte(self):
+        rows = extract._census(DOWNLOADS, "tiger_roads", "tl_2026_42003_roads")
+        city = {"nb:" + name: rings for name, rings in extract.neighborhood_rings(DOWNLOADS).items()}
+        towns = {"mu:" + name: rings for name, _, rings in extract.municipality_rings(DOWNLOADS)}
+        _, outlines = extract.landmarks(DOWNLOADS, self.listed["landmarks"])
+        patterns = extract.patterns(rows, {**city, **{town: towns[town] for town in self.listed["suburbs"]}})
+        pins = extract.pins(rows, city, self.listed["pins"], "street")
+        pins += extract.pins(rows, {ground: [ring] for ground, ring in outlines.items()}, self.listed["drives"], "drive")
+        pins += extract.steps(rows, city)
+        with tempfile.TemporaryDirectory() as out:
+            for name, items in (("patterns.json", patterns), ("pins.json", pins)):
+                self.assertEqual(items, load(name)["items"], name)
+                extract._write(out, name, items, extract.SOURCES["census"])
+                with open(os.path.join(out, name), "rb") as again, open(os.path.join(TABLE, name), "rb") as committed:
+                    self.assertEqual(again.read(), committed.read(), name)
 
     def test_a_name_that_matches_two_separate_roads_fails_with_both(self):
         everywhere = [p for pieces in self.pieces.values() for piece in pieces for p in piece]

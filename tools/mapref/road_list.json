@@ -14,7 +14,7 @@
   "lanes: ways along the streets without a name inside the outline 'within', for lanes.json: the shortest from 'from' to 'to' by way of the points of 'via', each [lat, lon] and within 15 m of such a street. No lane passes one place twice, so a loop is two entries or more. A gate is where such a street meets a named street outside.",
   "suburbs: the ids of the municipalities that get a row in patterns.json; every neighborhood gets one. They are the suburbs of the map file's areas, and a test holds them to it.",
   "pins: the real side streets drawn by name, for pins.json, in order of preference. 'of' is the neighborhoods of one area of the map, and 'streets' are FULLNAME values of the Census roads file, classes S1200 and S1400, whose line is looked for inside those outlines only: a name can be several streets of the county. The first 14 entries are the round 3 plan's. The rest are each neighborhood's two longest named streets that the map does not draw, measured on 2026-12-29: no Way, busway, tunnel, bridge, ramp or route number, none with a quarter or more of its line within 15 m of a road of the map or of a pin before it. A street that needs a word more is given as {'names', 'why'}: more than one name where it is filed under more than one spelling, 'longest' where it is several lines inside the outlines, which do not join over 60 m, and the longest is the pin.",
-  "pins_left_out: streets that were looked at for 'pins' and are not used, each with the reason. Nothing reads them but a test.",
+  "pins_left_out: streets that were looked at for 'pins' and are not used, each with the reason. Nothing reads them but a test. One more is not listed: the longest street of Terrace Village is left out for its name, and the two after it are the pins.",
   "drives: the park drives of pins.json, listed as the pins are; 'of' is a landmark's id."
  ],
  "roads": [
@@ -1206,7 +1206,7 @@
   {"of": ["nb:Arlington"], "streets": ["Parkwood Rd", "Spring St"]},
   {"of": ["nb:Arlington Heights"], "streets": ["Devlin St", "Syrian St"]},
   {"of": ["nb:St. Clair"], "streets": [
-   {"names": ["Becks Run Rd"], "longest": true, "why": "In its neighborhood it is two pieces 52 m apart: 1123 m, which is kept, and 180 m, which is not."},
+   {"names": ["Becks Run Rd"], "longest": true, "why": "The road forks where it leaves its neighborhood: 1123 m, which is kept, and a leg of 180 m that starts on it, which is not."},
    "Mountain Ave"
   ]},
   {"of": ["nb:Mt. Oliver"], "streets": ["Otillia St", "Saint Joseph St"]},
@@ -1240,7 +1240,6 @@
   {"of": ["nb:Hays"], "streets": ["Baldwin Rd", "W Agnew Rd"]}
  ],
  "pins_left_out": [
-  {"of": "nb:Terrace Village", "street": "Bentley Dr", "why": "997 m, the longest of its neighborhood. The name is also that of a make of car."},
   {"of": "nb:Perry North", "street": "Riverview Ave", "why": "Most of it is a loop of 3.4 km in Riverview Park, which is no line. The 721 m of street left are shorter than the two streets listed."}
  ],
  "drives": [
