@@ -45,7 +45,12 @@ func _ground(outlines: Array[PackedVector2Array], seeds: Array[PackedVector2Arra
 func _hillside(pct: float, up_bearing_deg: float) -> MapHeights:
 	var up := _way(up_bearing_deg)
 	# The game's ground is half as high as the real one, and the table holds whole metres.
-	var real := func(p: Vector2) -> float: return RIVER_LEVEL + 800.0 + 2.0 * pct / 100.0 * p.dot(up)
+	var heights := _heights(func(p: Vector2) -> float: return RIVER_LEVEL + 800.0 + 2.0 * pct / 100.0 * p.dot(up))
+	assert_almost_eq((heights.height_at(up * 100.0) - heights.height_at(up * -100.0)) / 2.0, pct, 0.5, "the hillside is as steep as asked")
+	return heights
+
+## Ground whose real height at each real place is what `real` gives.
+func _heights(real: Callable) -> MapHeights:
 	var step := 3
 	var half := roundi(0.02 * 3600.0 / step)
 	var side := 2 * half + 1
@@ -66,9 +71,7 @@ func _hillside(pct: float, up_bearing_deg: float) -> MapHeights:
 	assert_eq(data.errors, PackedStringArray())
 	var warp := MapWarp.make(data, ref)
 	assert_almost_eq(warp.to_game(Vector2(300.0, -200.0)), Vector2(300.0, -200.0), Vector2(0.001, 0.001), "the warp changes nothing here")
-	var heights := MapHeights.make(data, ref, warp, Rect2(-800.0, -800.0, 1600.0, 1600.0))
-	assert_almost_eq((heights.height_at(up * 100.0) - heights.height_at(up * -100.0)) / 2.0, pct, 0.5, "the hillside is as steep as asked")
-	return heights
+	return MapHeights.make(data, ref, warp, Rect2(-800.0, -800.0, 1600.0, 1600.0))
 
 # --- Measuring ---
 
@@ -526,6 +529,66 @@ func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 	assert_eq(crossings, 0, "no street over the open line or the ring's edge")
 	_assert_no_faults(streets, [main], "with a park and a parkway", ground.keep_out)
 	assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0 - 260.0 * 170.0, FULL), "the rest of the ground is filled")
+
+## A made-up ground of 900 by 800 m from the numbers of `rng`: a bent main road, often a second road through and
+## a dead-end road, two neighborhoods on bearings of their own, and half the time a park.
+func _random_ground(rng: RandomNumberGenerator) -> MapStreets.Ground:
+	var seeds: Array[PackedVector2Array] = []
+	var bend := rng.randf_range(-70.0, 70.0)
+	seeds.append(PackedVector2Array([Vector2(-1200.0, rng.randf_range(-200.0, 200.0)), Vector2(rng.randf_range(-200.0, 200.0), rng.randf_range(-100.0, 100.0)), Vector2.from_angle(deg_to_rad(bend)) * 1200.0]))
+	if rng.randf() < 0.7:
+		var through := Vector2(rng.randf_range(-300.0, 300.0), rng.randf_range(-300.0, 300.0))
+		var way := Vector2.from_angle(rng.randf_range(0.0, PI))
+		seeds.append(PackedVector2Array([through - way * rng.randf_range(100.0, 1500.0), through + way * rng.randf_range(100.0, 1500.0)]))
+	if rng.randf() < 0.5:
+		var from := Vector2(rng.randf_range(-350.0, 350.0), rng.randf_range(-300.0, 300.0))
+		seeds.append(PackedVector2Array([from, from + Vector2.from_angle(rng.randf_range(0.0, TAU)) * rng.randf_range(60.0, 400.0)]))
+	var field := MapStreetField.new()
+	field.add_place(_box(Vector2(-1500.0, 0.0), Vector2(3000.0, 6000.0)), rng.randf_range(0.0, 90.0), rng.randf_range(0.3, 1.0))
+	field.add_place(_box(Vector2(1500.0, 0.0), Vector2(3000.0, 6000.0)), rng.randf_range(0.0, 90.0), rng.randf_range(0.3, 1.0))
+	for seed in seeds:
+		field.add_road(seed)
+	var ground := MapStreets.Ground.new()
+	ground.outlines = [_box(Vector2.ZERO, Vector2(900.0, 800.0))]
+	ground.seeds = seeds
+	ground.field = field
+	if rng.randf() < 0.5:
+		ground.keep_out = [_box(Vector2(rng.randf_range(-300.0, 300.0), rng.randf_range(-300.0, 300.0)), Vector2(rng.randf_range(80.0, 300.0), rng.randf_range(80.0, 300.0)))]
+	return ground
+
+func test_a_street_around_a_round_hill_neither_crosses_itself_nor_runs_beside_itself() -> void:
+	# A cone that falls by 18 % all round, where streets follow the hillside in rings, and one road that comes up it
+	# from the east and stops short of the top. A street set out from the road goes round the hill both ways.
+	for pct: float in [18.0, 15.0, 22.0]:
+		var what := "a cone of %s %%" % pct
+		var road := PackedVector2Array([Vector2(700.0, 0.0), Vector2(90.0, 0.0)])
+		var seeds: Array[PackedVector2Array] = [road]
+		var field := MapStreetField.new()
+		field.hill_weight = 3.0
+		field.add_road(road)
+		field.heights = _heights(func(p: Vector2) -> float: return RIVER_LEVEL + 800.0 - 2.0 * pct / 100.0 * p.length())
+		assert_almost_eq(field.height_at(Vector2(100.0, 0.0)) - field.height_at(Vector2(200.0, 0.0)), pct, 1.0, "the cone is as steep as asked")
+		var streets := MapStreets.lay(_ground([_box(Vector2.ZERO, Vector2(900.0, 800.0))], seeds, field))
+		var rules := Rules.new(streets, seeds)
+		assert_eq(rules.itself().size(), 0, "%s: %s" % [what, ", ".join(rules.itself().slice(0, 4))])
+		assert_eq(rules.faults().size(), 0, "%s: %s" % [what, ", ".join(rules.faults().slice(0, 4))])
+		var longest := 0.0
+		for line in streets:
+			longest = maxf(longest, MapGeo.polyline_length(line))
+		assert_gt(longest, 400.0, "%s: a street goes a long way round the hill" % what)
+
+func test_forty_random_grounds_keep_every_rule() -> void:
+	# The same forty every time. The scratch run for the report goes on to four hundred.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6
+	var laid := 0
+	for n in 40:
+		var ground := _random_ground(rng)
+		var streets := MapStreets.lay(ground)
+		laid += streets.size()
+		var found := Rules.new(streets, ground.seeds, ground.keep_out).faults()
+		assert_eq(found.size(), 0, "ground %d: %s" % [n, ", ".join(found.slice(0, 4))])
+	assert_gt(laid, 1200, "the grounds are filled")
 
 func test_no_street_code_asks_the_engine_whether_a_point_is_in_a_ring() -> void:
 	# The engine's own test gives wrong answers on the long rings of the real map; MapGeo's is the one to use.

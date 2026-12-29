@@ -60,6 +60,8 @@ const SEED_TOUCH_M := 15.0
 ## Places on a line that are this near each other are one junction.
 const SAME_M := 1.0
 ## What a stretch of something to keep out of has for the number of its line: an open line, or a closed ring.
+## Two parts of one street run beside each other only when they are this far apart along it.
+const ITSELF_M := 60.0
 const BAR := -1
 const RING := -2
 ## To end on a junction or a free end instead of beside it, a street is bent from this far back, by no more than
@@ -514,8 +516,31 @@ class Laying:
 				out.x = line_of[stretch]
 		return out
 
-	## Grows half a street from `start` in the direction `way` until it can go no farther.
-	func _grow(start: Vector2, way: Vector2) -> Half:
+	## Whether the step from `p` to `q` of a growing half would cross the street it is part of, or run beside it:
+	## the half itself and its `twin`, the half that grew the other way from the same place, neither of which is
+	## filed yet. Beside is within NEAR_M + SPARE_M of a part ITSELF_M or more away along the street that goes the
+	## same way to within BESIDE_DEG.
+	func _meets_itself(half: Half, twin: Half, p: Vector2, q: Vector2, way: Vector2, walked: float) -> bool:
+		var same_way := cos(deg_to_rad(BESIDE_DEG))
+		for part: Half in [half, twin]:
+			if part == null or part.points.size() < 2:
+				continue
+			# Its own last piece ends where the step starts; the twin's first starts where the half's first did.
+			for k in range(1, part.points.size() - (1 if part == half else 0)):
+				var a := part.points[k - 1]
+				var b := part.points[k]
+				var crossing: Variant = MapGeo.segment_crossing(p, q, a, b)
+				if crossing != null and (part == half or (crossing as Vector2).distance_to(twin.points[0]) > SAME_M):
+					return true
+				var apart := walked + STEP_M - part.at_m[k] if part == half else walked + STEP_M + part.at_m[k - 1]
+				if apart >= ITSELF_M and q.distance_to(Geometry2D.get_closest_point_to_segment(q, a, b)) < NEAR_M + SPARE_M \
+						and absf((b - a).normalized().dot(way)) > same_way:
+					return true
+		return false
+
+	## Grows half a street from `start` in the direction `way` until it can go no farther. `twin` is the half that
+	## grew from there the other way before it.
+	func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 		var half := Half.new()
 		half.add(start, 0.0)
 		var p := start
@@ -551,6 +576,8 @@ class Laying:
 			var clear := 0.5 if steps == 1 else 0.05
 			var q := p + way * STEP_M
 			if ground.most_pct > 0.0 and absf(field.rise((p + q) / 2.0).dot(way)) * 100.0 > ground.most_pct:
+				return _end_free(half, walked, last_m, way)
+			if _meets_itself(half, twin, p, q, way, walked):
 				return _end_free(half, walked, last_m, way)
 			var crossing := _first_crossing(p, q, clear, false, left)
 			var crossing_m: float = crossing.get("m", INF)
@@ -751,6 +778,8 @@ class Laying:
 			if end.distance_to(q) > END_AHEAD_M or (end - q).dot(way) < -1.5 * STEP_M or _way_out(other, which).dot(way) > -0.5:
 				continue
 			var met := {"how": ENDS, "line": other, "m": 0.0 if which == 1 else _length(other), "at": end, "own_m": own_m, "which": which}
+			if _to_join(other, met["m"]) < JUNCTION_M + SPARE_M:
+				continue    # the end is just past a junction of its line: a street on it would make another too near
 			if _bend(half, met, own_m, last_m, way):
 				return met
 		return {}
@@ -781,7 +810,10 @@ class Laying:
 							continue
 					if other < seed_count:
 						# A seed is neither carried on nor shortened: the street is bent to end on its end, or stops.
+						# Not on an end just past a junction of the seed: that would make another too near.
 						var onto := {"how": ENDS, "line": other, "m": 0.0 if which == 1 else _length(other), "at": tip, "own_m": own_m, "which": which}
+						if _to_join(other, onto["m"]) < JUNCTION_M + SPARE_M:
+							return {"blocked": true}
 						return onto if _bend(half, onto, own_m, last_m, way) else {"blocked": true}
 					return {"how": THEIRS, "line": other, "which": which, "at": at, "own_m": own_m, "side": _side(way, -out),
 						"m": 0.0 if which == 1 else _length(other)}
@@ -865,7 +897,7 @@ class Laying:
 		if _on_keep_out(start):
 			return
 		var one := _grow(start, out.orthogonal())
-		var other := _grow(start, -out.orthogonal())
+		var other := _grow(start, -out.orthogonal(), one)
 		if one.end != EMPTY or other.end != EMPTY:
 			_commit(index, 0.0 if which == 1 else _length(index), 3, one, other)
 
@@ -990,7 +1022,7 @@ class Laying:
 			if absf(across.angle_to(aim)) <= deg_to_rad(AIM_DEG):
 				across = aim
 			if mask & side and (_inside(start) or _inside(start + across * EDGE_REACH_M)) and not _kept_out(start + across):
-				halves[side - 1] = _grow(start, across)
+				halves[side - 1] = _grow(start, across, halves[0] if side == 2 else null)
 		var sides := (1 if halves[0].end != EMPTY else 0) | (2 if halves[1].end != EMPTY else 0)
 		if sides != 0:
 			_commit(index, metres, sides, halves[0], halves[1])

@@ -203,7 +203,8 @@ func itself() -> PackedStringArray:
 		var crosses := false
 		for k in range(1, line.size()):
 			for j in range(k + 2, line.size()):
-				var crossing: Variant = Geometry2D.segment_intersects_segment(line[k - 1], line[k], line[j - 1], line[j])
+				# MapGeo's, which does not take two pieces in one straight line for a crossing as the engine's does.
+				var crossing: Variant = MapGeo.segment_crossing(line[k - 1], line[k], line[j - 1], line[j])
 				if crossing != null and not crosses:
 					crosses = true
 					out.append("%s crosses itself at %.0f and %.0f m (%s)" % [_name(i), starts[k - 1] + line[k - 1].distance_to(crossing), starts[j - 1] + line[j - 1].distance_to(crossing), (crossing as Vector2).round()])
