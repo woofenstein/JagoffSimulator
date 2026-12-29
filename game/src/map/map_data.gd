@@ -37,6 +37,7 @@ const ID := "an id"
 const IDS := "a list of ids"
 const NUMBER := "a number"
 const POSITIVE := "a number above 0"
+const QUARTER := "a number from 0 to 90"
 const COUNT := "a whole number, 1 or more"
 const INDEX := "a whole number, 0 or more"
 const FLAG := "true or false"
@@ -62,7 +63,8 @@ const TARGET_FIELDS: Dictionary = {"from": ID, "to": ID, "kinds": [IDS, []], "ab
 const LINK_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "road": [ID, &""], "anchors": [IDS, []]}
 const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT, "limit": [NUMBER, null]}
 const AREA_FIELDS: Dictionary = {"id": ID, "name": TEXT, "level": ID, "members": [IDS, []],
-	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID}
+	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID, "streets": [OBJECT, {}]}
+const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null]}
 const ROAD_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "source": TEXT,
 	"lanes_each_way": COUNT, "points_real": LINE, "joins": [LIST, []], "passes": [LIST, []], "spans": [LIST, []], "y_overrides": [OBJECT, {}]}
 const JOIN_FIELDS: Dictionary = {"with": ID, "interchange": [FLAG, false]}
@@ -86,6 +88,9 @@ var river_level_real: float = 0.0
 var condense: Dictionary = {}
 var anchors: Dictionary = {}    # id -> Dictionary; `lat` and `lon` are its raw coordinates
 var required_places: Array[Dictionary] = []
+## `streets` holds what the file gives of an area's side streets, and wins over what is measured: `bearing_deg`, the
+## bearing its streets run along or across on the real ground, and `block_m`, a Vector2 of a block's length and depth
+## in metres of the game. It has neither unless the file gives it.
 var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []
@@ -284,6 +289,12 @@ func _check_area(e: Dictionary, where: String) -> void:
 		if not _ref.has(id):
 			errors.append("%s: member %s is not in the reference" % [where, id])
 	_take_outline(e, where)
+	if e.has("streets"):
+		var given := _fields(e["streets"], STREETS_FIELDS, where + ": streets")
+		for field: String in given.keys():
+			if given[field] == null:
+				given.erase(field)
+		e["streets"] = given
 
 ## Turns an outline drawn by hand into a closed ring in real metres. One that is no ring is reported: it has fewer
 ## than three different points, it crosses itself, or it goes out and back along one line and has no area.
@@ -548,6 +559,8 @@ func _value(type: String, raw: Variant) -> Variant:
 			return float(raw) if is_number else null
 		POSITIVE:
 			return float(raw) if is_number and raw > 0.0 else null
+		QUARTER:
+			return float(raw) if is_number and raw >= 0.0 and raw <= 90.0 else null
 		COUNT:
 			return int(raw) if is_number and raw >= 1.0 and raw == floorf(raw) else null
 		INDEX:

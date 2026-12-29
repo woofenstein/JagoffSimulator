@@ -445,6 +445,30 @@ func test_a_footprint_is_two_lengths_above_0() -> void:
 		_landmark("bank_tower")["footprint_m"] = bad
 		_assert_one_error(["landmarks.json: landmark bank_tower: footprint_m", "[length, width]"])
 
+func test_an_area_may_say_which_way_its_streets_run_and_how_big_its_blocks_are() -> void:
+	assert_eq(MapData.load_from(SMALL, _ref).areas[0]["streets"], {}, "none is given unless the file gives it")
+	_area("downtown")["streets"] = {"bearing_deg": 28, "block_m": [90, 60.5]}
+	_area("the_hill")["streets"] = {"bearing_deg": 90.0}
+	_area("southview")["streets"] = {"block_m": [150.0, 120.0]}
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq(data.errors, PackedStringArray())
+	assert_eq(data.areas[0]["streets"], {"bearing_deg": 28.0, "block_m": Vector2(90.0, 60.5)})
+	assert_typeof(data.areas[0]["streets"]["bearing_deg"], TYPE_FLOAT)
+	assert_eq(data.areas[1]["streets"], {"bearing_deg": 90.0})
+	assert_eq(data.areas[3]["streets"], {"block_m": Vector2(150.0, 120.0)})
+
+func test_the_streets_of_an_area_are_checked_like_every_other_field() -> void:
+	_area("downtown")["streets"] = [28.0]
+	_assert_one_error(["areas.json: area downtown: streets", "an object"])
+	for bad: Variant in [-0.1, 90.1, "28", [28.0], null]:
+		_area("downtown")["streets"] = {"bearing_deg": bad}
+		_assert_one_error(["areas.json: area downtown: streets: bearing_deg", "from 0 to 90"])
+	for bad: Variant in [[100.0], [100.0, 0.0], [-100.0, 70.0], [100.0, 70.0, 5.0], 100.0]:
+		_area("downtown")["streets"] = {"block_m": bad}
+		_assert_one_error(["areas.json: area downtown: streets: block_m", "[length, width]"])
+	_area("downtown")["streets"] = {"bearing": 28.0}
+	_assert_one_error(["areas.json: area downtown: streets", "unknown field \"bearing\""])
+
 func test_an_id_used_twice_is_reported() -> void:
 	_files["rivers"][1]["id"] = "north_river"
 	_assert_one_error(["rivers.json", "north_river", "twice"])
