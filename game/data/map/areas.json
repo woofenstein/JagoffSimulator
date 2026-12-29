@@ -52,7 +52,7 @@
 	{"id": "bon_air", "name": "Bon Air", "level": "recognizable", "members": ["nb:Bon Air"], "centre": "bon_air_centre", "main_street": "saw_mill_run_blvd"},
 	{"id": "larimer", "name": "Larimer", "level": "recognizable", "members": ["nb:Larimer"], "centre": "larimer_centre", "main_street": "lincoln_ave"},
 	{"id": "lincoln_lemington_belmar", "name": "Lincoln-Lemington-Belmar", "level": "recognizable", "members": ["nb:Lincoln-Lemington-Belmar"], "centre": "lincoln_lemington_belmar_centre", "main_street": "lincoln_ave"},
-	{"id": "east_hills", "name": "East Hills", "level": "recognizable", "members": ["nb:East Hills"], "centre": "east_hills_centre", "main_street": "frankstown_ave"},
+	{"id": "east_hills", "name": "East Hills", "level": "recognizable", "members": ["nb:East Hills"], "centre": "east_hills_centre", "main_street": "frankstown_ave", "streets": {"block_m": [95, 70]}},
 	{"id": "marshall_shadeland", "name": "Marshall-Shadeland", "level": "recognizable", "members": ["nb:Marshall-Shadeland"], "centre": "marshall_shadeland_centre", "main_street": "california_ave", "streets": {"block_m": [100, 70]}},
 	{"id": "california_kirkbride", "name": "California-Kirkbride", "level": "recognizable", "members": ["nb:California-Kirkbride"], "centre": "california_kirkbride_centre", "main_street": "california_ave"},
 	{"id": "fineview", "name": "Fineview", "level": "recognizable", "members": ["nb:Fineview"], "centre": "fineview_centre", "main_street": "federal_st"},

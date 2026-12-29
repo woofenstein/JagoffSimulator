@@ -843,9 +843,7 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 	if not _is_loaded():
 		return
 	var listed: Array = _built.data.exceptions.map(func(e: Dictionary) -> String: return "%s: %s" % [e["check"], e["entry"]])
-	var thin: Array = ["east_hills"]
-	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance"] \
-		+ thin.map(func(area: String) -> String: return "local_streets: " + area))
+	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance"])
 	for e in _built.data.exceptions:
 		assert_not_null(e["limit"], "%s has its limit" % e["entry"])
 		assert_gt(str(e["reason"]).length(), 60, "%s says why" % e["entry"])
