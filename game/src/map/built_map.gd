@@ -8,6 +8,7 @@ var ref: MapReference
 var warp: MapWarp
 var heights: MapHeights    # null when built without them
 var roads: MapRoads
+var streets: MapStreets    # the side streets: null when built without them
 var anchors_game: Dictionary = {}    # anchor id -> Vector2
 ## Area id -> Array[PackedVector2Array]: closed rings. First its main_rings(), and after those the further pieces
 ## of the members that the reference table has in several. The rings of neighbours do not share exact edges.

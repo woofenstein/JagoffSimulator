@@ -168,6 +168,11 @@ func line(road_id: StringName) -> PackedVector2Array:
 		return PackedVector2Array()
 	return roads[_index[road_id]].line
 
+## The road's height at a place along its line.
+func height_at(road_id: StringName, metres: float) -> float:
+	var road := _road(road_id, "height_at")
+	return 0.0 if road == null else _grades.height_at(road, metres)
+
 ## The road's height at 0, 25, 50 ... metres along its line, and at its end.
 func profile(road_id: StringName) -> PackedFloat32Array:
 	var road := _road(road_id, "profile")

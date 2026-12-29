@@ -7,22 +7,25 @@ const MARGIN_M := 200.0
 ## The map goes no farther from the origin than this on any side.
 const REACH_M := 8000.0
 
-## A map whose `data.errors` is not empty has nothing more in it. Without heights the rest is the same.
-static func build(dir: String, with_heights: bool = true) -> BuiltMap:
+## A map whose `data.errors` is not empty has nothing more in it. Without heights the rest is the same. The side
+## streets are laid only when asked for: they take longer than all the rest.
+static func build(dir: String, with_heights: bool = true, with_streets: bool = false) -> BuiltMap:
 	var started := Time.get_ticks_usec()
 	var ref := MapReference.load_from(dir + "/reference")
-	var map := build_from(MapData.load_from(dir, ref), ref, with_heights)
+	var map := build_from(MapData.load_from(dir, ref), ref, with_heights, with_streets)
 	map.build_seconds = (Time.get_ticks_usec() - started) / 1000000.0
 	return map
 
 ## The same from a map file already loaded, for one that was changed after it was read. `data` is loaded with `ref`.
-static func build_from(data: MapData, ref: MapReference, with_heights: bool = true) -> BuiltMap:
+static func build_from(data: MapData, ref: MapReference, with_heights: bool = true, with_streets: bool = false) -> BuiltMap:
 	var started := Time.get_ticks_usec()
 	var map := BuiltMap.new()
 	map.ref = ref
 	map.data = data
 	if data.errors.is_empty():
 		_build(map, with_heights)
+		if with_streets:
+			map.streets = MapStreets.make(map)
 	map.build_seconds = (Time.get_ticks_usec() - started) / 1000000.0
 	return map
 

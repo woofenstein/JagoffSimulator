@@ -133,6 +133,10 @@ var rings: Array[MapGeo.Ring] = []    # the outlines
 var known := Rect2()
 var closed: Array[MapGeo.Ring] = []    # the closed rings to keep out of
 var axis := Vector2.RIGHT    # the way most of the seeds in the ground run
+## The stretches of the lines that streets must stay near, when the ground has such, by cells as wide as that reach.
+var within_from := PackedVector2Array()
+var within_to := PackedVector2Array()
+var within_cells: Dictionary = {}
 
 func _init(of: MapStreets.Ground) -> void:
 	ground = of
@@ -152,6 +156,17 @@ func _init(of: MapStreets.Ground) -> void:
 		if line.size() >= 2:
 			_add_line(line)
 	seed_count = lines.size()
+	if ground.within_m > 0.0:
+		for line in ground.within_of:
+			for i in range(1, line.size()):
+				var box := Rect2(line[i - 1], Vector2.ZERO).expand(line[i]).grow(ground.within_m)
+				if not box.intersects(known):
+					continue
+				for x in range(floori(box.position.x / ground.within_m), floori(box.end.x / ground.within_m) + 1):
+					for y in range(floori(box.position.y / ground.within_m), floori(box.end.y / ground.within_m) + 1):
+						within_cells.get_or_add(Vector2i(x, y), PackedInt32Array()).append(within_from.size())
+				within_from.append(line[i - 1])
+				within_to.append(line[i])
 	_join_seeds()
 	_find_axis()
 
@@ -268,6 +283,13 @@ static func _side(way: Vector2, toward: Vector2) -> int:
 func _inside(p: Vector2) -> bool:
 	for ring in rings:
 		if ring.has(p):
+			return ground.within_m <= 0.0 or _is_within(p)
+	return false
+
+## Whether one of the lines that streets must stay near is near enough to `p`.
+func _is_within(p: Vector2) -> bool:
+	for stretch: int in within_cells.get(Vector2i(floori(p.x / ground.within_m), floori(p.y / ground.within_m)), PackedInt32Array()):
+		if p.distance_to(Geometry2D.get_closest_point_to_segment(p, within_from[stretch], within_to[stretch])) <= ground.within_m:
 			return true
 	return false
 
