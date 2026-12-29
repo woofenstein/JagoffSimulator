@@ -6,6 +6,7 @@ const DIR := "res://data/map"
 const NAMES := "res://data/names.json"
 ## Places for these tests to drive between, as [latitude, longitude]. Each is on the road it is named for.
 const PROBES: Dictionary = {
+	"on_bates_st_below_the_boulevard": [40.433403, -79.958319],
 	"on_beechwood_blvd_east_of_the_ramp": [40.428168, -79.929762],
 	"on_stanton_ave": [40.469869, -79.921578],
 	"lake_dr_far_end": [40.48463, -79.920069],
@@ -779,9 +780,9 @@ func test_bates_street_has_an_interchange_with_the_parkway_east_at_oakland() -> 
 	assert_eq(joins.size(), 1, "places where Bates Street joins the Parkway East")
 	if joins.size() == 1:
 		assert_true(joins[0]["interchange"], "it is an interchange")
-	var way := _way(&"downtown_centre", &"oakland_centre")
+	var way := _way(&"downtown_centre", &"on_bates_st_below_the_boulevard")
 	assert_true(way.has(&"parkway_east") and way.has(&"bates_st") and way.find(&"bates_st") == way.find(&"parkway_east") + 1,
-		"from Downtown to Oakland it is off the parkway at Bates Street: %s" % ", ".join(way))
+		"from Downtown up Bates Street it is off the parkway at its foot: %s" % ", ".join(way))
 
 ## Beechwood Boulevard's row crosses the parkway's once, 45 m above the road in the Squirrel Hill Tunnel, and comes
 ## no nearer than 50 m to the parkway in the open. So the two do not join where they cross.
@@ -891,6 +892,20 @@ func test_a_drive_to_lawrenceville_ends_on_butler_street() -> void:
 	assert_eq(legs[legs.size() - 1].road.id, &"butler_st")
 	for leg in legs:
 		assert_false(LANES.has(leg.road.id), "Downtown to Lawrenceville goes by %s" % leg.road.id)
+
+## Oakland's and Shadyside's centroids are nearer another street than the one a local means by the place, as
+## Lawrenceville's is. Each of the three centres stands on its area's main street, and a drive there ends on it.
+func test_a_drive_to_oakland_shadyside_or_lawrenceville_ends_on_its_main_street() -> void:
+	if not _is_loaded():
+		return
+	for id: StringName in [&"oakland", &"shadyside", &"lawrenceville"]:
+		var area := _entry(_built.data.areas, id, "area")
+		if area.is_empty():
+			continue
+		var legs := _built.roads.legs(&"downtown_centre", area["centre"])
+		assert_false(legs.is_empty(), "there is a way from Downtown to %s" % area["name"])
+		if not legs.is_empty():
+			assert_eq(legs[legs.size() - 1].road.id, area["main_street"], "the street a drive to %s ends on" % area["name"])
 
 # --- All the notes together ---
 
