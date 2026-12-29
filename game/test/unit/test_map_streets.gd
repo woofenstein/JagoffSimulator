@@ -1824,10 +1824,12 @@ func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_
 		return
 	var layer := _built.streets
 	var laid := {}    # the id of a pin -> how many streets it is
+	var laid_m := {}
 	for street in layer.streets:
 		if street.name != "":
 			var id := String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1)
 			laid[id] = laid.get(id, 0) + 1
+			laid_m[id] = float(laid_m.get(id, 0.0)) + MapGeo.polyline_length(street.line)
 	var out := {}
 	var lost := {}    # the id of a pin -> the metres of its blocks that were left out
 	for entry in layer.left_out:
@@ -1854,6 +1856,21 @@ func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_
 		# In part: a stretch of it was cut off, or a block of it was left out.
 		if lost.has(String(entry["id"])):
 			assert_true(entry["is_part"], "%s lost a block and is laid in part" % entry["id"])
+	# What the table has of each pin. One that carries another is not measured here: the two lines are made one.
+	var table_m := {}
+	for pin in _built.ref.pins():
+		table_m[String(pin["id"])] = MapGeo.polyline_length(_built.warp.line_to_game(pin["line"]))
+	for id: String in carried_by:
+		table_m[carried_by[id]] = 0.0
+	var in_part := {}
+	for entry in layer.changed:
+		if entry["is_part"]:
+			in_part[String(entry["id"])] = true
+	var short := PackedStringArray()
+	for id: String in laid_m:
+		if not in_part.has(id) and laid_m[id] < table_m[id] - MapStreets.PIN_SHORT_M - 0.5:
+			short.append("%s: %.0f m of %.0f" % [id, laid_m[id], table_m[id]])
+	assert_eq(short.size(), 0, "pins that are not said to be laid in part, and are more than 30 m short: %s" % ", ".join(short))
 	var pins := 0
 	var whole := 0
 	var members := {}

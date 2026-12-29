@@ -99,7 +99,7 @@ func run() -> void:
 	_find_stops()
 	while true:
 		_find_blocks()
-		if _drop_loose_and_stubs() or _drop_near_ends():
+		if _drop_loose_and_stubs():
 			continue
 		_set_heights()
 		if not _drop_steep():
@@ -599,9 +599,9 @@ func _beside_among(line: PackedVector2Array, others: Net, skip: int, apart: floa
 		var step := places[i].distance_to(places[i - 1])
 		walked += step
 		var way := (places[i] - places[i - 1]) / step
-		var seen := NONE    # the nearest line that it is beside here
+		var seen := NONE
 		var seen_m := 0.0
-		var least := apart
+		var least := apart    # with `only`, the nearest place on that line is taken, not the first that is near
 		for stretch in others.near(Rect2(places[i], Vector2.ZERO).grow(apart)):
 			var other := others.lines[others.line_of[stretch]]
 			if others.line_of[stretch] == skip or (others == beside and beside_name[others.line_of[stretch]] == own_name) \
@@ -611,9 +611,11 @@ func _beside_among(line: PackedVector2Array, others: Net, skip: int, apart: floa
 			var carries_on := (nearest == other[0] or nearest == other[other.size() - 1]) \
 				and minf(nearest.distance_to(line[0]), nearest.distance_to(line[line.size() - 1])) <= MapStreets.SAME_JOIN_M
 			if places[i].distance_to(nearest) < least and absf(way.dot((others.to[stretch] - others.from[stretch]).normalized())) > same_way and not carries_on:
-				least = places[i].distance_to(nearest)
 				seen = others.line_of[stretch]
 				seen_m = others.starts_m[stretch] + others.from[stretch].distance_to(nearest)
+				if only == NONE:
+					break
+				least = places[i].distance_to(nearest)
 		run = run + step if seen != NONE else 0.0
 		if seen == NONE:
 			their_m = Vector2(INF, -INF)
@@ -1024,40 +1026,6 @@ func _drop_loose_and_stubs() -> bool:
 			dropped = true
 	return dropped
 
-## Takes out the block at an end that meets nothing and lies within SHORT_OF_M of another such end, with no
-## line and nothing to keep out of between the two. When they were laid they were joined or kept apart; one of
-## them meets nothing now because a block was left out. The one laid later goes. True when it took any out.
-func _drop_near_ends() -> bool:
-	var ends := PackedInt32Array()    # the blocks with a free end, and which node that is
-	var nodes := PackedInt32Array()
-	for block in block_line.size():
-		for node: int in [_first(block), _last(block)]:
-			if is_join[node] == 0:
-				ends.append(block)
-				nodes.append(node)
-	var gone := {}
-	for a in ends.size():
-		for b in range(a + 1, ends.size()):
-			var from := node_at[nodes[a]]
-			var to := node_at[nodes[b]]
-			if ends[a] == ends[b] or from.distance_to(to) >= MapStreetLaying.SHORT_OF_M or gone.has(ends[a]) or gone.has(ends[b]):
-				continue
-			# A line between the two: not their own, of which the part beyond such an end is left out.
-			var is_between := false
-			for stretch in net.near(Rect2(from, Vector2.ZERO).expand(to)):
-				if net.line_of[stretch] != block_line[ends[a]] and net.line_of[stretch] != block_line[ends[b]] \
-						and Geometry2D.segment_intersects_segment(from, to, net.from[stretch], net.to[stretch]) != null:
-					is_between = true
-			if is_between or not fences.first_crossing(from, to).is_empty() or _is_kept_out(from.lerp(to, 0.5)):
-				continue
-			var later := ends[a] if block_line[ends[a]] > block_line[ends[b]] else ends[b]
-			var other := ends[b] if later == ends[a] else ends[a]
-			gone[later] = "its end would be %.0f m from the end of %s, which meets nothing either" % [from.distance_to(to),
-				("a street of %s" % area[block_line[other]]) if kind[block_line[other]] != PIN else pin_name[block_line[other]]]
-	for block: int in gone:
-		_leave_out(block, gone[block])
-	return not gone.is_empty()
-
 func _cap(block: int) -> float:
 	return MapStreets.PIN_PCT if kind[block_line[block]] == PIN else MapStreets.STREET_PCT
 
@@ -1253,6 +1221,30 @@ func _settle_pins(streets_of: Dictionary) -> void:
 					is_listed = true
 		if not is_listed:
 			out.changed.append({"id": id, "name": pin["name"], "area": pin["area"], "what": note, "is_part": true})
+	# How much of each pin lies there now, against what the table has of it: an end fitted to a junction may
+	# take up to MapStreets.PIN_SHORT_M from it, and more than that is a pin laid in part, whatever took it.
+	var metres := {}
+	for street in out.streets:
+		if street.name != "":
+			var of_pin := StringName(String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1))
+			metres[of_pin] = float(metres.get(of_pin, 0.0)) + MapGeo.polyline_length(street.line)
+	for id: StringName in metres:
+		var pin: Dictionary = pins_laid[id]
+		var ids: Array[StringName] = [id]
+		var table := MapGeo.polyline_length(map.warp.line_to_game(pin["line"]))
+		for other: Dictionary in pin["with"]:    # its line is theirs too, made one
+			ids.append(other["id"])
+		if metres[id] >= table - MapStreets.PIN_SHORT_M:
+			continue
+		var is_listed := false
+		for entry in out.changed:
+			if ids.has(entry["id"]):
+				if entry["id"] == id and not entry["is_part"]:
+					entry["what"] = "%s, %.0f m of its %.0f m laid" % [entry["what"], metres[id], table]
+				entry["is_part"] = true
+				is_listed = is_listed or entry["id"] == id
+		if not is_listed:
+			out.changed.append({"id": id, "name": pin["name"], "area": pin["area"], "what": "%.0f m of its %.0f m laid" % [metres[id], table], "is_part": true})
 	# Which pins keep 30 m from a line and not 40 m, as they lie now: among the roads and the pins' streets
 	# that are left, each measured along itself and each other pin's street along that one.
 	var road_lines := beside.lines.slice(0, first_beside)

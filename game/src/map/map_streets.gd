@@ -124,8 +124,9 @@ var joins: Array[Join] = []
 ## between the heights of its ends.
 var left_out: Array[Dictionary] = []
 ## The pins that are laid, but not as the reference table has them, as {id, name, area, what, is_part}.
-## `is_part` is true when less of the pin is laid than the table has: a stretch of it was cut off, or a block of
-## it was left out. A pin that is laid as one street with another of its name has `street`, the id of the pin
+## `is_part` is true when less of the pin is laid than the table has: a stretch of it was cut off, a block of
+## it was left out, or its streets are more than PIN_SHORT_M shorter than its line in the table (an end fitted
+## to a junction may take that much, and is not counted). A pin that is laid as one street with another of its name has `street`, the id of the pin
 ## whose street carries it, and no street of its own. Every street pin of the table whose area is on the map is
 ## in one place alone: it has a street and no entry here (laid whole), or one entry here, or one in `left_out`.
 var changed: Array[Dictionary] = []
