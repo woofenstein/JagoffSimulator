@@ -8,6 +8,7 @@ own. Coordinates are written as [lat, lon]; inside this file points are (lon, la
 shapefile have them.
 """
 import argparse
+import heapq
 import json
 import math
 import os
@@ -36,6 +37,8 @@ SAME_PLACE_M = 1  # a point of the road list is this near the point of the data 
 CROSSING_ON_ROAD_M = 50  # a bridge or tunnel's point is no farther than this from its road
 ROAD_TOLERANCE_M = WATER_TOLERANCE_M = 10
 OUTLINE_TOLERANCE_M = 15
+FURTHER_PIECE_KM2 = 0.05  # a place's outline beyond its largest ring is kept from this size up
+LANE_REACH_M = 15  # an end or a via of a lane is no farther than this from a street
 TOUCH_M, TOUCH_WITHIN_M = 50, 10  # places touch when they share this much border, this close
 MARGIN_M = 2000  # of height grid beyond everything else
 STEP_ARCSEC = 3
@@ -44,6 +47,7 @@ EARTH_RADIUS_M = 6371008.8
 COUNTY = "003"  # Allegheny, in the Census files
 CITY = "Pittsburgh city"  # its neighborhoods stand for it
 
+STREET = "S1400"  # the Census class of a local street, which is how a cemetery's lanes are filed
 POOL = "H2040"  # the Census class of a lake, pond or reservoir, which is how a dam's pool is filed
 RIVERS = {"Allegheny Riv": "river:allegheny", "Monongahela Riv": "river:monongahela", "Ohio Riv": "river:ohio"}
 KINDS = {"bridge": "bridge", "tunnel": "tunnel", "funicular": "incline"}
@@ -109,6 +113,12 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     # A part cut off at a turn ends beside the kept line, unless something joined to it runs on.
     loose += [part for part in cut_off if beside.runs_along(part)
               and max(_distance_m(part[0], kept), _distance_m(part[-1], kept)) > TURN_NEAR_M]
+    _check_settled(label, kept, loose, left_out)
+    return kept, sum(_length_m(chain) for chain in others + cut_off + other_sides if beside.runs_along(chain))
+
+
+def _check_settled(label: str, kept: list, loose: list, left_out) -> None:
+    """Raises ValueError unless every loose line ends at a point of left_out, and every such point is one's end."""
     unsettled = [chain for chain in loose
                  if not any(_same_place(end, point) for end in (chain[0], chain[-1]) for point in left_out)]
     if unsettled:
@@ -121,14 +131,37 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     for point in left_out:
         if not any(_same_place(end, point) for chain in loose for end in (chain[0], chain[-1])):
             raise ValueError(f"{label}: nothing to leave out ends at ({point[1]:.6f}, {point[0]:.6f})")
-    return kept, sum(_length_m(chain) for chain in others + cut_off + other_sides if beside.runs_along(chain))
+
+
+def select_closed(pieces_by_name: dict, names: list, box: list, left_out=()) -> list:
+    """The one record of these names that enters the box and closes on itself, as it is filed.
+
+    For a road round a reservoir or a square, which select_road refuses as a line that turns back.
+    Every other line of the names that ends within LOOSE_END_M of it has to be settled by a point
+    in left_out, as there.
+    """
+    label = " / ".join(names)
+    south, west, north, east = box
+    pieces = _counted_once([piece for name in names for piece in pieces_by_name.get(name, [])])
+    loops = [piece for piece in pieces if piece[0] == piece[-1] and _length_m(piece) >= SHORTEST_ROAD_M
+             and any(south <= lat <= north and west <= lon <= east for lon, lat in piece)]
+    if len(loops) != 1:
+        candidates = "; ".join(_described(loop) for loop in loops) or "none"
+        raise ValueError(f"{label}: expected one line in the box {box} that closes on itself, found {candidates}")
+    kept, = loops
+    loose = [piece for piece in pieces if piece is not kept
+             and min(_distance_m(piece[0], kept), _distance_m(piece[-1], kept)) <= LOOSE_END_M]
+    _check_settled(label, kept, loose, left_out)
+    return kept
 
 
 def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float, float]:
-    """select_road for an entry of road_list.json, whose points are [lat, lon], and then its 'stretch':
-    (line, metres dropped from beside the whole line, metres of the line left beyond the stretch)."""
+    """select_road, or select_closed, for an entry of road_list.json, whose points are [lat, lon], and then its
+    'stretch': (line, metres dropped from beside the whole line, metres of the line left beyond the stretch)."""
     forks, left_out = ([(lon, lat) for lat, lon in (settled["at"] for settled in entry.get(key, []))]
                        for key in ("forks", "left_out"))
+    if entry.get("closed"):
+        return select_closed(pieces_by_name, entry["names"], entry["box"], left_out), 0, 0.0
     kept, dropped = select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out)
     if "stretch" not in entry:
         return kept, dropped, 0.0
@@ -392,6 +425,10 @@ def _length_m(line: list) -> float:
     return sum(math.dist(p, q) for p, q in zip(flat, flat[1:]))
 
 
+def _area_km2(ring: list) -> float:
+    return abs(_signed_area(_flat(ring, _middle_latitude(ring)))) / 1e6
+
+
 def _distance_m(point: tuple, line: list) -> float:
     """From a point to the nearest place on a line."""
     latitude = _middle_latitude(line)
@@ -406,7 +443,8 @@ def _distance_m(point: tuple, line: list) -> float:
 
 
 def _signed_area(ring: list) -> float:
-    """In square degrees: above zero when the ring runs anticlockwise, which in a shapefile marks a hole."""
+    """In the square of the points' own unit. Above zero when the ring runs anticlockwise, which in a
+    shapefile marks a hole."""
     return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) / 2
 
 
@@ -441,6 +479,100 @@ def road_pieces(downloads: str) -> dict:
     return pieces
 
 
+def unnamed_streets(downloads: str) -> list:
+    """Every line of the county's roads file that is a street without a name."""
+    return [part for row in _census(downloads, "tiger_roads", "tl_2026_42003_roads")
+            if row["attrs"]["MTFCC"] == STREET and not row["attrs"]["FULLNAME"] for part in row["parts"]]
+
+
+def lanes(streets: list, outlines: dict, listed: list) -> list:
+    """Items for lanes.json, simplified with every point kept where another lane of the list ends."""
+    lines = [lane(streets, outlines[entry["within"]], entry) for entry in listed]
+    ends = {end for line in lines for end in (line[0], line[-1])}
+    items = []
+    for entry, line in zip(listed, lines):
+        stops = [i for i, point in enumerate(line) if point in ends]
+        items.append({"id": "lane:" + entry["slug"],
+                      "line": _latlon(_simplified_between(line, stops, ROAD_TOLERANCE_M))})
+    return items
+
+
+def lane(streets: list, outline: list, entry: dict) -> list:
+    """The shortest way along the streets inside the outline from the entry's 'from' to its 'to', by
+    way of each point of its 'via' in turn. Streets meet only where they share a point.
+
+    Each of those points, [lat, lon], is put on the nearest street, which must be within
+    LANE_REACH_M. Raises ValueError with the lane's slug for one that is not, where there is no
+    way, and for a lane that passes one place twice.
+    """
+    label = entry["slug"]
+
+    def in_ground(point) -> bool:  # a gate stands on the outline itself
+        return _inside(point, outline) or _distance_m(point, outline) <= SAME_PLACE_M
+
+    ways = {}  # point -> {the next point: metres}
+    for street in streets:
+        if not any(_inside(point, outline) for point in street):
+            continue  # nearly all of the county's
+        is_in = [in_ground(point) for point in street]
+        for a, b, both in zip(street, street[1:], zip(is_in, is_in[1:])):
+            if all(both) and a != b:
+                _link(ways, a, b)
+    stops = [_put_on_street(ways, (lon, lat), label)
+             for lat, lon in [entry["from"], *entry.get("via", []), entry["to"]]]
+    line = [stops[0]]
+    for start, end in zip(stops, stops[1:]):
+        line += _shortest_way(ways, start, end, label)[1:]
+    if len(set(line)) < len(line):
+        lon, lat = next(point for i, point in enumerate(line) if point in line[:i])
+        raise ValueError(f"{label}: the lane passes ({lat:.6f}, {lon:.6f}) twice; split it, or move its 'via'")
+    return line
+
+
+def _link(ways: dict, a: tuple, b: tuple) -> None:
+    ways.setdefault(a, {})[b] = ways.setdefault(b, {})[a] = _length_m([a, b])
+
+
+def _put_on_street(ways: dict, point: tuple, label: str) -> tuple:
+    """The place on the streets nearest to the point. One part-way between two points of a street is
+    linked to both, so that a lane can begin there."""
+    away, a, b = min(((_distance_m(point, [a, b]), a, b) for a in ways for b in ways[a]),
+                     default=(math.inf, None, None))
+    if away > LANE_REACH_M:
+        raise ValueError(f"{label}: ({point[1]:.6f}, {point[0]:.6f}) is {away:.0f} m from the nearest unnamed street "
+                         f"of the ground, and may be {LANE_REACH_M} m")
+    for end in (a, b):
+        if _distance_m(point, [end, end]) <= away + SAME_PLACE_M:
+            return end
+    (p, q, r) = _flat([point, a, b], point[1])
+    along = ((p[0] - q[0]) * (r[0] - q[0]) + (p[1] - q[1]) * (r[1] - q[1])) / math.dist(q, r) ** 2
+    place = (a[0] + along * (b[0] - a[0]), a[1] + along * (b[1] - a[1]))
+    _link(ways, a, place)
+    _link(ways, place, b)
+    return place
+
+
+def _shortest_way(ways: dict, start: tuple, end: tuple, label: str) -> list:
+    """The points from start to end along the streets (Dijkstra)."""
+    came_from = {}
+    waiting = [(0.0, start, start)]
+    while waiting:
+        metres, point, before = heapq.heappop(waiting)
+        if point in came_from:
+            continue
+        came_from[point] = before
+        if point == end:
+            way = [end]
+            while way[-1] != start:
+                way.append(came_from[way[-1]])
+            return way[::-1]
+        for further, step in ways[point].items():
+            if further not in came_from:
+                heapq.heappush(waiting, (metres + step, further, point))
+    raise ValueError(f"{label}: there is no way along unnamed streets of the ground from "
+                     f"({start[1]:.6f}, {start[0]:.6f}) to ({end[1]:.6f}, {end[0]:.6f})")
+
+
 def roads(pieces: dict, listed: list) -> tuple[list, dict]:
     """(items for roads.json, each kept line unsimplified by id)."""
     items, lines = [], {}
@@ -462,20 +594,25 @@ def roads(pieces: dict, listed: list) -> tuple[list, dict]:
 
 
 def _places(named_rings: list, prefix: str, wanted=None) -> list:
-    """Outline items from (id name, shown name, rings): the largest ring of each, and who touches whom."""
+    """Outline items from (id name, shown name, rings without holes): the largest ring of each, who
+    touches whom by those, and under "more" the further rings above FURTHER_PIECE_KM2, largest first."""
     chosen = []
     for key, name, rings in named_rings:
         largest = max(rings, key=lambda ring: abs(_signed_area(ring)))
         if wanted is None or wanted(name, largest):
-            chosen.append((prefix + key, name, largest))
+            further = sorted((ring for ring in rings if ring is not largest and _area_km2(ring) > FURTHER_PIECE_KM2),
+                             key=_area_km2, reverse=True)
+            chosen.append((prefix + key, name, largest, further))
     items = []
-    for place_id, name, ring in chosen:
+    for place_id, name, ring, further in chosen:
         lon, lat = geom.centroid(ring)
-        touches = [other_id for other_id, _, other in chosen
+        touches = [other_id for other_id, _, other, _ in chosen
                    if other_id != place_id and _boxes_meet(ring, other)
                    and geom.shared_border_m(ring, other, TOUCH_WITHIN_M) >= TOUCH_M]
         items.append({"id": place_id, "name": name, "centroid": [round(lat, 6), round(lon, 6)],
                       "outline": _latlon(geom.simplify(ring, OUTLINE_TOLERANCE_M)), "touches": touches})
+        if further:
+            items[-1]["more"] = [_latlon(geom.simplify(piece, OUTLINE_TOLERANCE_M)) for piece in further]
     return items
 
 
@@ -520,7 +657,7 @@ def municipalities(downloads: str, wanted_names: list, lines: list, spots: list)
 
     # Two places of the county can share a short name (Baldwin borough and Baldwin township).
     named = [(row["attrs"]["NAME"] if short.count(row["attrs"]["NAME"]) == 1 else row["attrs"]["NAMELSAD"],
-              row["attrs"]["NAMELSAD"], row["parts"]) for row in rows]
+              row["attrs"]["NAMELSAD"], [ring for ring in row["parts"] if _signed_area(ring) < 0]) for row in rows]
     return _places(named, "mu:", wanted)
 
 
@@ -571,10 +708,14 @@ def _simplified_keeping(ring: list, keep: set, tolerance_m: float) -> list:
     if not kept:
         return geom.simplify(ring, tolerance_m)
     turned = ring[kept[0]:-1] + ring[:kept[0] + 1]  # the same ring, starting and ending on a kept point
-    stops = [i - kept[0] for i in kept] + [len(turned) - 1]
-    result = [turned[0]]
+    return _simplified_between(turned, [i - kept[0] for i in kept] + [len(turned) - 1], tolerance_m)
+
+
+def _simplified_between(line: list, stops: list, tolerance_m: float) -> list:
+    """A line simplified from each stop to the next. The stops are indices, its first and last among them."""
+    result = [line[0]]
     for first, last in zip(stops, stops[1:]):
-        result += geom.simplify(turned[first:last + 1], tolerance_m)[1:]
+        result += geom.simplify(line[first:last + 1], tolerance_m)[1:]
     return result
 
 
@@ -607,16 +748,18 @@ def points(downloads: str, crossings: list, lines: dict) -> list:
     return items
 
 
-def landmarks(downloads: str, names: list) -> list:
-    """The named area landmarks of the county: the largest ring filed under each name.
+def landmarks(downloads: str, listed: list) -> tuple[list, dict]:
+    """(items, each outline unsimplified by id) of the named area landmarks of the county: the
+    largest ring filed under each name. One listed as {"name", "slug"} has its id from the slug.
 
     The file covers the whole state, and files a sliver beside the airport under the airport's name.
     """
     county = [ring for row in _census(downloads, "tiger_cousub", "tl_2026_42_cousub")
               if row["attrs"]["COUNTYFP"] == COUNTY for ring in row["parts"] if _signed_area(ring) < 0]
     rows = _census(downloads, "tiger_arealm", "tl_2026_42_arealm")
-    items = []
-    for name in names:
+    items, outlines = [], {}
+    for entry in listed:
+        name, slug = (entry, _slug(entry)) if isinstance(entry, str) else (entry["name"], entry["slug"])
         rings = [ring for row in rows if row["attrs"]["FULLNAME"] == name
                  and any(_inside((float(row["attrs"]["INTPTLON"]), float(row["attrs"]["INTPTLAT"])), outline)
                          for outline in county)
@@ -624,10 +767,28 @@ def landmarks(downloads: str, names: list) -> list:
         if not rings:
             raise ValueError(f"no area landmark in the county is called {name!r}")
         ring = max(rings, key=lambda part: abs(_signed_area(part)))
-        lon, lat = geom.centroid(ring)
-        items.append({"id": "lm:" + _slug(name), "name": name, "centroid": [round(lat, 6), round(lon, 6)],
-                      "outline": _latlon(geom.simplify(ring, OUTLINE_TOLERANCE_M))})
+        items.append(_landmark(slug, name, ring, OUTLINE_TOLERANCE_M))
+        outlines["lm:" + slug] = ring
+    return items, outlines
+
+
+def basins(downloads: str, names: list) -> list:
+    """Items for landmarks.json of the named reservoirs in the county's water file."""
+    rows = _census(downloads, "tiger_areawater", "tl_2026_42003_areawater")
+    items = []
+    for name in names:
+        rings = [ring for row in rows if row["attrs"]["FULLNAME"] == name and row["attrs"]["MTFCC"] == POOL
+                 for ring in row["parts"] if _signed_area(ring) < 0]
+        if len(rings) != 1:
+            raise ValueError(f"expected one reservoir called {name!r} in the water file, found {len(rings)}")
+        items.append(_landmark(_slug(name), name, rings[0], WATER_TOLERANCE_M))
     return items
+
+
+def _landmark(slug: str, name: str, ring: list, tolerance_m: float) -> dict:
+    lon, lat = geom.centroid(ring)
+    return {"id": "lm:" + slug, "name": name, "centroid": [round(lat, 6), round(lon, 6)],
+            "outline": _latlon(geom.simplify(ring, tolerance_m))}
 
 
 def heights(downloads: str, covered: list) -> tuple[dict, bytes]:
@@ -666,14 +827,18 @@ def main() -> int:
 
     road_items, lines = roads(road_pieces(args.downloads), listed["roads"])
     point_items = points(args.downloads, listed["crossings"], lines)
-    landmark_items = landmarks(args.downloads, listed["landmarks"])
+    landmark_items, grounds = landmarks(args.downloads, listed["landmarks"])
+    landmark_items += basins(args.downloads, listed["basins"])
+    lane_items = lanes(unnamed_streets(args.downloads), grounds, listed["lanes"])
     hood_items = neighborhoods(args.downloads)
-    town_items = municipalities(args.downloads, listed["municipalities"], list(lines.values()),
+    town_lines = [lines["road:" + entry["slug"]] for entry in listed["roads"] if "brings_no_places" not in entry]
+    town_items = municipalities(args.downloads, listed["municipalities"], town_lines,
                                 [(item["centroid"][1], item["centroid"][0]) for item in landmark_items])
     river_items = water(args.downloads)
 
     covered = [p for item in hood_items + town_items + landmark_items for p in item["outline"]]
-    covered += [p for item in road_items for p in item["line"]]
+    covered += [p for item in hood_items + town_items for ring in item.get("more", []) for p in ring]
+    covered += [p for item in road_items + lane_items for p in item["line"]]
     covered += [p for item in river_items for ring in item["polygons"] + item["islands"] for p in ring]
     covered += [item["at"] for item in point_items]
     about, samples = heights(args.downloads, covered)
@@ -683,6 +848,7 @@ def main() -> int:
     _write(args.out, "municipalities.json", town_items, SOURCES["census"])
     _write(args.out, "water.json", river_items, SOURCES["census"])
     _write(args.out, "roads.json", road_items, SOURCES["census"])
+    _write(args.out, "lanes.json", lane_items, SOURCES["census"])
     _write(args.out, "points.json", point_items, SOURCES["wikidata"])
     _write(args.out, "landmarks.json", landmark_items, SOURCES["census"])
     with open(os.path.join(args.out, "heights.json"), "w", encoding="utf-8", newline="\n") as f:
@@ -695,7 +861,8 @@ def main() -> int:
     total = 0
     for name, count in (("neighborhoods.json", len(hood_items)), ("municipalities.json", len(town_items)),
                         ("water.json", len(river_items)), ("roads.json", len(road_items)),
-                        ("points.json", len(point_items)), ("landmarks.json", len(landmark_items)),
+                        ("lanes.json", len(lane_items)), ("points.json", len(point_items)),
+                        ("landmarks.json", len(landmark_items)),
                         ("heights.json", 1), ("heights.bin", about["cols"] * about["rows"])):
         size = os.path.getsize(os.path.join(args.out, name))
         total += size

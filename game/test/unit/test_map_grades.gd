@@ -798,7 +798,7 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 			"fill" if deepest["is_fill"] else "cut", deepest["at"].x, deepest["at"].y,
 			"  PAST ITS LIMIT" if deepest["depth_m"] > MapRoads.CUT_LIMIT_M[road.kind] else ""])
 		assert_lt(_real.steepest_pct(road.id), MapRoads.CAP_PCT[road.kind] + 0.1, str(road.id))
-	assert_eq(depths.size(), 91, "every road of the table: 32 at first, 36 main streets added for the areas, and 23 streets added for round 1's roads")
+	assert_eq(depths.size(), 107, "every road of the table: 32 at first, 36 main streets added for the areas, 23 streets added for round 1's roads, and 16 for round 2's")
 	assert_eq(_real.uneven_junctions(), [] as Array[Dictionary])
 	# Worked out roughly by other means, which left out the water, the shore and the tunnels.
 	for figure: Array in [["i-376", 22.0], ["route-28", 12.0], ["mcknight-rd", 10.0]]:
@@ -808,8 +808,10 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 	assert_almost_eq(depths["blvd-of-the-allies"], 6.6, 0.5)
 	# Hazelwood Avenue, added for round 1, crosses a hollow on a bank of 6.4 m when it stands alone as here.
 	assert_almost_eq(depths["hazelwood-ave"], 6.4, 0.5)
+	# A bike trail, graded as a street here. It cuts 6.8 m into a hillside far to the south-east.
+	assert_almost_eq(depths["great-allegheny-passage"], 6.8, 0.5)
 	for slug: String in depths:
-		if not slug in ["i-376", "route-28", "mcknight-rd", "liberty-tunnel", "blvd-of-the-allies", "hazelwood-ave"]:
+		if not slug in ["i-376", "route-28", "mcknight-rd", "liberty-tunnel", "blvd-of-the-allies", "hazelwood-ave", "great-allegheny-passage"]:
 			assert_lte(depths[slug], 6.0, slug)
 
 func test_the_real_roads_stand_far_above_the_drawn_ground_by_the_rivers() -> void:

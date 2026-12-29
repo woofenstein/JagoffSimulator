@@ -6,6 +6,8 @@ extends RefCounted
 ## The arrays handed out are the table's own: do not change them.
 
 const FILES: Array[String] = ["neighborhoods", "municipalities", "landmarks", "points", "roads", "water"]
+## A table may do without these.
+const OPTIONAL_FILES: Array[String] = ["lanes"]
 const MICRO := 1000000.0
 
 ## Every fault found, each naming its file and entry. Complete once loading returns.
@@ -15,6 +17,7 @@ var errors: PackedStringArray = []
 var _ids: Dictionary = {}           # id -> true
 var _points: Dictionary = {}        # id -> PackedFloat64Array of one point
 var _lines: Dictionary = {}         # id -> PackedFloat64Array
+var _more: Dictionary = {}          # id -> Array[PackedFloat64Array], for the places in several pieces
 var _rings: Dictionary = {}         # river id -> Array[PackedFloat64Array]
 var _island_rings: Array[PackedFloat64Array] = []    # as filed; the shores are in _islands
 var _islands: Array[PackedFloat64Array] = []
@@ -25,6 +28,7 @@ var _origin_lat := 0.0
 var _origin_lon := 0.0
 var _points_real: Dictionary = {}   # id -> Vector2
 var _lines_real: Dictionary = {}    # id -> PackedVector2Array
+var _more_real: Dictionary = {}     # id -> Array[PackedVector2Array]
 var _rings_real: Dictionary = {}    # river id -> Array[PackedVector2Array]
 var _islands_real: Array[PackedVector2Array] = []
 var _banks_real: Array[PackedVector2Array] = []
@@ -39,7 +43,8 @@ var _rows := 0
 static func load_from(dir: String) -> MapReference:
 	var ref := MapReference.new()
 	var tables := {}
-	for file: String in FILES + (["heights"] as Array[String]):
+	var optional := OPTIONAL_FILES.filter(func(file: String) -> bool: return FileAccess.file_exists("%s/%s.json" % [dir, file]))
+	for file: String in FILES + optional + (["heights"] as Array[String]):
 		var table: Variant = read_json("%s/%s.json" % [dir, file], "reference/%s.json" % file, ref.errors)
 		if table != null:
 			tables[file] = table
@@ -92,6 +97,8 @@ func project(origin_lat: float, origin_lon: float) -> void:
 		_points_real[id] = _to_real(_points[id])[0]
 	for id: StringName in _lines:
 		_lines_real[id] = _to_real(_lines[id])
+	for id: StringName in _more:
+		_more_real[id] = _all_to_real(_more[id])
 	for id: StringName in _rings:
 		_rings_real[id] = _all_to_real(_rings[id])
 	_islands_real = _all_to_real(_islands)
@@ -114,12 +121,18 @@ func real(id: StringName) -> Vector2:
 		return Vector2.ZERO
 	return _points_real[id]
 
-## An outline (its first point repeated last) or a road's line.
+## An outline (its first point repeated last), or the line of a road or a lane. A place in several pieces
+## has the largest here and the others in more_real().
 func line_real(id: StringName) -> PackedVector2Array:
 	if not _lines_real.has(id):
 		push_error("MapReference.line_real: no line for %s (unknown, or project() not called)" % id)
 		return PackedVector2Array()
 	return _lines_real[id]
+
+## The outline's further pieces, largest first: closed loops, the first point repeated last. Empty for a
+## place in one piece.
+func more_real(id: StringName) -> Array[PackedVector2Array]:
+	return _more_real.get(id, [] as Array[PackedVector2Array])
 
 func touches(id: StringName) -> Array[StringName]:
 	return _touches.get(id, [] as Array[StringName])
@@ -191,7 +204,7 @@ func _all_to_real(flats: Array[PackedFloat64Array]) -> Array[PackedVector2Array]
 # --- Loading ---
 
 func _build(tables: Dictionary, heights_bin: PackedByteArray) -> void:
-	for file in FILES:
+	for file: String in FILES + OPTIONAL_FILES:
 		if not tables.has(file):
 			continue
 		var table: Variant = tables[file]
@@ -222,7 +235,7 @@ func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 	_ids[id] = true
 	if file == "points":
 		_take_point(item, "at", id, where)
-	elif file == "roads":
+	elif file == "roads" or file == "lanes":
 		_lines[id] = _flat(item.get("line"), 2, where + ": line")
 	elif file == "water":
 		_rings[id] = _take_rings(item, "polygons", where)
@@ -230,6 +243,8 @@ func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 	else:
 		_take_point(item, "centroid", id, where)
 		_lines[id] = _ring(item.get("outline"), where + ": outline")
+		if item.has("more"):
+			_more[id] = _take_rings(item, "more", where)
 		if file != "landmarks":
 			_take_touches(item, id, ids, where)
 

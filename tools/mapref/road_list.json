@@ -5,9 +5,13 @@
   "roads, 'through': outlines of the reference table that the kept line runs through, in order along it, found by walking the line through the outlines. A test holds the line to them, so a road that comes out cut short or as some other road of its name fails.",
   "roads, 'forks' and 'left_out': any other line of the names that ends within 100 m of the kept one without running alongside it stops the run until it is settled here, with a reason. A point [lat, lon] in 'forks' is where one record runs through a fork of the road: the record is split there so that the way on can join. A point in 'left_out' is an end of a line that is not the road. The points are the ones the stopped run printed.",
   "roads, 'stretch': for a road that runs on into boroughs and townships the map does not hold. extract.py takes in every one a listed road passes through, so the whole of such a road would bring them all into the table. 'from' and 'to' are two points of the kept line, as the run prints them; only the line between them goes into the table, and the reason is given.",
-  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road.",
+  "roads, 'closed': for a road that is one record closing on itself, with the reason in 'why_closed'. Without it such a line stops the run. Every other line of the name within 100 m of it has to be in 'left_out'.",
+  "roads, 'brings_no_places': the reason why the boroughs and townships that the road runs through do not come into the table. Its 'through' is empty, and a test holds it to run through no outline of the table; its box is that of outlines on either side of it.",
+  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road. 'over' is for a bridge that is not over one unbroken stretch of water: 'valley' for none, 'island' for two with an island between.",
   "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through (Mount Oliver borough, inside the city, comes in with Brownsville Rd and Arlington Ave) or that holds a listed landmark.",
-  "landmarks: FULLNAME values of the Census area-landmark file."
+  "landmarks: FULLNAME values of the Census area-landmark file. One whose id is not to be made from that name, as where the Census shortens it, gives 'name' and 'slug'.",
+  "basins: FULLNAME values of reservoirs in the Census area-water file; their rows go into landmarks.json.",
+  "lanes: ways along the streets without a name inside the outline 'within', for lanes.json: the shortest from 'from' to 'to' by way of the points of 'via', each [lat, lon] and within 15 m of such a street. No lane passes one place twice, so a loop is two entries or more. A gate is where such a street meets a named street outside."
  ],
  "roads": [
   {
@@ -775,6 +779,145 @@
    "box_from": ["nb:Shadyside"],
    "box": [40.4471, -79.9497, 40.4607, -79.9124],
    "through": ["nb:Bloomfield", "nb:Shadyside", "nb:Squirrel Hill North"]
+  },
+  {
+   "slug": "lake-dr",
+   "names": ["Lake Dr"],
+   "kind": "local",
+   "box_from": ["nb:Highland Park"],
+   "box": [40.467, -79.9286, 40.4882, -79.9061],
+   "through": ["nb:Highland Park"]
+  },
+  {
+   "slug": "reservoir-dr",
+   "names": ["Reservoir Dr"],
+   "kind": "local",
+   "box_from": ["nb:Highland Park"],
+   "box": [40.467, -79.9286, 40.4882, -79.9061],
+   "through": ["nb:Highland Park"],
+   "closed": true,
+   "why_closed": "One record of 1,798 m that begins and ends on one point: the drive round the reservoir. The map file splits it in two, since no road there may close on itself.",
+   "left_out": [
+    {"at": [40.483746, -79.915165], "why": "A 140 m spur off the inside of the loop and the circle of 157 m that it leads to. Both end at this point, 45 m inside the drive, and neither is part of the way round."}
+   ]
+  },
+  {
+   "slug": "thirty-first-street-bridge",
+   "names": ["31st Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:Strip District"],
+   "box": [40.4446, -79.9954, 40.4649, -79.9681],
+   "through": ["nb:Troy Hill", "nb:Strip District"]
+  },
+  {
+   "slug": "thirty-first-st",
+   "names": ["31st St"],
+   "kind": "main",
+   "box_from": ["nb:Strip District"],
+   "box": [40.4446, -79.9954, 40.4649, -79.9681],
+   "through": ["nb:Strip District", "nb:Polish Hill"]
+  },
+  {
+   "slug": "rialto-st",
+   "names": ["Rialto St"],
+   "kind": "steep",
+   "box_from": ["nb:Troy Hill"],
+   "box": [40.4524, -79.9947, 40.4716, -79.9746],
+   "through": ["nb:Troy Hill"]
+  },
+  {
+   "slug": "west-commons",
+   "names": ["W Cmns"],
+   "kind": "local",
+   "box_from": ["nb:Allegheny Center"],
+   "box": [40.4495, -80.0146, 40.4562, -80.0009],
+   "through": ["nb:Allegheny Center"]
+  },
+  {
+   "slug": "west-end-bridge",
+   "names": ["US Hwy 19"],
+   "kind": "main",
+   "box_from": ["nb:West End"],
+   "box": [40.4301, -80.0388, 40.4445, -80.0263],
+   "through": ["nb:South Shore", "nb:Chateau"],
+   "left_out": [
+    {"at": [40.449259, -80.025371], "why": "The other carriageway of US 19 north of the bridge, joined to the 28 km of the route beyond it. It ends 28 m from the bridge's north end and is no part of the bridge."}
+   ],
+   "stretch": {"from": [40.444218, -80.028194], "to": [40.449512, -80.02523], "why": "Only the bridge, from W Carson St to Ohio River Blvd: one record of 640 m, 3 m from the bridge's Wikidata point. The Census name for it, Westend Brg, is filed for its southern 231 m only, and US 19 runs the length of the county."}
+  },
+  {
+   "slug": "tenth-street-bridge",
+   "names": ["10th Street Brg"],
+   "kind": "main",
+   "box_from": ["nb:South Side Flats"],
+   "box": [40.4106, -79.9988, 40.4327, -79.9544],
+   "through": ["nb:South Side Flats", "nb:Bluff"]
+  },
+  {
+   "slug": "south-tenth-st",
+   "names": ["S 10th St"],
+   "kind": "main",
+   "box_from": ["nb:South Side Flats"],
+   "box": [40.4106, -79.9988, 40.4327, -79.9544],
+   "through": ["nb:South Side Flats"]
+  },
+  {
+   "slug": "ohio-river-blvd",
+   "names": ["Ohio River Blvd", "State Rte 65"],
+   "kind": "boulevard",
+   "box_from": ["nb:Marshall-Shadeland"],
+   "box": [40.4613, -80.0465, 40.4828, -80.0172],
+   "through": ["nb:Chateau", "nb:Manchester", "nb:Marshall-Shadeland", "nb:Brighton Heights"],
+   "stretch": {"from": [40.449512, -80.02523], "to": [40.484176, -80.050727], "why": "Kept from the north end of the West End Bridge to the edge of the city, which the line crosses 4 m past the second point. Beyond it the road runs on through Bellevue and ten more boroughs and townships to Leetsdale, none of which the map holds."}
+  },
+  {
+   "slug": "baum-blvd",
+   "names": ["Baum Blvd", "Baum Boulevard Brg"],
+   "kind": "main",
+   "box_from": ["nb:Shadyside"],
+   "box": [40.4471, -79.9497, 40.4607, -79.9124],
+   "through": ["nb:North Oakland", "nb:Bloomfield", "nb:Shadyside", "nb:Friendship", "nb:East Liberty"]
+  },
+  {
+   "slug": "north-negley-ave",
+   "names": ["N Negley Ave"],
+   "kind": "main",
+   "box_from": ["nb:East Liberty"],
+   "box": [40.4573, -79.9343, 40.4739, -79.9158],
+   "through": ["nb:East Liberty", "nb:Highland Park"]
+  },
+  {
+   "slug": "south-negley-ave",
+   "names": ["S Negley Ave"],
+   "kind": "main",
+   "box_from": ["nb:Shadyside"],
+   "box": [40.4471, -79.9497, 40.4607, -79.9124],
+   "through": ["nb:East Liberty", "nb:Friendship", "nb:Shadyside", "nb:Squirrel Hill North"]
+  },
+  {
+   "slug": "bates-st",
+   "names": ["Bates St"],
+   "kind": "main",
+   "box_from": ["nb:South Oakland"],
+   "box": [40.4274, -79.9734, 40.4391, -79.9497],
+   "through": ["nb:South Oakland", "nb:Central Oakland"]
+  },
+  {
+   "slug": "beechwood-blvd",
+   "names": ["Beechwood Blvd"],
+   "kind": "main",
+   "box_from": ["nb:Squirrel Hill South"],
+   "box": [40.4116, -79.9499, 40.4415, -79.8987],
+   "through": ["nb:Point Breeze", "nb:Squirrel Hill North", "nb:Squirrel Hill South", "nb:Greenfield"]
+  },
+  {
+   "slug": "great-allegheny-passage",
+   "names": ["Great Allegheny Psge (North)"],
+   "kind": "trail",
+   "box_from": ["mu:Duquesne", "mu:West Elizabeth"],
+   "box": [40.2672, -79.9044, 40.3888, -79.8364],
+   "through": [],
+   "brings_no_places": "A bike trail: it runs through Lincoln borough and Elizabeth township, which the map does not hold. Taking them in would add two suburbs and change which places Clairton and Jefferson Hills touch, for a road no car uses."
   }
  ],
  "crossings": [
@@ -888,8 +1031,65 @@
    "wd": "Q6901799",
    "name": "Monongahela Incline",
    "road": null
+  },
+  {
+   "wd": "Q7985069",
+   "name": "West End Bridge",
+   "road": "west-end-bridge"
+  },
+  {
+   "wd": "Q4634887",
+   "name": "31st Street Bridge",
+   "road": "thirty-first-street-bridge",
+   "over": "island"
+  },
+  {
+   "wd": "Q7568623",
+   "name": "South Tenth Street Bridge",
+   "road": "tenth-street-bridge"
   }
  ],
  "municipalities": ["Dormont borough", "Mount Lebanon municipality", "Green Tree borough", "Robinson township", "Monroeville municipality", "Homestead borough", "West Mifflin borough", "Millvale borough", "Sharpsburg borough", "Aspinwall borough"],
- "landmarks": ["Pittsburgh International", "Highland Park", "Schenley Park", "Frick Park", "Riverview Park"]
+ "landmarks": ["Pittsburgh International", "Highland Park", "Schenley Park", "Frick Park", "Riverview Park", {"name": "Allegheny Cmtry", "slug": "allegheny-cemetery"}, "West Park", "East Park"],
+ "basins": ["Highland Park Reservoir"],
+ "lanes": [
+  {
+   "slug": "cemetery-through",
+   "within": "lm:allegheny-cemetery",
+   "from": [40.47442, -79.957744],
+   "to": [40.465702, -79.948099],
+   "via": [[40.468568, -79.949312]],
+   "why": "From the gate on Butler St by 47th St to the gate on Penn Ave opposite Pearl St. The shortest way of all keeps to the west edge of the grounds, where it lies on the outline and up to 13 m past it once that is simplified; the via holds the lane inside."
+  },
+  {
+   "slug": "cemetery-north",
+   "within": "lm:allegheny-cemetery",
+   "from": [40.474556, -79.955179],
+   "to": [40.473755, -79.948209],
+   "via": [[40.476547, -79.947175]],
+   "why": "Off the lane through, round the north of the grounds."
+  },
+  {
+   "slug": "cemetery-middle",
+   "within": "lm:allegheny-cemetery",
+   "from": [40.473755, -79.948209],
+   "to": [40.469027, -79.949992],
+   "why": "Closes the north loop, back to the lane through."
+  },
+  {
+   "slug": "cemetery-east-out",
+   "within": "lm:allegheny-cemetery",
+   "from": [40.473755, -79.948209],
+   "to": [40.473045, -79.941354],
+   "why": "The east loop, out to the last fork of the lanes."
+  },
+  {
+   "slug": "cemetery-east-back",
+   "within": "lm:allegheny-cemetery",
+   "from": [40.473045, -79.941354],
+   "to": [40.466927, -79.947588],
+   "via": [[40.472965, -79.940428]],
+   "why": "The east loop, round its far end and back to the lane through by the gate on Penn Ave."
+  }
+ ]
 }

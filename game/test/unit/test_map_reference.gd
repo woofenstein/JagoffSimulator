@@ -214,6 +214,57 @@ func test_touches_must_list_ids_of_the_table() -> void:
 	assert_eq(MapReference.from_tables({"neighborhoods": {"items": [good, _neighborhood("nb:B", {"touches": []})]}}).errors,
 		PackedStringArray(), "a later entry may be named, and an empty list is allowed")
 
+func test_the_further_pieces_of_an_outline_are_handed_out_in_real_metres() -> void:
+	var ref := MapReference.from_tables({"neighborhoods": {"items": [
+		_neighborhood("nb:A", {"touches": [], "more": [_square(20, 0), _square(40, 0, 5)]}), _neighborhood("nb:B", {"touches": []})]}})
+	assert_eq(ref.errors, PackedStringArray())
+	ref.project(40.0, -80.0)
+	var more := ref.more_real(&"nb:A")
+	assert_eq(more.size(), 2)
+	assert_eq(more[0].size(), 5)
+	assert_eq(more[0][0], more[0][4])
+	assert_almost_eq(more[0][0], _at(20, 0), Vector2(0.01, 0.01))
+	assert_almost_eq(more[1][2], _at(45, 5), Vector2(0.01, 0.01))
+	assert_eq(ref.line_real(&"nb:A").size(), 5, "the outline is the largest piece alone")
+	assert_eq(ref.more_real(&"nb:B"), [] as Array[PackedVector2Array])
+	assert_eq(ref.more_real(&"nb:Nowhere"), [] as Array[PackedVector2Array])
+
+func test_a_further_piece_that_is_no_closed_ring_is_reported() -> void:
+	var open := _square(20, 0)
+	open.pop_back()
+	for bad: Variant in ["a ring", [open]]:
+		var errors := MapReference.from_tables({"municipalities": {"items": [_neighborhood("mu:A", {"touches": [], "more": bad})]}}).errors
+		assert_eq(errors.size(), 1, str(errors))
+		assert_true(_has_error(errors, ["municipalities.json", "mu:A", "more"]), str(errors))
+
+func test_a_lane_serves_like_a_road_s_line() -> void:
+	var ref := MapReference.from_tables({"lanes": {"items": [{"id": "lane:a", "line": [[40.0, -80.0], [40.01, -80.0]]}]}})
+	assert_eq(ref.errors, PackedStringArray())
+	ref.project(40.0, -80.0)
+	assert_true(ref.has(&"lane:a"))
+	assert_eq(ref.ids("lane:"), [&"lane:a"] as Array[StringName])
+	assert_almost_eq(ref.line_real(&"lane:a")[1], _at(0, 10), Vector2(0.01, 0.01))
+	assert_true(_has_error(MapReference.from_tables({"lanes": {"items": [{"id": "lane:a", "line": [[40.0, -80.0]]}]}}).errors,
+		["lanes.json", "lane:a", "line"]))
+
+func test_a_table_without_lanes_is_no_fault() -> void:
+	assert_false(FileAccess.file_exists(SMALL + "/lanes.json"))
+	assert_eq(_small().errors, PackedStringArray())
+	assert_eq(_small().ids("lane:"), [] as Array[StringName])
+	assert_false(_has_error(MapReference.load_from("res://test/fixtures/no_such_place").errors, ["lanes.json"]))
+
+func test_the_real_table_has_the_cemetery_s_lanes_and_the_detached_pieces() -> void:
+	var ref := MapReference.load_from(REAL)
+	ref.project(40.441559, -80.013367)
+	assert_eq(ref.ids("lane:").size(), 5)
+	assert_between(MapGeo.polyline_length(ref.line_real(&"lane:cemetery-through")), 1650.0, 1750.0)
+	var pieces := {}
+	for id in ref.ids("nb:") + ref.ids("mu:"):
+		if not ref.more_real(id).is_empty():
+			pieces[id] = ref.more_real(id).size()
+	assert_eq(pieces, {&"nb:Lincoln-Lemington-Belmar": 1, &"nb:Marshall-Shadeland": 1, &"nb:Troy Hill": 1, &"mu:O'Hara": 3})
+	assert_false(ref.is_water(ref.real(&"lm:highland-park-reservoir")), "a reservoir is no river")
+
 func test_a_height_grid_of_the_wrong_size_is_reported() -> void:
 	var head := {"north": 40.01, "south": 40.0, "west": -80.01, "east": -80.0, "step_arcsec": 18, "cols": 3, "rows": 3}
 	var bytes := PackedByteArray()

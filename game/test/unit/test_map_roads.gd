@@ -917,7 +917,14 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 		var total := 0
 		var near_misses := 0
 		for road in data.roads:
-			assert_eq(_pair_places(roads, road["id"], road["id"]), [], "no road of the table meets itself")
+			var line: PackedVector2Array = road["points_real"]
+			var itself := _pair_places(roads, road["id"], road["id"])
+			if road["id"] == &"road:reservoir-dr":
+				# The table's one closed line. The map file has to split it, and this is how it is told so.
+				assert_eq(itself.size(), 1)
+				assert_lt(warp.to_game(line[0]).distance_to(itself[0]), 0.11, "where it closes")
+			else:
+				assert_eq(itself, [], "no other road of the table meets itself: %s" % road["id"])
 		for i in data.roads.size():
 			for j in range(i + 1, data.roads.size()):
 				var pair := [data.roads[i]["id"], data.roads[j]["id"]]
@@ -951,8 +958,8 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 					assert_lt(warp.to_game(_along(line, expected[k])).distance_to(places[k]), 5.0, where)
 		# 36 among the 32 roads the table held at first, 37 more with the 36 main streets added for the areas,
 		# and 61 more with the 23 streets added for round 1's roads and the five bridges that now run on
-		# down their streets.
-		assert_eq(total, 134)
+		# down their streets. 32 more with the 16 rows of round 2; Python finds these too.
+		assert_eq(total, 166)
 		assert_gt(near_misses, 5)
 
 func test_penn_avenue_is_as_long_as_the_condensing_makes_it() -> void:
