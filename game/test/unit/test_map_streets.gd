@@ -101,8 +101,8 @@ func _most_off(lines: Array[PackedVector2Array], bearing_deg: float) -> float:
 				most = maxf(most, _off(line[i] - line[i - 1], bearing_deg))
 	return most
 
-func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVector2Array], what: String) -> Rules:
-	var rules := Rules.new(streets, seeds)
+func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVector2Array], what: String, keep_out: Array[PackedVector2Array] = []) -> Rules:
+	var rules := Rules.new(streets, seeds, keep_out)
 	var faults := rules.faults()
 	assert_eq(faults.size(), 0, "%s: %s" % [what, ", ".join(faults.slice(0, 6))])
 	return rules
@@ -477,6 +477,34 @@ func test_a_street_that_ends_at_the_edge_is_carried_on_in_the_ground_laid_next()
 	assert_gt(ended, 5, "streets of the western ground end at the shared edge")
 	assert_eq(carried, ended, "and each of them is met there by a street of the eastern ground")
 
+func test_no_street_is_carried_on_or_set_out_over_a_line_to_keep_out_of() -> void:
+	# A parkway from west to east at y = -150, and roads that end on it, at a point of it, at its very end with
+	# another 0.1 m beyond, 0.3 m short of it, or run through it squarely or at a slant.
+	var whole := PackedVector2Array([Vector2(-500.0, -150.0), Vector2(0.0, -150.0), Vector2(500.0, -150.0)])
+	var cases := {
+		"a road that ends on the line": [[whole], [Vector2(40.0, 0.0), Vector2(40.0, -150.0)]],
+		"a road that ends on a point of the line": [[whole], [Vector2(0.0, 0.0), Vector2(0.0, -150.0)]],
+		"a road that ends where one line ends, 0.1 m before another": [
+			[PackedVector2Array([Vector2(-500.0, -150.0), Vector2(0.0, -150.0)]), PackedVector2Array([Vector2(-200.0, -150.2), Vector2(500.0, -150.05)])],
+			[Vector2(0.0, 0.0), Vector2(0.0, -150.0)]],
+		"a road that ends 0.3 m before the line": [[whole], [Vector2(40.0, 0.0), Vector2(40.0, -149.7)]],
+		"a road that ends 0.3 m beyond the line": [[whole], [Vector2(40.0, 0.0), Vector2(40.0, -150.3)]],
+		"a road through the line": [[whole], [Vector2(40.0, 0.0), Vector2(40.0, -350.0)]],
+		"a road from beyond that ends on the line": [[whole], [Vector2(40.0, -380.0), Vector2(40.0, -150.05)]],
+		"a road from beyond at a slant that ends on the line": [[whole], [Vector2(-160.0, -380.0), Vector2(15.0, -150.05)]],
+		"a road through the line at a slant": [[whole], [Vector2(-200.0, 0.0), Vector2(150.0, -350.0)]],
+		"a road along the line, 0.3 m from it": [[whole], [Vector2(-300.0, 0.0), Vector2(-300.0, -149.7), Vector2(300.0, -149.7), Vector2(300.0, 0.0)]],
+	}
+	for what: String in cases:
+		var main := _straight(Vector2.ZERO, 90.0)
+		var seeds: Array[PackedVector2Array] = [main, PackedVector2Array(cases[what][1])]
+		var ground := _ground([_box(Vector2(0.0, -100.0), Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds))
+		ground.keep_out.assign(cases[what][0])
+		var streets := MapStreets.lay(ground)
+		var found := Rules.new(streets, seeds, ground.keep_out).kept_out()
+		assert_eq(found.size(), 0, "%s: %s" % [what, ", ".join(found.slice(0, 3))])
+		assert_gt(_length(streets), 2000.0, "%s: streets are laid all the same" % what)
+
 func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 	var main := _straight(Vector2.ZERO, 90.0)
 	var park := _box(Vector2(150.0, -180.0), Vector2(260.0, 170.0))
@@ -496,7 +524,7 @@ func test_streets_keep_out_of_what_they_must_keep_out_of() -> void:
 				crossings += 1 if Geometry2D.segment_intersects_segment(line[i - 1], line[i], park[k - 1], park[k]) != null else 0
 	assert_eq(in_park, 0, "no street in the closed ring")
 	assert_eq(crossings, 0, "no street over the open line or the ring's edge")
-	_assert_no_faults(streets, [main], "with a park and a parkway")
+	_assert_no_faults(streets, [main], "with a park and a parkway", ground.keep_out)
 	assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0 - 260.0 * 170.0, FULL), "the rest of the ground is filled")
 
 func test_no_street_code_asks_the_engine_whether_a_point_is_in_a_ring() -> void:

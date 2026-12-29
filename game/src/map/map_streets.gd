@@ -59,6 +59,9 @@ const KNOWN_M := 150.0
 const SEED_TOUCH_M := 15.0
 ## Places on a line that are this near each other are one junction.
 const SAME_M := 1.0
+## What a stretch of something to keep out of has for the number of its line: an open line, or a closed ring.
+const BAR := -1
+const RING := -2
 ## To end on a junction or a free end instead of beside it, a street is bent from this far back, by no more than
 ## this angle.
 const BEND_BACK_M := 50.0
@@ -195,9 +198,10 @@ class Laying:
 			known = rings[0].box if rings.size() == 1 else known.merge(rings[rings.size() - 1].box)
 		known = known.grow(KNOWN_M)
 		for line in ground.keep_out:
+			var is_ring := line.size() > 3 and line[0] == line[line.size() - 1]
 			for i in range(1, line.size()):
-				_add_stretch(-1, line[i - 1], line[i], 0.0)
-			if line.size() > 3 and line[0] == line[line.size() - 1]:
+				_add_stretch(RING if is_ring else BAR, line[i - 1], line[i], 0.0)
+			if is_ring:
 				closed.append(MapGeo.Ring.new(line))
 		for line in ground.seeds:
 			if line.size() >= 2:
@@ -328,6 +332,13 @@ class Laying:
 				return true
 		return false
 
+	## Whether `p` lies on an open line to keep out of, to within SAME_M: no street starts there, on either side.
+	func _on_keep_out(p: Vector2) -> bool:
+		for stretch in _near(Rect2(p, Vector2.ZERO).grow(SAME_M)):
+			if line_of[stretch] == BAR and p.distance_to(Geometry2D.get_closest_point_to_segment(p, from[stretch], to[stretch])) <= SAME_M:
+				return true
+		return false
+
 	## Whether nothing that must be kept out of lies between `p` and a place `at` on a line ahead. A line up to
 	## ALONG_M inside the edge of a ground is the road along that edge, and is open.
 	func _open_to(p: Vector2, at: Vector2) -> bool:
@@ -449,8 +460,8 @@ class Laying:
 
 	## The first line that the way from `p` to `q` crosses, as {stretch, at, m}: `m` the metres from `p`. Empty when
 	## it crosses none. Crossings nearer `p` than `clear` do not count, of the line `left` alone or of every line when
-	## `left` is -1: there the street has just left a line. With `keep_outs` it is the lines to keep out of instead,
-	## which have no number: `left` must be -1.
+	## `left` is -1: there the street has just left a line. With `keep_outs` it is the lines to keep out of instead:
+	## `left` is then -1, or RING for an allowance on the edges of closed rings alone.
 	func _first_crossing(p: Vector2, q: Vector2, clear: float, keep_outs: bool, left: int = -1) -> Dictionary:
 		var best := {}
 		var least := INF
@@ -543,7 +554,8 @@ class Laying:
 				return _end_free(half, walked, last_m, way)
 			var crossing := _first_crossing(p, q, clear, false, left)
 			var crossing_m: float = crossing.get("m", INF)
-			var barred := _first_crossing(p, q + way * KEEP_CLEAR_M, clear, true)
+			# Where it starts it may lie on the edge of a ring, which it leaves; it never starts on an open line.
+			var barred := _first_crossing(p, q + way * KEEP_CLEAR_M, clear, true, RING)
 			var barred_m: float = 0.0 if _kept_out(q) and barred.is_empty() else barred.get("m", INF)
 			if not barred.is_empty() and crossing_m > barred_m:
 				# A line that lies before what it must keep out of, though beyond this step: it meets that first.
@@ -708,7 +720,8 @@ class Laying:
 				return false
 			along_m += STEP_M
 		var short := start + bent * (1.0 - 0.5 / length)
-		if not _first_crossing(start, short, 0.5, false).is_empty() or not _first_crossing(start, short, 0.5, true).is_empty():
+		if not _first_crossing(start, short, 0.5, false).is_empty() or not _first_crossing(start, target, 0.0, true, RING).is_empty() \
+				or not _first_crossing(start, short, 0.5, true).is_empty() or _on_keep_out(target):
 			return false
 		met["bend_from"] = from_m
 		met["side"] = _side(run, -bent)
@@ -837,7 +850,7 @@ class Laying:
 	func _carry_on(index: int, which: int) -> void:
 		var start := _end(index, which)
 		var way := _way_out(index, which)
-		if not (_inside(start) or _inside(start + way * EDGE_REACH_M)) or _kept_out(start + way):
+		if not (_inside(start) or _inside(start + way * EDGE_REACH_M)) or _kept_out(start + way) or _on_keep_out(start):
 			return
 		if _to_join(index, 0.0 if which == 1 else _length(index)) < JUNCTION_M + SPARE_M:
 			return    # the seed ends just past a junction: a street from its end would make another too near
@@ -849,6 +862,8 @@ class Laying:
 	func _lay_across(index: int, which: int) -> void:
 		var start := _end(index, which)
 		var out := _way_out(index, which)
+		if _on_keep_out(start):
+			return
 		var one := _grow(start, out.orthogonal())
 		var other := _grow(start, -out.orthogonal())
 		if one.end != EMPTY or other.end != EMPTY:
@@ -960,6 +975,8 @@ class Laying:
 				mask &= ~join_sides[index][i]
 		if metres <= SAME_M or metres >= _length(index) - SAME_M:
 			return    # from its end a line is carried on, if at all: the line it ends on has its own junctions
+		if _on_keep_out(start):
+			return
 		if metres < JUNCTION_M + SPARE_M or metres > _length(index) - JUNCTION_M - SPARE_M:
 			if _to_join(index, metres) > SAME_M:
 				return
