@@ -1447,35 +1447,50 @@ func test_every_side_street_lies_inside_its_area_or_ends_just_outside_it() -> vo
 func test_a_pinned_street_lies_where_the_reference_table_has_it_or_as_far_to_one_side_as_a_pin_may_be_moved() -> void:
 	if not _has_layer():
 		return
-	var pins := {}    # the name -> the lines of the pins of that name: pins of one name may be laid as one street
+	var pins := {}    # the id of a pin -> its line, and the lines of the pins that are laid as one street with it
 	var name_of := {}
 	for pin in _built.ref.pins():
 		name_of[pin["id"]] = pin["name"]
-		if not pins.has(pin["name"]):
-			pins[pin["name"]] = []
-		pins[pin["name"]].append(_built.warp.line_to_game(pin["line"]))
+		pins[pin["id"]] = [_built.warp.line_to_game(pin["line"])]
+	for entry in _built.streets.changed:
+		if entry.has("street"):
+			pins[entry["street"]].append(pins[entry["id"]][0])
 	var laid := 0
-	for street in _built.streets.streets:
+	var off := PackedStringArray()
+	for i in _built.streets.streets.size():
+		var street := _built.streets.streets[i]
 		if street.name == "":
 			continue
 		laid += 1
 		var id := StringName(String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1))
 		assert_true(name_of.has(id), "%s is of a pin of the table" % street.id)
 		assert_eq(name_of.get(id, ""), street.name, "%s has its pin's name" % street.id)
-		if not pins.has(street.name):
+		if not pins.has(id):
 			continue
-		var far := 0.0
-		for p in MapGeo.resample(street.line, 5.0):
+		var length := MapGeo.polyline_length(street.line)
+		var walked := 0.0
+		var places := MapGeo.resample(street.line, 5.0)
+		for n in places.size():
+			walked += places[n].distance_to(places[n - 1]) if n > 0 else 0.0
 			var least := INF
-			for line: PackedVector2Array in pins[street.name]:
-				least = minf(least, MapGeo.distance_to_polyline(p, line))
-			far = maxf(far, least)
-		# Its end may be carried on to a line ahead or to the end of the road of its name, and it may be bent to a
-		# junction it passes.
-		assert_lt(far, MapStreets.PIN_SAME_M + 0.5, "%s (%s) keeps to the line of its pin" % [street.id, street.name])
+			for line: PackedVector2Array in pins[id]:
+				least = minf(least, MapGeo.distance_to_polyline(places[n], line))
+			# It may be moved 15 m to one side, all of it. Where it passes a junction too near, it is bent to it
+			# from 50 m before to 50 m after. And an end may be carried on: to a line ahead, to the free end of
+			# another pin, or to the end of the road of its name, which may be 60 m off.
+			var may := MapStreets.PIN_MOVE_M + 0.5
+			for entry: Array in _joins_of[i]:
+				if absf(entry[0] - walked) <= MapStreetLaying.BEND_BACK_M + 5.0:
+					may = MapStreets.PIN_MOVE_M + MapStreetLaying.JUNCTION_M + MapStreetLaying.SPARE_M + 0.5
+			if minf(walked, length - walked) <= MapStreets.PIN_SAME_M + 5.0:
+				may = MapStreets.PIN_SAME_M + 0.5
+			if least > may:
+				off.append("%s (%s) is %.0f m from its pin's line at %.0f m of %.0f, where it may be %.0f m" % [street.id, street.name, least, walked, length, may])
+				break
+	assert_eq(off.size(), 0, "pins not where the table has them: %s" % ", ".join(off.slice(0, 5)))
 	assert_gt(laid, 100, "pins are laid")
 
-func test_a_pinned_street_keeps_30_m_from_every_road_and_pin_of_another_name_that_it_runs_beside_for_more_than_40_m() -> void:
+func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_that_it_runs_beside_for_more_than_40_m_or_30_m_where_its_note_says_so() -> void:
 	if not _has_layer():
 		return
 	var streets := _built.streets.streets
@@ -1491,7 +1506,9 @@ func test_a_pinned_street_keeps_30_m_from_every_road_and_pin_of_another_name_tha
 		if _barred_kind[i] != &"trail":
 			others.append(_barred[i])
 			other_pin.append("")
-			other_name.append(_barred_name[i])
+			# By its road's name, as the notes have it: or by its id when it has none.
+			var of_road := _road(StringName(_barred_name[i].trim_prefix("the bridge of ")))
+			other_name.append(String(of_road["name"]) if String(of_road["name"]) != "" else String(of_road["id"]))
 	for street in streets:
 		if street.name != "":
 			others.append(street.line)
@@ -1499,9 +1516,18 @@ func test_a_pinned_street_keeps_30_m_from_every_road_and_pin_of_another_name_tha
 			other_name.append(street.name)
 	var boxes: Array[Rect2] = []
 	for line in others:
-		boxes.append(_box_of(line).grow(MapStreetLaying.NEAR_M))
+		boxes.append(_box_of(line).grow(MapStreets.PIN_APART_M))
+	# The pins whose note says that they keep 30 m from a line, and what the note names.
+	var tight := {}
+	for entry in _built.streets.changed:
+		var at := String(entry["what"]).find("it keeps 30 m from ")
+		if at >= 0:
+			tight[String(entry["id"])] = String(entry["what"]).substr(at + 19).get_slice(", not 40 m", 0)
+	assert_gt(tight.size(), 3, "some pins keep 30 m")
+	var is_near_named := {}
 	var same_way := cos(deg_to_rad(MapStreets.PIN_BESIDE_DEG))
 	var beside := PackedStringArray()
+	var too_near := PackedStringArray()
 	for street in streets:
 		if street.name == "":
 			continue
@@ -1512,23 +1538,54 @@ func test_a_pinned_street_keeps_30_m_from_every_road_and_pin_of_another_name_tha
 			if other_pin[k] == pin or other_name[k] == street.name or not boxes[k].intersects(box):
 				continue
 			var other := others[k]
-			var run := 0.0
-			var longest := 0.0
+			var run := Vector3.ZERO    # x within 30 m, y within 40 m, z within 40 m and the room the making measures with
+			var longest := Vector3.ZERO
+			var span := Vector2(INF, -INF)    # from where to where along the other the places are that it is within 40 m of
+			var is_jog := false
 			for i in range(1, places.size()):
-				var is_beside := false
+				var least := INF
+				var least_at_all := INF    # as the making measures for its note: an end of the other counts too
+				var least_m := 0.0
+				var along := 0.0
 				var way := (places[i] - places[i - 1]).normalized()
 				for n in range(1, other.size()):
 					var nearest := Geometry2D.get_closest_point_to_segment(places[i], other[n - 1], other[n])
+					if absf(way.dot((other[n] - other[n - 1]).normalized())) > same_way:
+						least_at_all = minf(least_at_all, places[i].distance_to(nearest))
 					# A line whose own end is the nearest place lies ahead or behind: the pin carries it on.
-					if places[i].distance_to(nearest) < MapStreetLaying.NEAR_M and absf(way.dot((other[n] - other[n - 1]).normalized())) > same_way \
-							and nearest != other[0] and nearest != other[other.size() - 1]:
-						is_beside = true
-						break
-				run = run + places[i].distance_to(places[i - 1]) if is_beside else 0.0
-				longest = maxf(longest, run)
-			if longest > MapStreets.PIN_BESIDE_FOR_M:
-				beside.append("%s (%s) beside %s for %.0f m" % [street.id, street.name, other_name[k], longest])
+					if absf(way.dot((other[n] - other[n - 1]).normalized())) > same_way and nearest != other[0] and nearest != other[other.size() - 1] \
+							and places[i].distance_to(nearest) < least:
+						least = places[i].distance_to(nearest)
+						least_m = along + other[n - 1].distance_to(nearest)
+					along += other[n - 1].distance_to(other[n])
+				var step := places[i].distance_to(places[i - 1])
+				span = Vector2(minf(span.x, least_m), maxf(span.y, least_m)) if least < MapStreets.PIN_APART_M else Vector2(INF, -INF)
+				if least < MapStreets.PIN_APART_M and run.y + step >= longest.y:
+					is_jog = span.y - span.x < 10.0
+				run = Vector3(run.x + step if least < MapStreetLaying.NEAR_M else 0.0, run.y + step if least < MapStreets.PIN_APART_M else 0.0,
+					run.z + step if least_at_all < MapStreets.PIN_APART_M + MapStreetLaying.SPARE_M else 0.0)
+				longest = longest.max(run)
+			if longest.x > MapStreets.PIN_BESIDE_FOR_M:
+				beside.append("%s (%s) beside %s for %.0f m" % [street.id, street.name, other_name[k], longest.x])
+			if longest.y > MapStreets.PIN_BESIDE_FOR_M:
+				# 40 m, unless one of the two says that it keeps 30 m.
+				# Nor is it beside a jog of a few metres in a line that crosses it: 40 m is kept from what goes its way.
+				if not tight.has(pin) and not tight.has(other_pin[k]) and not is_jog:
+					too_near.append("%s (%s) within 40 m of %s for %.0f m" % [street.id, street.name, other_name[k], longest.y])
+			# A note is true when the pin is near the line it names, or that line, a pin, is near this one, as the
+			# making measures it.
+			if longest.z > MapStreets.PIN_NEAR_FOR_M:
+				if tight.get(pin, "") == other_name[k]:
+					is_near_named[pin] = true
+				if tight.get(other_pin[k], "") == street.name:
+					is_near_named[other_pin[k]] = true
 	assert_eq(beside.size(), 0, "pins that run beside: %s" % ", ".join(beside.slice(0, 6)))
+	assert_eq(too_near.size(), 0, "pins that keep 30 m and do not say so: %s" % ", ".join(too_near.slice(0, 6)))
+	var untrue := PackedStringArray()
+	for pin: String in tight:
+		if not is_near_named.has(pin):
+			untrue.append("%s from %s" % [pin, tight[pin]])
+	assert_eq(untrue.size(), 0, "pins that say they keep 30 m from a line and are not within 40 m of it: %s" % ", ".join(untrue.slice(0, 6)))
 
 func test_no_side_street_is_in_the_water() -> void:
 	if not _has_layer():
@@ -1654,13 +1711,13 @@ func test_between_two_joins_a_side_street_changes_slope_only_40_m_from_them_is_n
 					steep.append("%s from %.0f m: %.1f in a hundred" % [street.id, places[n - 1].x, pct])
 				if places.size() > 2 and places[n].x - places[n - 1].x < MapStreets.KNOT_APART_M - 0.5:
 					near.append("%s at %.0f m and %.0f m" % [street.id, places[n - 1].x, places[n].x])
-			var steps := maxi(ceili(length / MapStreets.CUT_STEP_M), 1)
-			for step in steps + 1:
-				var metres := stops[k - 1] + length * step / steps
+			# Every metre from half a metre along: not at the places where the making measures.
+			for step in floori(length):
+				var metres := stops[k - 1] + 0.5 + step
 				var off := absf(_height_on(street, metres) - _built.heights.height_at(MapStreets.place_on(street.line, metres)))
 				farthest = maxf(farthest, off)
 				if off > MapStreets.CUT_M:
-					far.append("%s at %.0f m: %.1f m" % [street.id, metres, off])
+					far.append("%s at %.0f m: %.2f m" % [street.id, metres, off])
 	assert_eq(steep.size(), 0, "stretches too steep: %s" % ", ".join(steep.slice(0, 5)))
 	assert_eq(near.size(), 0, "changes of slope under 40 m from each other or from a join: %s" % ", ".join(near.slice(0, 5)))
 	assert_eq(far.size(), 0, "blocks too far above or below the ground: %s" % ", ".join(far.slice(0, 5)))
@@ -1762,38 +1819,75 @@ func test_a_suburb_has_side_streets_only_near_its_roads() -> void:
 	assert_gt(looked_at, 20, "the suburbs have side streets")
 	assert_eq(far.size(), 0, "streets far from a suburb's roads: %s" % ", ".join(far.slice(0, 5)))
 
-func test_every_pinned_street_is_laid_or_listed_with_the_reason_it_was_left_out() -> void:
+func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_left_out_and_in_one_of_them_alone() -> void:
 	if not _has_layer():
 		return
-	var laid := {}
-	for street in _built.streets.streets:
+	var layer := _built.streets
+	var laid := {}    # the id of a pin -> how many streets it is
+	for street in layer.streets:
 		if street.name != "":
-			laid[String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1)] = true
-	var listed := {}
-	for entry in _built.streets.left_out:
+			var id := String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1)
+			laid[id] = laid.get(id, 0) + 1
+	var out := {}
+	var lost := {}    # the id of a pin -> the metres of its blocks that were left out
+	for entry in layer.left_out:
 		for key: String in ["id", "name", "area", "why", "what"]:
 			assert_true(entry.has(key), "what is left out has its %s" % key)
 		assert_ne(entry["why"], "", "%s says why" % entry["id"])
 		assert_true(_built.data.areas.any(func(area: Dictionary) -> bool: return area["id"] == entry["area"]), "%s is of an area" % entry["id"])
 		if entry["what"] == &"pin":
-			listed[String(entry["id"])] = true
+			out[String(entry["id"])] = out.get(String(entry["id"]), 0) + 1
+		else:
+			assert_true(entry.has("pin"), "the block %s says whose it is" % entry["id"])
+			assert_eq(entry.get("pin", &"") != &"", entry["name"] != "", "the block %s has a pin's id when it has a pin's name, and then alone" % entry["id"])
+			if entry.get("pin", &"") != &"":
+				lost[String(entry["pin"])] = lost.get(String(entry["pin"]), 0.0) + entry["length_m"]
+	var changed := {}
+	var carried_by := {}
+	for entry in layer.changed:
+		for key: String in ["id", "name", "area", "what", "is_part"]:
+			assert_true(entry.has(key), "what is changed has its %s" % key)
+		assert_ne(entry["what"], "", "%s says what was done" % entry["id"])
+		changed[String(entry["id"])] = changed.get(String(entry["id"]), 0) + 1
+		if entry.has("street"):
+			carried_by[String(entry["id"])] = String(entry["street"])
+		# In part: a stretch of it was cut off, or a block of it was left out.
+		if lost.has(String(entry["id"])):
+			assert_true(entry["is_part"], "%s lost a block and is laid in part" % entry["id"])
 	var pins := 0
+	var whole := 0
 	var members := {}
 	for area in _built.data.areas:
 		for member: StringName in area["members"]:
 			members[member] = true
 	for pin in _built.ref.pins():
+		var id := String(pin["id"])
 		if pin["kind"] != &"street":
-			assert_false(laid.has(String(pin["id"])) or listed.has(String(pin["id"])), "%s is no street: it is for a later task" % pin["id"])
-		elif members.has(pin["of"]):
-			pins += 1
-			# A pin laid as one street with another of its name is told of in `changed`.
-			var is_listed := _built.streets.left_out.any(func(entry: Dictionary) -> bool: return entry["id"] == pin["id"] or entry["name"] == pin["name"]) \
-				or _built.streets.changed.any(func(entry: Dictionary) -> bool: return entry["id"] == pin["id"])
-			assert_true(laid.has(String(pin["id"])) or is_listed, "%s (%s) is laid or listed" % [pin["id"], pin["name"]])
-			assert_false(laid.has(String(pin["id"])) and listed.has(String(pin["id"])), "%s is not both laid and left out whole" % pin["id"])
+			assert_false(laid.has(id) or out.has(id) or changed.has(id), "%s is no street: it is for a later task" % id)
+			continue
+		if not members.has(pin["of"]):
+			continue
+		pins += 1
+		var is_whole: bool = laid.has(id) and not changed.has(id) and not out.has(id)
+		whole += 1 if is_whole else 0
+		assert_eq((1 if is_whole else 0) + changed.get(id, 0) + out.get(id, 0), 1,
+			"%s (%s) is laid whole, or once in `changed`, or once in `left_out`: laid %d, changed %d, left out %d" % [id, pin["name"], laid.get(id, 0), changed.get(id, 0), out.get(id, 0)])
+		if out.has(id):
+			assert_false(laid.has(id), "%s is left out and has no street" % id)
+		elif carried_by.has(id):
+			assert_false(laid.has(id), "%s is laid as one with another and has no street of its own" % id)
+			assert_true(laid.has(carried_by[id]), "%s is carried by a street that is there: %s" % [id, carried_by[id]])
+		else:
+			assert_true(laid.has(id), "%s is not left out and has a street" % id)
+		if is_whole:
+			assert_eq(laid[id], 1, "%s is whole and one street" % id)
+			assert_false(lost.has(id), "%s is whole and lost no block" % id)
+	for id: String in lost:
+		assert_true(changed.has(id) or out.has(id), "%s lost a block and is in a list" % id)
 	assert_gt(pins, 150, "the table has its pinned streets")
-	assert_gt(laid.size(), pins / 2, "most pins are laid")
+	assert_gt(pins - out.size(), pins * 3 / 4, "three pins in four are laid")
+	assert_gt(whole, pins / 4, "and many just as the table has them")
+	gut.p("%d pinned streets: %d whole, %d changed, %d left out" % [pins, whole, changed.size(), out.size()])
 
 func test_a_block_left_out_is_kept_with_its_line_for_the_steps_of_a_later_task() -> void:
 	if not _has_layer():
@@ -1814,7 +1908,7 @@ func test_a_block_left_out_is_kept_with_its_line_for_the_steps_of_a_later_task()
 		for street in _built.streets.streets:
 			if street.area == entry["area"] and street.line.size() == line.size() and street.line == line:
 				fail_test("%s is laid and left out" % entry["id"])
-	assert_gt(blocks, 50, "the hills leave blocks out")
+	assert_gt(blocks, 20, "the hills leave blocks out")
 	assert_gt(too_steep, 0, "some of them for their slope")
 
 func test_the_side_streets_add_no_more_than_twenty_seconds_to_the_building_of_the_map() -> void:

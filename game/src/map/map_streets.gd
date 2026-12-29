@@ -68,8 +68,9 @@ const PIN_STEP_M := 2.0
 const SAME_JOIN_M := 1.0
 ## An end this near a line lies on it.
 const TOUCH_M := 0.05
-## A block is measured against the ground this often along its length.
-const CUT_STEP_M := 5.0
+## A block is measured against the ground this often along its length: every metre, so that it is CUT_M from
+## the ground nowhere, and not only at places a few metres apart.
+const CUT_STEP_M := 1.0
 
 ## One side street of the built map.
 class Street:
@@ -114,13 +115,19 @@ var streets: Array[Street] = []
 ## `street`. Where several lines meet at one place there is one for each street with the road, and one for each two
 ## streets. Where two roads meet there, the join names one of them.
 var joins: Array[Join] = []
-## What was not laid, as {id, name, area, why, what}. `what` is &"pin" for a pin of the reference table that was
-## left out whole, with its id and name. Or it is &"block": a stretch of a street between two joins that was laid
-## and then left out, with an id of its own ("out:<area>:<n>") and the name of its pin, if it was part of one. A
-## block also has `line`, `length_m`, and `is_joined`: whether both its ends lie on a road or on a street that is
-## left. One left out for its slope has `pct`, its rise in metres to the hundred between the heights of its ends.
+## What was not laid, as {id, name, area, why, what}. `what` is &"pin" for a pin of the reference table of which
+## nothing is laid, with its id and name: one that could not be laid, or one that was laid and then lost every
+## block. Or it is &"block": a stretch of a street between two joins that was laid and then left out, with an
+## id of its own ("out:<area>:<n>"), and with the name of its pin and that pin's id as `pin` ("" and &"" for a
+## street of the pattern). A block also has `line`, `length_m`, and `is_joined`: whether both its ends lie on a
+## road or on a street that is left. One left out for its slope has `pct`, its rise in metres to the hundred
+## between the heights of its ends.
 var left_out: Array[Dictionary] = []
-## The pins that were laid, but not as the reference table has them, as {id, name, area, what}.
+## The pins that are laid, but not as the reference table has them, as {id, name, area, what, is_part}.
+## `is_part` is true when less of the pin is laid than the table has: a stretch of it was cut off, or a block of
+## it was left out. A pin that is laid as one street with another of its name has `street`, the id of the pin
+## whose street carries it, and no street of its own. Every street pin of the table whose area is on the map is
+## in one place alone: it has a street and no entry here (laid whole), or one entry here, or one in `left_out`.
 var changed: Array[Dictionary] = []
 
 ## The layer of a built map. Its roads are not touched, and know nothing of it.
