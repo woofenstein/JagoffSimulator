@@ -426,6 +426,32 @@ From the owner's eight notes on the round 1 drawing (`docs/stage2a-markup.md`). 
 - **The zoo and the children's museum take parody names,** as the parent design's A7 asks. Candidates, first choice
   first. Zoo: The Yinzoo; Picksburg Zoo N'at. Museum: Kids N'at Museum; The Li'l Jagoffs' Museum.
 
+### Calls made for round 3 (2026-12-29)
+
+From the owner's six notes and message on the round 2 drawing (`docs/stage2a-markup.md`). Told to the owner with the plan.
+
+- **Section 10's streets round is split once more. [Call]** Round 3 is the owner's notes, the side streets, and city
+  steps and park paths. Round 4 is a landmark for every neighborhood, room between roads that pass over each other, sharp
+  parkway curves, and the record for 2b.
+- **Note 4 is read as Frick Park. [Call]** Its words say Schenley Park, but it was dropped at Frick Park, and note 3
+  already covers Schenley.
+- **"Stop the GAP trail where you have it" is read as: it ends where it is drawn to end. [Call]** It is made no longer and
+  no shorter, and the Youghiogheny is not drawn. Its name is the owner's: the GASP Trail, Great Allegheny Scenic Passage.
+- **Lake Drive's link to North Negley Avenue and the west end of Bunkerhill Street are drawn by hand. [Call]** The Census
+  has no street at either. So are the places of the two stadiums and Frick Park's paths, which follow the owner's notes.
+- **Trails join streets at trailheads and access paths. [Call]** On the flat map only there; in 2b a player can get on or
+  off a trail anywhere the ground allows, on foot or by bike.
+- **Each neighborhood's street direction is measured, not stated by hand. [Call]** It is the direction most of its real
+  street length runs in, from the Census file. Where the ground is steep the streets turn to follow the hillside.
+- **Only pinned side streets have names. [Call]** The rest of the pattern stands for streets that did not fit, so a name
+  on one would be wrong to a local.
+- **Side streets do not count in drive times. [Call]** The listed times stay those of the roads the owner has approved. A
+  player can use the side streets, and may find a quicker way by them.
+- **Suburbs get side streets only near their main roads. [Call]** Within 250 m. Beyond that a suburb is wooded hills.
+- **Pinned streets are the longest real ones the map does not have yet. [Call]** The owner named none; any can be swapped.
+- **Stadiums take about half their real footprint, and parody names. [Call]** Football stadium, first choice first: Catsup
+  Field; Accursed Stadium. The ballpark's stays Pay-N-See Park, a candidate.
+
 ## 12. Left to the builder
 
 - The file's format and layout, and whether it is one file or several.
