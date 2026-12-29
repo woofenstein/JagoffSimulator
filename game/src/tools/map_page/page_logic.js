@@ -127,14 +127,19 @@ function isWithin(ring, x, y) {
 }
 
 // What a note is near: the closest of `things`, each { name, line, isGround }. Within a park or another ground, what is
-// closer than this stands for the note better than the ground does, and the last of the grounds it is in better than
-// those before it, as they come the largest first.
+// closer than WITHIN_GROUND stands for the note better than the ground does, and the last of the grounds it is in
+// better than those before it, as they come the largest first. A smaller ground within that one, as a reservoir in
+// its park, is a place of its own: only what is closer than WITHIN_SMALLER stands for a note on it better.
 const WITHIN_GROUND = 60;
+const WITHIN_SMALLER = 25;
 function nearestThing(things, x, y) {
 	let best = null;
 	let least = Infinity;
+	let isInGround = false;
 	for (const thing of things) {
-		const gap = thing.isGround && isWithin(thing.line, x, y) ? WITHIN_GROUND : gapToLine(thing.line, x, y);
+		const isIn = Boolean(thing.isGround) && isWithin(thing.line, x, y);
+		const gap = isIn ? (isInGround ? WITHIN_SMALLER : WITHIN_GROUND) : gapToLine(thing.line, x, y);
+		isInGround = isInGround || isIn;
 		if (gap <= least) {
 			least = gap;
 			best = thing;

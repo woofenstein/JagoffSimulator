@@ -114,7 +114,10 @@ func test_the_grounds_of_the_real_map_keep_their_shape() -> void:
 	data.grounds = []
 	for row: StringName in [&"lm:highland-park", &"lm:highland-park-reservoir", &"lm:allegheny-cemetery", &"lm:west-park", &"lm:east-park"]:
 		data.grounds.append({"id": row, "name": str(row), "kind": &"park", "ref": row, "outline_real": PackedVector2Array()})
-	data.grounds.append({"id": &"bank_park", "name": "Bank Park", "kind": &"park", "ref": &"", "outline_real": _park_where_the_river_is_pushed_widest(data, ref)})
+	var bank_park := _park_where_the_river_is_pushed_widest(data, ref)
+	if bank_park.is_empty():
+		return
+	data.grounds.append({"id": &"bank_park", "name": "Bank Park", "kind": &"park", "ref": &"", "outline_real": bank_park})
 	var map := MapBuild.build_from(data, ref, false)
 	assert_eq(map.grounds_game.size(), 6)
 	for ground in data.grounds:
@@ -124,30 +127,57 @@ func test_the_grounds_of_the_real_map_keep_their_shape() -> void:
 	MapGroundChecks.landmarks_dry(found)
 	assert_eq(found.list, [] as Array[Dictionary])
 
-## A park 150 m deep on 600 m or so of the bank, where the warp makes the river wider by most, as a closed ring in real metres.
+## A park on the bank where the warp makes the river wider by most, as a closed ring in real metres. With the map's
+## settings changed the river may be pushed 100 m apart nowhere: the test then fails and says so, and the ring is empty.
 func _park_where_the_river_is_pushed_widest(data: MapData, ref: MapReference) -> PackedVector2Array:
 	var widest := {"width_game": 0.0, "width_step1": 0.0}
 	for width in MapWarp.make(data, ref).channel_widths():
 		if width["width_game"] - width["width_step1"] > widest["width_game"] - widest["width_step1"]:
 			widest = width
-	assert_gt(widest["width_game"] - widest["width_step1"], 100.0, "metres the river is pushed apart there")
-	var bank := ref.banks_real()[0]
+	if widest["width_game"] - widest["width_step1"] <= 100.0:
+		fail_test("with the map's settings of today the warp pushes the river apart by %.0f m at most, and this test wants a bank where it is over 100 m: no ground is at fault" % [
+			widest["width_game"] - widest["width_step1"]])
+		return PackedVector2Array()
+	return _park_on_the_bank(ref.banks_real()[0], widest["at_real"])
+
+## A park 150 m deep on the 300 m or so of a bank either side of its point nearest `off_shore`, as a closed ring. The
+## bank's last point is its first, so the park may run through the end of the list.
+func _park_on_the_bank(bank: PackedVector2Array, off_shore: Vector2) -> PackedVector2Array:
+	var count := bank.size() - 1    # its different points
 	var nearest := 0
-	for i in bank.size():
-		if bank[i].distance_to(widest["at_real"]) < bank[nearest].distance_to(widest["at_real"]):
+	for i in count:
+		if bank[i].distance_to(off_shore) < bank[nearest].distance_to(off_shore):
 			nearest = i
-	var inland: Vector2 = (bank[nearest] - widest["at_real"]).normalized() * 150.0
-	var first := nearest
-	var last := nearest
-	while bank[first].distance_to(bank[nearest]) < 300.0:
-		first -= 1
-	while bank[last].distance_to(bank[nearest]) < 300.0:
-		last += 1
-	var ring := bank.slice(first, last + 1)
-	for i in range(last, first - 1, -1):
-		ring.append(bank[i] + inland)
+	var inland: Vector2 = (bank[nearest] - off_shore).normalized() * 150.0
+	var back := 0
+	var on := 0
+	while back < count / 2 and bank[posmod(nearest - back, count)].distance_to(bank[nearest]) < 300.0:
+		back += 1
+	while on < count / 2 and bank[posmod(nearest + on, count)].distance_to(bank[nearest]) < 300.0:
+		on += 1
+	var ring := PackedVector2Array()
+	for k in range(-back, on + 1):
+		ring.append(bank[posmod(nearest + k, count)])
+	for k in range(on, -back - 1, -1):
+		ring.append(bank[posmod(nearest + k, count)] + inland)
 	ring.append(ring[0])
 	return ring
+
+## A bank is a closed ring, and the place may be by the start of its list, as it can be after a refit.
+func test_a_park_on_the_bank_runs_past_the_end_of_the_bank_s_list() -> void:
+	var bank := PackedVector2Array()    # a square of 1000 m, a point every 100 m, from its north-west corner eastward
+	for side: Array in [[Vector2.ZERO, Vector2.RIGHT], [Vector2(1000.0, 0.0), Vector2.DOWN], [Vector2(1000.0, 1000.0), Vector2.LEFT], [Vector2(0.0, 1000.0), Vector2.UP]]:
+		for k in 10:
+			bank.append(side[0] + side[1] * 100.0 * k)
+	bank.append(bank[0])
+	var ring := _park_on_the_bank(bank, Vector2(-100.0, 0.0))
+	var along_the_bank: Array = [Vector2(0.0, 300.0), Vector2(0.0, 200.0), Vector2(0.0, 100.0), Vector2.ZERO, Vector2(100.0, 0.0), Vector2(200.0, 0.0), Vector2(300.0, 0.0)]
+	assert_eq(Array(ring.slice(0, 7)), along_the_bank, "300 m of the bank either way, through the end of its list")
+	var inland: Array = along_the_bank.map(func(p: Vector2) -> Vector2: return p + Vector2(150.0, 0.0))
+	inland.reverse()
+	assert_eq(Array(ring.slice(7, 14)), inland, "and back 150 m inland of it")
+	assert_eq(ring.size(), 15)
+	assert_eq(ring[14], ring[0], "it is closed")
 
 func test_the_extent_covers_the_anchors_areas_and_roads_with_200_m_to_spare() -> void:
 	var points := PackedVector2Array(_map.anchors_game.values())

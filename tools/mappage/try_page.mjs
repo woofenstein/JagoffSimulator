@@ -415,6 +415,28 @@ const checks = {
 			assert(where.endsWith(", near " + words), `${where}, not ${words}`);
 		});
 	},
+	"a note on a reservoir in a park says so, unless a place is within 25 m": () => {
+		const entrance = "Try Entrance";
+		const page = openPage(file, { change: (data) => {
+			data.places = data.places.filter((place) => place.is_stop).slice(0, 1);
+			data.targets = [];
+			data.grounds = [];
+			data.landmarks = [];
+			addOneOfEach(data);
+			const [cx, cy] = data.places[0].at;
+			data.places.push({ ...data.places[0], name: entrance, at: [cx + 500, cy + 215] });    // 15 m south of the reservoir
+		} });
+		const wanted = [[[500, 185], "the Try Reservoir"], [[500, 191], entrance], [[500, 160], "the Try Reservoir"], [[500, 260], entrance],
+			[[500, 280], NEW_NAMES.park], [[700, 500], "The Try Zoo"]];
+		wanted.forEach(([at, words], i) => {
+			const [x, y] = besideFirst(page, ...at);
+			page.look(x, y, 0.5);
+			page.click(...page.run(`toScreen(${x}, ${y})`), { shiftKey: true });
+			page.press("note-done");
+			const where = page.elements["notes-list"].children[i].children[0].children[2].textContent;
+			assert(where.endsWith(", near " + words), `${where}, not ${words}`);
+		});
+	},
 	"the legend explains the marks that are on the map, and no others": () => {
 		const kinds = ["park", "zoo", "cemetery", "basin", "footprint", "trail"];
 		const shownIn = (page) => page.legend.filter((item) => kinds.includes(item.dataset.kind) && !item.hidden).map((item) => item.dataset.kind).sort();

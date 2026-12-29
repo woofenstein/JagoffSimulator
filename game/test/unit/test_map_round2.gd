@@ -115,6 +115,8 @@ func test_note_1_lake_drive_is_a_local_road_on_the_whole_of_its_census_line() ->
 	assert_eq(road["name"], "Lake Drive")
 	assert_eq(road["kind"], &"local")
 	assert_string_starts_with(road["source"], "road:lake-dr")
+	assert_string_contains(road["source"], "stops beside the zoo")
+	assert_false(str(road["source"]).contains("behind"), "the reference does not show it running behind the zoo")
 	var row := _built.ref.line_real(&"road:lake-dr")
 	var points: PackedVector2Array = road["points_real"]
 	assert_lt(points[0].distance_to(row[0]), 0.5, "metres from the row's north end")
@@ -140,7 +142,7 @@ func test_note_1_lake_drive_ends_within_150_m_of_the_zoo() -> void:
 	var far_end: Vector2 = _road(&"lake_dr")["points_real"][0]
 	var zoo: PackedVector2Array = _ground(&"zoo")["outline_real"]
 	assert_lt(MapGeo.distance_to_polyline(far_end, zoo), 150.0, "real metres from Lake Drive's far end to the zoo")
-	assert_false(MapGeo.point_in_polygon(far_end, zoo), "Lake Drive runs behind the zoo, not into it")
+	assert_false(MapGeo.point_in_polygon(far_end, zoo), "Lake Drive stops beside the zoo, not inside it")
 
 # --- Note 2: Reservoir Drive is a small loop at the end of Highland Avenue, round the reservoir ---
 
@@ -492,6 +494,7 @@ func test_note_8_the_apartments_and_the_museum_stand_inside_the_square() -> void
 	for landmark: Dictionary in [apartments, museum]:
 		assert_eq(landmark["kind"], &"building", str(landmark["id"]))
 		assert_string_starts_with(landmark["source"], "hand: the owner's round 1 note 8")
+		assert_string_contains(landmark["source"], "Its footprint and its height are placeholders")
 		var footprint := MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"])
 		for corner in footprint:
 			assert_true(MapGeo.point_in_polygon(corner, square), "%s: its corner at (%.0f, %.0f) is inside the square" % [landmark["id"], corner.x, corner.y])

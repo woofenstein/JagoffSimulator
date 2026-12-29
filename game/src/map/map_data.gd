@@ -23,6 +23,9 @@ const LONGEST_MOVE_M := 300.0
 ## A place farther than this from the origin is no place of the map, but a latitude and longitude the wrong way
 ## round, without a minus sign or with a slip in the degrees. The map built from one is so big that its checks never end.
 const FARTHEST_M := 100000.0
+## An outline drawn by hand holds at least this much ground, in square metres. One that runs out and back along a
+## line holds none, but for rounding.
+const LEAST_AREA_M2 := 1.0
 
 # What a field must hold. In the field lists below, a field given as [type, default] may be left out.
 const TEXT := "text that is not blank"
@@ -277,7 +280,7 @@ func _check_area(e: Dictionary, where: String) -> void:
 	_take_outline(e, where)
 
 ## Turns an outline drawn by hand into a closed ring in real metres. One that is no ring is reported: it has fewer
-## than three different points, or it crosses itself.
+## than three different points, it crosses itself, or it goes out and back along one line and has no area.
 func _take_outline(e: Dictionary, where: String) -> void:
 	if not e.has("outline_real"):
 		return
@@ -300,6 +303,11 @@ func _take_outline(e: Dictionary, where: String) -> void:
 				errors.append("%s: outline_real: crosses itself, from point %d to point %d and from point %d to point %d" % [
 					where, i - 1, i, j - 1, j % (outline.size() - 1)])
 				return
+	var twice_area := 0.0    # measured from its first point, as a place far from the origin has few decimals left
+	for i in range(1, outline.size()):
+		twice_area += (outline[i - 1] - outline[0]).cross(outline[i] - outline[0])
+	if absf(twice_area) / 2.0 < LEAST_AREA_M2:
+		errors.append("%s: outline_real: has no area: it runs out and back along one line" % where)
 
 func _check_road(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", ROAD_KINDS, where)

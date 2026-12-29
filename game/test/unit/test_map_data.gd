@@ -485,6 +485,16 @@ func test_a_drawn_outline_that_crosses_itself_is_reported() -> void:
 	_area("southview")["outline_real"] = [southview[0], southview[2], southview[1], southview[3], southview[4]]
 	_assert_one_error(["areas.json: area southview: outline_real", "crosses itself"])
 
+## Out along a line and back along it: three different points, nothing that crosses, and no ground inside.
+func test_a_drawn_outline_with_no_area_is_reported() -> void:
+	var zoo: Array = _ground("zoo")["outline_real"]
+	_ground("zoo")["outline_real"] = [zoo[0], zoo[1], zoo[2], zoo[1]]
+	_assert_one_error(["grounds.json: ground zoo: outline_real", "has no area"])
+	_ground("zoo")["outline_real"] = zoo
+	var southview: Array = _area("southview")["outline_real"]
+	_area("southview")["outline_real"] = [southview[0], southview[1], southview[2], southview[1], southview[0]]
+	_assert_one_error(["areas.json: area southview: outline_real", "has no area"])
+
 func test_a_default_can_be_changed_without_changing_the_next_map() -> void:
 	MapData.from_tables(_files, _ref).anchors[&"the_point"]["move"]["dx"] = 5.0
 	assert_eq(MapData.from_tables(_files, _ref).anchors[&"the_point"]["move"], {})
