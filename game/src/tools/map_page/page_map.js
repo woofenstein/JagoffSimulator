@@ -167,7 +167,7 @@ data.places.forEach((place, i) => { place.number = i; });
 // What a note can be near.
 const namedThings = [
 	...data.places.map(({ name, at }) => ({ name, line: at })),
-	...trails.map(({ name, line }) => ({ name, line })),
+	...trails.map(({ name, line }) => ({ name, line, isTrail: true })),
 	...grounds.map(({ name, line }) => ({ name, line, isGround: true })),
 	...landmarks.map(({ name, at }) => ({ name, line: at })),
 ];

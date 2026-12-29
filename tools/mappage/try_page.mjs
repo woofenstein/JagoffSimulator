@@ -420,6 +420,21 @@ const checks = {
 			[[-400, 250], "Try Cemetery"], [[300, -200], NEW_NAMES.landmark], [[330, -230], NEW_NAMES.landmark], [[-500, 730], "the Try Trail"], [[4, 3], first]];
 		assertNotesSayWhere(page, wanted);
 	},
+	"a trail stands for a note only within 60 m of it": () => {
+		const page = openPage(file, { change: (data) => {
+			data.places = data.places.filter((place) => place.is_stop).slice(0, 1);
+			data.targets = [];
+			data.roads = data.roads.filter((road) => road.kind !== "trail");
+			addOneOfEach(data);
+			data.grounds = [];
+			data.landmarks = [];
+		} });
+		const first = page.data.places[0].name;
+		// The Try Trail is at 711 m there. The other trail is over 200 m off, the one place over 900 m, and there is
+		// nothing else that a note can be near.
+		const wanted = [[[700, 611], first], [[700, 681], "the Try Trail"], [[700, 646], first], [[700, 656], "the Try Trail"]];
+		assertNotesSayWhere(page, wanted);
+	},
 	"a note on a reservoir in a park says so, unless a place is within 25 m": () => {
 		const entrance = "Try Entrance";
 		const page = openPage(file, { change: (data) => {
