@@ -89,6 +89,8 @@ No need to note these.
 - Some parkway curves have sharp corners.
 - City steps, and a landmark for every neighborhood.
 - One drive, Garfield to Morningside, cuts through the cemetery.
+- The Riverton Bridge is drawn about 76 m (250 feet of the real city) too short on its far side. The river outline I have
+  stops short of the real shore there. It goes with question 4.
 
 **For the 3D stage**
 
