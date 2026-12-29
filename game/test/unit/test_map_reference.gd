@@ -324,12 +324,12 @@ func test_the_real_table_has_a_pattern_for_every_area_s_places_and_the_pins() ->
 	for area: Dictionary in areas:
 		for member: String in area["members"]:
 			assert_false(ref.pattern(StringName(member)).is_empty(), member)
-	assert_between(ref.pattern(&"nb:Manchester")["bearing_deg"], 75.0, 80.0)
+	assert_between(ref.pattern(&"nb:Manchester")["bearing_deg"], 72.0, 80.0)
 	assert_gt(ref.pattern(&"nb:Manchester")["share"], 0.9)
 	var counts := {}
 	for pin in ref.pins():
 		counts[pin["kind"]] = counts.get(pin["kind"], 0) + 1
-	assert_eq(counts, {&"street": 194, &"drive": 6, &"steps": 24})
+	assert_eq(counts, {&"street": 198, &"drive": 6, &"steps": 24})
 	assert_eq(ref.pins()[0]["name"], "Fort Duquesne Boulevard")
 	assert_between(MapGeo.polyline_length(ref.line_real(&"pin:central-lawrenceville-44th-street")), 1230.0, 1260.0)
 

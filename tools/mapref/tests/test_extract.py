@@ -500,22 +500,38 @@ class PatternTest(unittest.TestCase):
     SQUARE = [line((0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 0))]
 
     def test_streets_along_and_across_count_as_one_bearing(self):
-        # 600 m to 12 degrees east of north, 200 m square to it, 200 m to 50 degrees.
+        # 600 m to 12 degrees east of north, 200 m square to 16 degrees, 200 m to 50 degrees.
         def run(x, y, bearing, length):
             turn = math.radians(bearing)
             return line((x, y), (x + length * math.sin(turn), y + length * math.cos(turn)))
 
-        streets = [run(200, 200, 12, 600), run(400, 500, 102, 200), run(700, 200, 50, 200)]
+        streets = [run(200, 200, 12, 600), run(400, 500, 106, 200), run(700, 200, 50, 200)]
         found = extract.pattern(streets, self.SQUARE)
-        self.assertEqual(found["bearing_deg"], 10)  # the steps from 10 to 15 and from 5 to 10 or 15 to 20, the first of them
+        self.assertEqual(found["bearing_deg"], 13)  # by length: three parts of 12 to one of 16
         self.assertEqual(found["share"], 0.8)
         self.assertEqual(found["km"], 1.0)
 
     def test_the_steps_on_either_side_of_north_are_neighbours(self):
-        streets = [line((100, 0), (100 + 17, 500)), line((300, 0), (300 - 17, 500)), line((500, 100), (800, 400))]
-        found = extract.pattern(streets, self.SQUARE)
-        self.assertEqual(found["bearing_deg"], 0)
-        self.assertAlmostEqual(found["share"], 0.7, delta=0.01)
+        # 17 m aside in 500 is 1.95 degrees, to the east of north and to the west of it.
+        east, west = line((100, 0), (117, 500)), line((300, 0), (283, 500))
+        other = line((500, 100), (800, 400))
+        for streets, bearing in (([east, west, other], 0), ([east, line((400, 0), (417, 500)), west, other], 0.6),
+                                 ([east, west, line((400, 0), (383, 500)), other], 89.4)):
+            self.assertAlmostEqual(extract.pattern(streets, self.SQUARE)["bearing_deg"], bearing, delta=0.11)
+        self.assertAlmostEqual(extract.pattern([east, west, other], self.SQUARE)["share"], 0.7, delta=0.01)
+
+    def test_a_bearing_that_rounds_to_90_is_0(self):
+        # 0.2 m aside in 500 is 0.02 degrees west of north.
+        self.assertEqual(extract.pattern([line((100, 0), (99.8, 500))], self.SQUARE)["bearing_deg"], 0)
+
+    def test_only_streets_with_a_name_are_measured(self):
+        def row(name, kind, *points):
+            return {"attrs": {"FULLNAME": name, "MTFCC": kind}, "parts": [line(*points)]}
+
+        rows = [row("Main St", "S1400", (100, 100), (100, 500)), row("", "S1400", (200, 100), (800, 700)),
+                row("Hill St", "S1720", (300, 100), (900, 700))]
+        self.assertEqual(extract.patterns(rows, {"nb:A": self.SQUARE}),
+                         [{"id": "pt:A", "of": "nb:A", "bearing_deg": 0, "share": 1.0, "km": 0.4}])
 
     def test_only_what_lies_inside_counts_and_a_stretch_filed_twice_counts_once(self):
         street = line((500, 100), (500, 500), (500, 900), (500, 1300), (900, 1300))
@@ -832,11 +848,17 @@ class SideStreetsTest(unittest.TestCase):
             self.assertGreater(item["km"], 1, of)
 
     def test_the_measured_bearings_are_those_of_the_real_streets(self):
-        for of, least, most, least_share, most_share in (("nb:Manchester", 75, 80, 0.9, 1), ("nb:Strip District", 50, 55, 0.8, 1),
+        for of, least, most, least_share, most_share in (("nb:Manchester", 72, 80, 0.9, 1), ("nb:Strip District", 45, 55, 0.8, 1),
                                                          ("nb:Mount Washington", 0, 90, 0, 0.4)):
             item = self.patterns[of]
             self.assertTrue(least <= item["bearing_deg"] <= most, item)
             self.assertTrue(least_share <= item["share"] < most_share, item)
+
+    def test_the_plan_s_streets_in_pieces_are_pins_in_their_place(self):
+        listed = {entry["of"][0]: entry["streets"] for entry in self.listed["pins"]}
+        for of, n, name in (("nb:Central Lawrenceville", 4, "36th St"), ("nb:Squirrel Hill South", 0, "Shady Ave"),
+                            ("nb:East Allegheny", 1, "Suismon St"), ("nb:South Side Flats", 1, "Sidney St")):
+            self.assertEqual((listed[of][n]["names"], listed[of][n]["longest"]), ([name], True))
 
     def test_a_pin_has_a_name_in_full_words_a_kind_and_a_place(self):
         self.assertEqual(len({pin["id"] for pin in self.pins}), len(self.pins))

@@ -1119,10 +1119,17 @@
  "pins": [
   {"of": ["nb:Central Business District"], "streets": ["Fort Duquesne Blvd", "Wood St", "Stanwix St", "3rd Ave", "1st Ave"]},
   {"of": ["nb:Strip District"], "streets": ["Smallman St", "Railroad St"]},
-  {"of": ["nb:Central Lawrenceville", "nb:Lower Lawrenceville", "nb:Upper Lawrenceville"], "streets": ["44th St", "38th St", "Main St", "46th St", "McCandless Ave"]},
+  {"of": ["nb:Central Lawrenceville", "nb:Lower Lawrenceville", "nb:Upper Lawrenceville"], "streets": [
+   "44th St", "38th St", "Main St", "46th St",
+   {"names": ["36th St"], "longest": true, "why": "In its area it is two pieces 99 m apart: 668 m, which is kept, and 161 m, which is not."},
+   "McCandless Ave"
+  ]},
   {"of": ["nb:Central Oakland", "nb:North Oakland", "nb:South Oakland", "nb:West Oakland"], "streets": ["Atwood St", "N Craig St", "S Bouquet St", "Semple St", "Dawson St"]},
   {"of": ["nb:Shadyside"], "streets": ["Ellsworth Ave", "Howe St", "Morewood Ave", "Bayard St"]},
-  {"of": ["nb:Squirrel Hill South", "nb:Squirrel Hill North"], "streets": ["Wightman St", "Beacon St", "Northumberland St", "Wilkins Ave", "Darlington Rd", "Aylesboro Ave"]},
+  {"of": ["nb:Squirrel Hill South", "nb:Squirrel Hill North"], "streets": [
+   {"names": ["Shady Ave"], "longest": true, "why": "In its area it is two pieces 115 m apart: 3524 m, which is kept, and 458 m, which is not."},
+   "Wightman St", "Beacon St", "Northumberland St", "Wilkins Ave", "Darlington Rd", "Aylesboro Ave"
+  ]},
   {"of": ["nb:Bloomfield"], "streets": ["S Millvale Ave", "Friendship Ave", "S Pacific Ave", "S Winebiddle St"]},
   {"of": ["nb:East Liberty"], "streets": ["Broad St", "N Beatty St", "Collins Ave"]},
   {"of": ["nb:North Shore"], "streets": [
@@ -1131,9 +1138,17 @@
    "Isabella St"
   ]},
   {"of": ["nb:Central Northside"], "streets": ["Buena Vista St", "Monterey St", "Arch St", "Jacksonia St"]},
-  {"of": ["nb:East Allegheny"], "streets": ["Tripoli St", "Middle St"]},
+  {"of": ["nb:East Allegheny"], "streets": [
+   "Tripoli St",
+   {"names": ["Suismon St"], "longest": true, "why": "In its area it is two pieces 90 m apart: 424 m, which is kept, and 332 m, which is not."},
+   "Middle St"
+  ]},
   {"of": ["nb:Mount Washington"], "streets": ["Virginia Ave", "Boggs Ave", "Southern Ave", "Woodruff St"]},
-  {"of": ["nb:South Side Flats"], "streets": ["Sarah St", "S 18th St", "Mary St"]},
+  {"of": ["nb:South Side Flats"], "streets": [
+   "Sarah St",
+   {"names": ["Sidney St"], "longest": true, "why": "In its area it is two pieces 136 m apart: 1485 m, which is kept, and 629 m, which is not."},
+   "S 18th St", "Mary St"
+  ]},
   {"of": ["nb:Highland Park"], "streets": ["N Euclid Ave", "Jackson St", "Sheridan Ave", "Hampton St"]},
   {"of": ["nb:Middle Hill"], "streets": ["Webster Ave", "Wylie Ave"]},
   {"of": ["nb:Crawford-Roberts"], "streets": ["Bedford Ave", "Colwell St"]},
@@ -1225,10 +1240,6 @@
   {"of": ["nb:Hays"], "streets": ["Baldwin Rd", "W Agnew Rd"]}
  ],
  "pins_left_out": [
-  {"of": "nb:Lower Lawrenceville", "street": "36th St", "why": "In two pieces 99 m apart, 668 m and 161 m, which do not make one line."},
-  {"of": "nb:Squirrel Hill South", "street": "Shady Ave", "why": "In two pieces 115 m apart, 3524 m and 458 m, which do not make one line."},
-  {"of": "nb:East Allegheny", "street": "Suismon St", "why": "In two pieces 90 m apart, 424 m and 332 m, on either side of the parkway, which do not make one line."},
-  {"of": "nb:South Side Flats", "street": "Sidney St", "why": "In two pieces 136 m apart, 1485 m and 629 m, on either side of the Birmingham Bridge, which do not make one line."},
   {"of": "nb:Terrace Village", "street": "Bentley Dr", "why": "997 m, the longest of its neighborhood. The name is also that of a make of car."},
   {"of": "nb:Perry North", "street": "Riverview Ave", "why": "Most of it is a loop of 3.4 km in Riverview Park, which is no line. The 721 m of street left are shorter than the two streets listed."}
  ],

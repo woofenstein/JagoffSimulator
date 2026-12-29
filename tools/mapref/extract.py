@@ -512,11 +512,12 @@ def pattern(streets: list, rings: list) -> dict:
     """{"bearing_deg", "share", "km"} of the streets inside the rings.
 
     The bearing, from 0 up to 90 degrees east of north, is the one that most of their length runs
-    along or across: the middle of the two neighbouring steps of BEARING_STEP_DEG that hold the most.
-    The share is what the two hold of the whole.
+    along or across: the mean by length, to a tenth, of the two neighbouring steps of BEARING_STEP_DEG
+    that hold the most. The share is what the two hold of the whole.
     """
     west, south, east, north = _box(rings)
-    steps = [0.0] * (90 // BEARING_STEP_DEG)
+    steps = [0.0] * (90 // BEARING_STEP_DEG)  # metres
+    turned = [0.0] * len(steps)  # metres times degrees
     stretches = dict.fromkeys((min(p, q), max(p, q)) for street in streets for p, q in zip(street, street[1:]))
     for a, b in stretches:  # each once, however many names it is filed under
         middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -525,19 +526,26 @@ def pattern(streets: list, rings: list) -> dict:
             continue
         p, q = _flat([a, b], middle[1])
         bearing = math.degrees(math.atan2(q[0] - p[0], q[1] - p[1])) % 90
-        steps[int(bearing // BEARING_STEP_DEG) % len(steps)] += math.dist(p, q)
+        step = min(int(bearing // BEARING_STEP_DEG), len(steps) - 1)
+        steps[step] += math.dist(p, q)
+        turned[step] += math.dist(p, q) * bearing
     whole = sum(steps)
     if not whole:
         raise ValueError("there is no street inside the outline")
     pairs = [steps[i] + steps[(i + 1) % len(steps)] for i in range(len(steps))]
     most = max(range(len(steps)), key=lambda i: round(pairs[i], 3))
-    return {"bearing_deg": (most + 1) * BEARING_STEP_DEG % 90, "share": round(pairs[most] / whole, 2),
+    after = (most + 1) % len(steps)
+    # The step after the last is the first, whose bearings are then 90 and more.
+    mean = (turned[most] + turned[after] + (90 * steps[after] if after < most else 0)) / pairs[most]
+    return {"bearing_deg": round(mean % 90, 1) % 90, "share": round(pairs[most] / whole, 2),
             "km": round(whole / 1000, 1)}
 
 
 def patterns(street_rows: list, places: dict) -> list:
-    """Items for patterns.json: one for each place, id -> its rings."""
-    streets = [(part, _box([part])) for row in street_rows if row["attrs"]["MTFCC"] == STREET for part in row["parts"]]
+    """Items for patterns.json: one for each place, id -> its rings. Only streets with a name are measured:
+    the others are the lanes of cemeteries, lots and yards."""
+    streets = [(part, _box([part])) for row in street_rows
+               if row["attrs"]["MTFCC"] == STREET and row["attrs"]["FULLNAME"] for part in row["parts"]]
     items = []
     for place, rings in places.items():
         west, south, east, north = _box(rings)
