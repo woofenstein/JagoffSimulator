@@ -1051,6 +1051,62 @@ func test_a_landmark_s_whole_footprint_must_be_dry() -> void:
 	_assert_passes(_result(_with_water_beside(tower, 0.1), &"landmarks_dry"))
 	_assert_fails(_result(_with_water_beside(tower, -0.5), &"landmarks_dry"), [["landmark bank_tower", "0.5 m from the shore"]])
 
+func test_a_footprint_lies_along_its_bearing() -> void:
+	var middle := Vector2(100.0, 50.0)
+	var corners := {90.0: [Vector2(-20, -15), Vector2(20, -15), Vector2(20, 15), Vector2(-20, 15)],
+		0.0: [Vector2(-15, 20), Vector2(-15, -20), Vector2(15, -20), Vector2(15, 20)]}
+	for bearing: float in corners:
+		var ring := MapGroundChecks.footprint(middle, Vector2(40.0, 30.0), bearing)
+		assert_eq(ring.size(), 5)
+		assert_eq(ring[0], ring[4], "a closed ring")
+		for i in 4:
+			assert_almost_eq(ring[i] - middle, corners[bearing][i], Vector2(0.01, 0.01), "bearing %s, corner %d" % [bearing, i])
+	# From the south-west to the north-east.
+	var aslant := MapGroundChecks.footprint(middle, Vector2(40.0, 30.0), 45.0)
+	assert_almost_eq((aslant[1] - aslant[0]).normalized(), Vector2(1.0, -1.0).normalized(), Vector2(0.001, 0.001))
+	assert_almost_eq(aslant[0].distance_to(aslant[1]), 40.0, 0.01)
+
+## The bank tower made a stadium of 60 by 40 m that lies along Main Street, its near side `gap` metres north of the
+## street's line.
+func _stadium_by_main_street(gap: float) -> void:
+	var line := _small.roads.line(&"main_st")
+	var at := line[line.size() / 2]
+	var way := (line[line.size() / 2 + 1] - at).normalized()
+	var north := Vector2(way.y, -way.x)
+	var tower := _of(_files["landmarks"], "bank_tower")
+	tower.merge({"kind": "stadium", "footprint_m": [60.0, 40.0], "bearing_deg": MapGeo.bearing_deg(way)}, true)
+	# The small map's warp is undone by trying: the place that lands where it should.
+	var wanted := at + north * (20.0 + gap)
+	var real := wanted
+	for i in 30:
+		real += wanted - _small.warp.to_game(real)
+	tower["real"] = _ll(real)
+
+func test_a_stadium_keeps_6_m_clear_of_every_road() -> void:
+	_stadium_by_main_street(6.5)
+	_assert_passes(_check(&"landmarks_dry"))
+	_stadium_by_main_street(5.0)
+	_assert_fails(_check(&"landmarks_dry"), [["landmark bank_tower roads", "Bony Melon stands 5.0 m from Main Street at (", "must be 6 m"]])
+	_road("main_st")["kind"] = "trail"
+	_assert_fails(_check(&"landmarks_dry"), [["landmark bank_tower roads", "Main Street"]])
+
+func test_a_road_through_a_stadium_is_0_m_from_it() -> void:
+	_stadium_by_main_street(-20.0)
+	_assert_fails(_check(&"landmarks_dry"), [["landmark bank_tower roads", "Bony Melon stands 0.0 m from Main Street"]])
+
+func test_a_road_that_lies_all_inside_a_stadium_is_0_m_from_it() -> void:
+	_files["roads"] = []
+	_files["map"]["links"] = []
+	var at := MapGeo.to_real(40.003, -79.989, 40.0, -80.0)
+	_add_road("back_lane", "local", [_ll(at), _ll(at + Vector2(10.0, 0.0))])
+	_of(_files["landmarks"], "bank_tower").merge({"kind": "stadium", "footprint_m": [200.0, 200.0], "bearing_deg": 30.0}, true)
+	_assert_fails(_check(&"landmarks_dry"), [["landmark bank_tower roads", "stands 0.0 m from Back Lane"]])
+
+func test_a_building_may_stand_by_a_road() -> void:
+	_stadium_by_main_street(2.0)
+	_of(_files["landmarks"], "bank_tower")["kind"] = "building"
+	_assert_passes(_check(&"landmarks_dry"))
+
 func test_a_ground_may_stray_a_metre_over_the_shore_and_no_more() -> void:
 	var box := Rect2(_small.grounds_game[&"hill_cemetery"][0], Vector2.ZERO)
 	for p: Vector2 in _small.grounds_game[&"hill_cemetery"]:

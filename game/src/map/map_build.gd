@@ -42,6 +42,9 @@ static func _build(map: BuiltMap, with_heights: bool) -> void:
 	map.extent = _extent(map)
 	if with_heights:
 		map.heights = MapHeights.make(map.data, map.ref, map.warp, map.extent)
+	for ground in map.data.grounds:
+		if ground["kind"] == &"park":
+			map.open_ground[ground["id"]] = MapCover.make(ground, map.grounds_game[ground["id"]], map.heights)
 	map.roads = MapRoads.make(map.data, map.warp, map.heights)
 
 static func _area_rings(area: Dictionary, map: BuiltMap) -> Array[PackedVector2Array]:

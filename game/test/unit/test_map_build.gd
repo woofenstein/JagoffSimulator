@@ -49,6 +49,95 @@ func test_build_of_the_small_map_has_every_ground_and_landmark() -> void:
 	assert_eq(_map.landmarks_game, {&"bank_tower": _map.warp.to_game(MapGeo.to_real(40.003, -79.989, 40.0, -80.0)),
 		&"zoo": _map.warp.to_game(MapGeo.to_real(40.0305, -79.9512, 40.0, -80.0))})
 
+# --- The cover of a park ---
+
+## Ground worked out in the test.
+class Ground extends MapHeights:
+	var rule: Callable
+
+	func height_at(game: Vector2) -> float:
+		return rule.call(game)
+
+## Ten squares of 20 m by ten, as a drawing: "." is flat and "#" is steep, its east side 10 m above its west.
+func _ground_of(drawing: PackedStringArray) -> Ground:
+	var ground := Ground.new()
+	ground.rule = func(at: Vector2) -> float:
+		if not is_equal_approx(fposmod(at.y, 20.0), 10.0):
+			return 0.0    # on the north and south sides of a square
+		var row := drawing[clampi(floori(at.y / 20.0), 0, 9)]
+		return 10.0 * row.left(clampi(floori(at.x / 20.0), 0, 10)).count("#")
+	return ground
+
+const SQUARE_PARK: PackedVector2Array = [Vector2.ZERO, Vector2(200.0, 0.0), Vector2(200.0, 200.0), Vector2(0.0, 200.0), Vector2.ZERO]
+
+func _signed_area(ring: PackedVector2Array) -> float:
+	var twice := 0.0
+	for i in range(1, ring.size()):
+		twice += ring[i - 1].cross(ring[i])
+	return twice / 2.0
+
+## The corners of a closed ring in their order, from the northernmost, and of those the westernmost.
+func _corners(ring: PackedVector2Array) -> Array:
+	assert_eq(ring[0], ring[ring.size() - 1], "a closed ring")
+	var out := Array(ring.slice(1))
+	var first: Vector2 = out[0]
+	for p: Vector2 in out:
+		if p.y < first.y or p.y == first.y and p.x < first.x:
+			first = p
+	while out[0] != first:
+		out.append(out.pop_front())
+	return out
+
+func test_a_mixed_park_is_open_on_the_flattest_two_fifths_of_it_and_a_small_patch_is_woods() -> void:
+	# 40 flat squares of 100: a block of 28 round 2 steep ones, a block of 8 that only touches its corner, 3 and 1.
+	var heights := _ground_of(["......##..", "......###.", "..##..####", "......####", "......####",
+		"######..##", "######..##", "######..##", "######..##", ".#########"])
+	var rings := MapCover.make({"cover": &"mixed"}, SQUARE_PARK, heights)
+	assert_eq(rings.size(), 3, "the two blocks, and the woods in the first")
+	if rings.size() != 3:
+		return
+	var corners := rings.map(_corners)
+	assert_has(corners, [Vector2(0, 0), Vector2(120, 0), Vector2(120, 100), Vector2(0, 100)])
+	assert_has(corners, [Vector2(120, 100), Vector2(160, 100), Vector2(160, 180), Vector2(120, 180)])
+	assert_has(corners, [Vector2(40, 40), Vector2(40, 60), Vector2(80, 60), Vector2(80, 40)], "the woods, the other way round")
+	for ring in rings:
+		assert_eq(Geometry2D.is_polygon_clockwise(ring), _corners(ring)[0] == Vector2(40, 40), str(ring))
+	assert_almost_eq(rings.reduce(func(sum: float, ring: PackedVector2Array) -> float: return sum + _signed_area(ring), 0.0), 36.0 * 400.0, 0.01, "square metres open")
+
+func test_a_bent_patch_has_a_corner_wherever_its_edge_turns_and_nowhere_else() -> void:
+	var heights := _ground_of(["....######", "..########", "..########", "..########", "..........",
+		"........##", "....######", "....######", "....######", "##########"])
+	var rings := MapCover.make({"cover": &"mixed"}, SQUARE_PARK, heights)
+	assert_eq(rings.size(), 1)
+	assert_eq(_corners(rings[0]), [Vector2(0, 0), Vector2(80, 0), Vector2(80, 20), Vector2(40, 20), Vector2(40, 80), Vector2(200, 80), Vector2(200, 100),
+		Vector2(160, 100), Vector2(160, 120), Vector2(80, 120), Vector2(80, 180), Vector2(0, 180)])
+
+func test_a_wooded_park_is_open_on_the_flattest_8_in_100_and_an_open_one_all_over() -> void:
+	var heights := _ground_of(["....######", "....######", "##########", "##########", "##########",
+		"##########", "##########", "##########", "##########", "##########"])
+	var woods := MapCover.make({"cover": &"woods"}, SQUARE_PARK, heights)
+	assert_eq(woods.map(_corners), [[Vector2(0, 0), Vector2(80, 0), Vector2(80, 40), Vector2(0, 40)]])
+	assert_eq(MapCover.make({"cover": &"open"}, SQUARE_PARK, heights), [SQUARE_PARK] as Array[PackedVector2Array])
+
+func test_a_square_that_is_not_all_inside_the_park_is_woods() -> void:
+	var heights := Ground.new()
+	heights.rule = func(_at: Vector2) -> float: return 5.0
+	var park := PackedVector2Array([Vector2(1, 0), Vector2(100, 0), Vector2(100, 100), Vector2(1, 100), Vector2(1, 0)])
+	for ring in MapCover.make({"cover": &"mixed"}, park, heights):
+		for p in ring:
+			assert_gte(p.x, 20.0, "the first column of squares reaches out of the park")
+
+func test_without_heights_only_an_open_park_has_open_ground() -> void:
+	for case: Array in [[&"woods", 0], [&"mixed", 0], [&"open", 1]]:
+		assert_eq(MapCover.make({"cover": case[0]}, SQUARE_PARK, null).size(), case[1], str(case[0]))
+
+func test_the_map_holds_the_open_ground_of_its_parks_and_of_no_other_ground() -> void:
+	assert_eq(_map.open_ground, {&"highland_park": [_map.grounds_game[&"highland_park"]] as Array[PackedVector2Array]}, "open all over, as it gives no cover")
+	var mixed := _changed(func(files: Dictionary, _tables: Dictionary) -> void: files["grounds"][0]["cover"] = "mixed", true)
+	assert_eq(mixed.open_ground.keys(), [&"highland_park"])
+	assert_eq(mixed.open_ground[&"highland_park"], MapCover.make(mixed.data.grounds[0], mixed.grounds_game[&"highland_park"], mixed.heights))
+	assert_gt(mixed.open_ground[&"highland_park"].size(), 0)
+
 ## The small map from its files, changed by `change`, which gets the map file's tables and the reference table's.
 func _changed(change: Callable, with_heights: bool = false) -> BuiltMap:
 	var files := {}
@@ -116,7 +205,7 @@ func test_the_grounds_of_the_real_map_keep_their_shape() -> void:
 	var bank_park := _park_where_the_river_is_pushed_widest(data, ref)
 	if bank_park.is_empty():
 		return
-	data.grounds.append({"id": &"bank_park", "name": "Bank Park", "kind": &"park", "ref": &"", "outline_real": bank_park})
+	data.grounds.append({"id": &"bank_park", "name": "Bank Park", "kind": &"park", "ref": &"", "outline_real": bank_park, "cover": &"open"})
 	var map := MapBuild.build_from(data, ref, false)
 	assert_eq(map.grounds_game.size(), data.grounds.size())
 	for ground in data.grounds:

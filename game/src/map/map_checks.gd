@@ -22,7 +22,7 @@ const TITLES: Dictionary = {
 	&"crossings": "Wherever two roads meet, the file says how",
 	&"build_time": "The map is built quickly enough",
 	&"dry": "No road runs in a river, but for its bridges and tunnels",
-	&"landmarks_dry": "No landmark is in a river, and no park or other ground runs into one",
+	&"landmarks_dry": "No landmark is in a river, no park or other ground runs into one, and no road runs too near a stadium",
 	&"local_streets": "Local streets",
 }
 ## These have nothing to look at until round 3.

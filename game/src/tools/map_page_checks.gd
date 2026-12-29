@@ -114,7 +114,10 @@ static func _thing(check: StringName, entry: String, data: MapData) -> String:
 		var kind := entry.get_slice(" ", 0)
 		var called: String = {"anchor": "the place ", "area": "the outline of ", "road": "the road ", "ground": "the outline of ",
 			"landmark": "the landmark "}.get(kind, "")
-		return _quoted(entry) if called == "" else called + _name(kind, entry.substr(kind.length() + 1), data)
+		var id := entry.substr(kind.length() + 1)
+		if kind == "landmark" and id.ends_with(" roads"):
+			return called + _name(kind, id.trim_suffix(" roads"), data) + ", how near it is to a road"
+		return _quoted(entry) if called == "" else called + _name(kind, id, data)
 	if entry in ["the Point", "the map"]:
 		return entry
 	if check == &"room" and entry == "downtown depth":

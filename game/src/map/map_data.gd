@@ -10,7 +10,11 @@ const ANCHOR_KINDS: Array[StringName] = [&"centre", &"landmark", &"crossing", &"
 const LINK_KINDS: Array[StringName] = [&"bridge", &"tunnel", &"incline"]
 const AREA_LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
 const GROUND_KINDS: Array[StringName] = [&"park", &"cemetery", &"zoo", &"basin"]
-const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument"]
+const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium", &"trailhead"]
+## The landmarks that must say which way they lie.
+const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead"]
+## What grows in a park: woods with a few clearings, woods and fields, or grass all over.
+const COVERS: Array[StringName] = [&"woods", &"mixed", &"open"]
 const FILES: Array[String] = ["map", "areas", "roads", "rivers", "heights"]
 ## A map may do without these.
 const OPTIONAL_FILES: Array[String] = ["grounds", "landmarks"]
@@ -39,7 +43,7 @@ const FLAG := "true or false"
 const PLACE := "a [latitude, longitude]"
 const LINE := "a list of at least 2 [latitude, longitude] points"
 const OUTLINE := "a list of at least 3 [latitude, longitude] points"
-const SIZE := "[width, depth] in metres, both above 0"
+const SIZE := "[length, width] in metres, both above 0"
 const LIST := "a list"
 const OBJECT := "an object"
 
@@ -59,8 +63,8 @@ const LINK_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "road": [ID
 const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT, "limit": [NUMBER, null]}
 const AREA_FIELDS: Dictionary = {"id": ID, "name": TEXT, "level": ID, "members": [IDS, []],
 	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID}
-const ROAD_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "source": TEXT, "lanes_each_way": COUNT,
-	"points_real": LINE, "joins": [LIST, []], "passes": [LIST, []], "spans": [LIST, []], "y_overrides": [OBJECT, {}]}
+const ROAD_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "source": TEXT,
+	"lanes_each_way": COUNT, "points_real": LINE, "joins": [LIST, []], "passes": [LIST, []], "spans": [LIST, []], "y_overrides": [OBJECT, {}]}
 const JOIN_FIELDS: Dictionary = {"with": ID, "interchange": [FLAG, false]}
 const PASS_FIELDS: Dictionary = {"with": ID, "how": ID}
 const SPAN_FIELDS: Dictionary = {"kind": ID, "from": INDEX, "to": INDEX, "link": ID}
@@ -68,9 +72,9 @@ const RIVER_FIELDS: Dictionary = {"id": ID, "name": TEXT, "ref": ID}
 const HEIGHT_FIELDS: Dictionary = {"kind": ID, "centre_real": PLACE, "radius_real_m": POSITIVE,
 	"by_m": [POSITIVE, null], "to_m": [NUMBER, null], "reason": TEXT}
 const GROUND_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "ref": [ID, &""],
-	"outline_real": [OUTLINE, []], "source": TEXT}
+	"outline_real": [OUTLINE, []], "cover": [ID, &""], "source": TEXT}
 const LANDMARK_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "real": PLACE,
-	"footprint_m": SIZE, "height_m": POSITIVE, "source": TEXT}
+	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "source": TEXT}
 
 ## Every fault found, each naming its file and entry, the reference table's own included.
 ## An entry with a fault is left out of the lists below, so use none of them unless this is empty.
@@ -83,11 +87,13 @@ var condense: Dictionary = {}
 var anchors: Dictionary = {}    # id -> Dictionary; `lat` and `lon` are its raw coordinates
 var required_places: Array[Dictionary] = []
 var areas: Array[Dictionary] = []
-var roads: Array[Dictionary] = []
+var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []
 var height_edits: Array[Dictionary] = []
-var grounds: Array[Dictionary] = []      # `name` is the one to show, also where the file gives a parody
-var landmarks: Array[Dictionary] = []    # likewise; `footprint_m` is a Vector2: west to east, north to south
+var grounds: Array[Dictionary] = []      # likewise; `cover` is one of COVERS for a park, and &"" for the rest
+## Likewise. `footprint_m` is a Vector2, in metres of the game: how long it is along its `bearing_deg`, and how wide
+## across that. One that gives no bearing has 90: its length runs from west to east.
+var landmarks: Array[Dictionary] = []
 var targets: Array[Dictionary] = []
 var links: Array[Dictionary] = []
 var exceptions: Array[Dictionary] = []
@@ -311,6 +317,7 @@ func _take_outline(e: Dictionary, where: String) -> void:
 
 func _check_road(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", ROAD_KINDS, where)
+	_take_shown_name(e, where)
 	_check_source(e, where)
 	var count := -1    # points in the line, when that is known
 	if e.has("points_real"):
@@ -394,6 +401,12 @@ func _check_ground(e: Dictionary, where: String) -> void:
 	elif e.has("ref") and e["ref"] != &"" and not (_ref.has(e["ref"]) and OUTLINED.has(str(e["ref"]).left(3))):
 		errors.append("%s: ref %s is not a row of the reference with an outline" % [where, e["ref"]])
 	_take_outline(e, where)
+	if e.has_all(["kind", "cover"]):
+		if e["kind"] == &"park":
+			e["cover"] = &"open" if e["cover"] == &"" else e["cover"]
+			_check_one_of(e, "cover", COVERS, where)
+		elif e["cover"] != &"":
+			errors.append("%s: cover: only a park has one" % where)
 
 func _check_landmark(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", LANDMARK_KINDS, where)
@@ -402,6 +415,14 @@ func _check_landmark(e: Dictionary, where: String) -> void:
 	if e.has("real"):
 		_check_near([e["real"]], where + ": real")
 		e["real"] = _place(e["real"])
+	if not e.has("bearing_deg"):
+		return
+	if e["bearing_deg"] == null:
+		if e.has("kind") and LAID_OUT.has(e["kind"]):
+			errors.append("%s: a %s needs bearing_deg, the way its length runs" % [where, e["kind"]])
+		e["bearing_deg"] = 90.0
+	elif e["bearing_deg"] < 0.0 or e["bearing_deg"] >= 360.0:
+		errors.append("%s: bearing_deg must be from 0 up to 360, and is %s" % [where, e["bearing_deg"]])
 
 ## Fills in the name to show of an entry that gives a parody.
 func _take_shown_name(e: Dictionary, where: String) -> void:

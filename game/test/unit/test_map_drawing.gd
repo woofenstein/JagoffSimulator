@@ -685,6 +685,7 @@ func test_an_unused_exception_says_which_it_is() -> void:
 		["reach", "ground hill_cemetery"]: "the outline of Hill Cemetery",
 		["landmarks_dry", "ground zoo"]: "the outline of Kennywouldn't",
 		["landmarks_dry", "landmark zoo"]: "the landmark The Old Gate",
+		["landmarks_dry", "landmark zoo roads"]: "the landmark The Old Gate, how near it is to a road",
 		["river_floor", "the Point"]: "the Point",
 		["dry", "main_stret"]: "\"main_stret\"",
 		["places_present", "nb:Upper Hill"]: "a city neighborhood in The Hill",

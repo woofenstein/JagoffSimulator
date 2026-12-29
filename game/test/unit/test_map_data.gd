@@ -347,10 +347,11 @@ func test_an_unknown_kind_of_ground_or_landmark_is_reported() -> void:
 	_assert_one_error(["grounds.json: ground highland_park: kind", "lake is not one of park, cemetery, zoo, basin"])
 	_ground("highland_park")["kind"] = "park"
 	_landmark("bank_tower")["kind"] = "tower"
-	_assert_one_error(["landmarks.json: landmark bank_tower: kind", "tower is not one of building, monument"])
+	_assert_one_error(["landmarks.json: landmark bank_tower: kind", "tower is not one of building, monument, stadium, trailhead"])
 
-func test_a_ground_or_a_landmark_has_a_name_or_a_parody_and_not_both() -> void:
-	for case: Array in [[_ground("highland_park"), "grounds.json: ground highland_park"], [_landmark("bank_tower"), "landmarks.json: landmark bank_tower"]]:
+func test_a_road_a_ground_or_a_landmark_has_a_name_or_a_parody_and_not_both() -> void:
+	for case: Array in [[_road("main_st"), "roads.json: road main_st"], [_ground("highland_park"), "grounds.json: ground highland_park"],
+			[_landmark("bank_tower"), "landmarks.json: landmark bank_tower"]]:
 		var entry: Dictionary = case[0]
 		var good := entry.duplicate()
 		entry.merge({"name": "A Name", "parody": "bank_tower"}, true)
@@ -366,6 +367,48 @@ func test_a_parody_that_is_not_in_the_names_file_is_reported() -> void:
 	_ground("zoo")["parody"] = "amusement_park"
 	_landmark("bank_tower")["parody"] = "town_hall"
 	_assert_one_error(["landmarks.json: landmark bank_tower: parody", "town_hall", "names.json"])
+	_landmark("bank_tower")["parody"] = "bank_tower"
+	_road("main_st").erase("name")
+	_road("main_st")["parody"] = "town_hall"
+	_assert_one_error(["roads.json: road main_st: parody", "town_hall", "names.json"])
+
+func test_a_road_with_a_parody_shows_the_name_in_the_names_file() -> void:
+	_road("main_st").erase("name")
+	_road("main_st")["parody"] = "zoo"
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq(data.errors, PackedStringArray())
+	assert_eq(data.roads[0]["name"], "The Yinzoo")
+	assert_eq(data.roads[1]["name"], "Highland Avenue")
+
+func test_a_park_has_its_cover_and_is_open_ground_unless_it_says_so() -> void:
+	assert_eq(MapData.from_tables(_files, _ref).grounds[0]["cover"], &"open")
+	for cover: String in ["woods", "mixed", "open"]:
+		_ground("highland_park")["cover"] = cover
+		var data := MapData.from_tables(_files, _ref)
+		assert_eq(data.errors, PackedStringArray())
+		assert_eq(data.grounds[0]["cover"], StringName(cover))
+	_ground("highland_park")["cover"] = "swamp"
+	_assert_one_error(["grounds.json: ground highland_park: cover", "swamp is not one of woods, mixed, open"])
+
+func test_a_ground_that_is_no_park_takes_no_cover() -> void:
+	assert_eq(MapData.from_tables(_files, _ref).grounds.slice(1).map(func(ground: Dictionary) -> StringName: return ground["cover"]), [&"", &"", &""])
+	_ground("zoo")["cover"] = "woods"
+	_assert_one_error(["grounds.json: ground zoo: cover", "only a park"])
+
+func test_a_stadium_or_a_trailhead_says_which_way_it_lies() -> void:
+	for kind: String in ["stadium", "trailhead"]:
+		_landmark("bank_tower").merge({"kind": kind, "bearing_deg": 66.5}, true)
+		var data := MapData.from_tables(_files, _ref)
+		assert_eq(data.errors, PackedStringArray())
+		assert_eq(data.landmarks[0]["bearing_deg"], 66.5)
+		for bad: float in [-1.0, 360.0]:
+			_landmark("bank_tower")["bearing_deg"] = bad
+			_assert_one_error(["landmarks.json: landmark bank_tower: bearing_deg", "from 0 up to 360", str(bad)])
+		_landmark("bank_tower").erase("bearing_deg")
+		_assert_one_error(["landmarks.json: landmark bank_tower", "a %s needs bearing_deg" % kind])
+
+func test_a_building_without_a_bearing_lies_from_west_to_east() -> void:
+	assert_eq(MapData.from_tables(_files, _ref).landmarks[0]["bearing_deg"], 90.0)
 
 func test_a_ground_has_a_ref_or_an_outline_and_not_both() -> void:
 	_ground("zoo")["ref"] = "lm:highland-park"
@@ -400,7 +443,7 @@ func test_a_ground_or_a_landmark_far_from_the_origin_is_named() -> void:
 func test_a_footprint_is_two_lengths_above_0() -> void:
 	for bad: Variant in [[40.0], [40.0, 0.0], [40.0, -3.0], [40.0, 30.0, 5.0], ["40", 30.0], 40.0]:
 		_landmark("bank_tower")["footprint_m"] = bad
-		_assert_one_error(["landmarks.json: landmark bank_tower: footprint_m", "[width, depth]"])
+		_assert_one_error(["landmarks.json: landmark bank_tower: footprint_m", "[length, width]"])
 
 func test_an_id_used_twice_is_reported() -> void:
 	_files["rivers"][1]["id"] = "north_river"
