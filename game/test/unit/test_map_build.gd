@@ -123,7 +123,9 @@ func test_a_square_that_is_not_all_inside_the_park_is_woods() -> void:
 	var heights := Ground.new()
 	heights.rule = func(_at: Vector2) -> float: return 5.0
 	var park := PackedVector2Array([Vector2(1, 0), Vector2(100, 0), Vector2(100, 100), Vector2(1, 100), Vector2(1, 0)])
-	for ring in MapCover.make({"cover": &"mixed"}, park, heights):
+	var rings := MapCover.make({"cover": &"mixed"}, park, heights)
+	assert_eq(rings.size(), 1)
+	for ring in rings:
 		for p in ring:
 			assert_gte(p.x, 20.0, "the first column of squares reaches out of the park")
 
