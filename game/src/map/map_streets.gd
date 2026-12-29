@@ -36,6 +36,9 @@ const CUT_SPARE_M := 0.25
 const SHIFT_M := 3.0
 const HEIGHT_STEP_M := 0.5
 const HEIGHT_SWEEPS := 6
+## A block that breaks its limits at one slope may change slope at places of its own, this far or farther from
+## each other and from its joins.
+const KNOT_APART_M := 40.0
 ## A suburb has streets only this near its roads.
 const SUBURB_REACH_M := 250.0
 ## A pin keeps PIN_APART_M from every road and earlier pin that goes its way, to within PIN_BESIDE_DEG, for more
@@ -47,6 +50,18 @@ const PIN_MOVE_M := 15.0
 const PIN_MOVE_STEP_M := 5.0
 ## A pin of which less than this can be laid is left out.
 const PIN_LEAST_M := 60.0
+## Where a pin cannot keep PIN_APART_M, it keeps the distance of every other side street, with its bit to spare,
+## from what it runs beside for more than PIN_NEAR_FOR_M: the rule allows 40 m, and this leaves room for measuring.
+const PIN_NEAR_M := MapStreetLaying.NEAR_M + MapStreetLaying.SPARE_M
+const PIN_NEAR_FOR_M := 35.0
+## What of a pin still runs beside another line is cut off, and the longest piece left is laid when it has this.
+const PIN_PIECE_M := 100.0
+## Pins of one name are one street where their ends meet, overlap or lie this near each other, in real metres.
+## A pin starts at the end of a road of its name that is this near it.
+const PIN_SAME_M := 60.0
+## A pin cut before a place where it cannot go on ends this far short of it, farther than a free end may stop
+## short of a line ahead.
+const PIN_SHORT_M := 30.0
 ## A pin is looked at this often along its length.
 const PIN_STEP_M := 2.0
 ## Places where lines meet that are this near each other are one join.
@@ -144,6 +159,115 @@ static func place_on(line: PackedVector2Array, metres: float) -> Vector2:
 			return line[i - 1].lerp(line[i], maxf(metres - walked, 0.0) / step)
 		walked += step
 	return line[line.size() - 1]
+
+## The heights of a block between two joins, as (metres along it, height) from its start to its end: its two ends
+## alone when it keeps its limits at one slope, and else with places between where it changes slope, KNOT_APART_M
+## or more from each other and from the ends. Its limits: no slope above `cap_pct` in a hundred, and nowhere
+## farther from the ground than CUT_M less CUT_SPARE_M. `under` is the ground at places evenly along it, its ends
+## among them. Empty when no such heights are found.
+static func profile_over(under: PackedFloat32Array, length: float, from_h: float, to_h: float, cap_pct: float) -> PackedVector2Array:
+	var profile := PackedVector2Array([Vector2(0.0, from_h), Vector2(length, to_h)])
+	if beyond_of(profile, under, cap_pct) <= 0.0:
+		return profile
+	# The places are spread evenly, as few as will do.
+	for count in range(1, floori(length / KNOT_APART_M)):
+		profile = PackedVector2Array([Vector2(0.0, from_h)])
+		for k in range(1, count + 1):
+			var metres := length * k / (count + 1)
+			profile.append(Vector2(metres, _ground_at(under, metres / length)))
+		profile.append(Vector2(length, to_h))
+		for again in HEIGHT_SWEEPS:
+			var is_changed := false
+			for k in range(1, count + 1):
+				var ground := _ground_at(under, profile[k].x / length)
+				var best := profile[k].y
+				var least := INF
+				for step in range(0, 2 * roundi(CUT_M / HEIGHT_STEP_M) + 1):
+					# 0, then one step up, one down, two up and so on: the first of equals is nearest the ground.
+					var tried := ground + ceili(step / 2.0) * HEIGHT_STEP_M * (1.0 if step % 2 == 1 else -1.0)
+					var before := profile[k].y
+					profile[k].y = tried
+					var beyond := beyond_of(profile, under, cap_pct)
+					profile[k].y = before
+					if beyond < least - 0.001:
+						least = beyond
+						best = tried
+				is_changed = is_changed or absf(best - profile[k].y) > 0.001
+				profile[k].y = best
+			if not is_changed:
+				break
+		if beyond_of(profile, under, cap_pct) <= 0.0:
+			return profile
+	return PackedVector2Array()
+
+## How far heights along a block are beyond its limits, in metres: the rise each stretch has more than its slope
+## allows, and how much farther than CUT_M less CUT_SPARE_M the block is above or below the ground at its worst.
+static func beyond_of(profile: PackedVector2Array, under: PackedFloat32Array, cap_pct: float) -> float:
+	var length := profile[profile.size() - 1].x
+	var over := 0.0
+	for i in range(1, profile.size()):
+		over += maxf(absf(profile[i].y - profile[i - 1].y) - cap_pct / 100.0 * (profile[i].x - profile[i - 1].x), 0.0)
+	var off := 0.0
+	var at := 1
+	for step in under.size():
+		var metres := length * step / (under.size() - 1)
+		while at < profile.size() - 1 and profile[at].x < metres:
+			at += 1
+		var height := lerpf(profile[at - 1].y, profile[at].y, clampf((metres - profile[at - 1].x) / (profile[at].x - profile[at - 1].x), 0.0, 1.0))
+		off = maxf(off, absf(height - under[step]))
+	return over + maxf(off - CUT_M + CUT_SPARE_M, 0.0)
+
+static func _ground_at(under: PackedFloat32Array, share: float) -> float:
+	var place := share * (under.size() - 1)
+	var before := clampi(floori(place), 0, under.size() - 2)
+	return lerpf(under[before], under[before + 1], place - before)
+
+## How far along a line the place of it nearest to `p` is.
+static func metres_on(line: PackedVector2Array, p: Vector2) -> float:
+	var best := 0.0
+	var least := INF
+	var walked := 0.0
+	for i in range(1, line.size()):
+		var on := Geometry2D.get_closest_point_to_segment(p, line[i - 1], line[i])
+		if p.distance_to(on) < least:
+			least = p.distance_to(on)
+			best = walked + line[i - 1].distance_to(on)
+		walked += line[i - 1].distance_to(line[i])
+	return best
+
+## Two lines as one, when an end of one is no farther than `within` from the other: the first up to where the
+## second takes over, and the second from there on. What of the second lies along the first is not laid twice, and
+## a second that lies all along the first adds nothing. Empty when they are farther apart.
+static func as_one(first: PackedVector2Array, second: PackedVector2Array, within: float) -> PackedVector2Array:
+	var from_start := MapGeo.distance_to_polyline(second[0], first)
+	var from_end := MapGeo.distance_to_polyline(second[second.size() - 1], first)
+	if minf(from_start, from_end) > within:
+		# An end of the first may still be near the middle of the second.
+		if minf(MapGeo.distance_to_polyline(first[0], second), MapGeo.distance_to_polyline(first[first.size() - 1], second)) > within:
+			return PackedVector2Array()
+		return as_one(second, first, within)
+	if maxf(from_start, from_end) <= within:
+		return first
+	if from_end < from_start:
+		second = second.duplicate()
+		second.reverse()
+	var length := MapGeo.polyline_length(first)
+	var meets := metres_on(first, second[0])
+	var leads := metres_on(first, second[second.size() - 1])
+	var out := PackedVector2Array()
+	if leads > meets or (leads == meets and meets > length / 2.0):
+		out = piece_of(first, 0.0, meets) if meets > 0.0 else PackedVector2Array([first[0]])
+		if out[out.size() - 1].distance_to(second[0]) < 0.01:
+			out.remove_at(out.size() - 1)
+		out.append_array(second)
+	else:
+		out = second.duplicate()
+		out.reverse()
+		var rest := piece_of(first, meets, length) if meets < length else PackedVector2Array([first[first.size() - 1]])
+		if rest[0].distance_to(out[out.size() - 1]) < 0.01:
+			rest.remove_at(0)
+		out.append_array(rest)
+	return out
 
 ## A line moved sideways by `by` metres, to the right of its direction, or to the left for less than 0.
 static func moved(line: PackedVector2Array, by: float) -> PackedVector2Array:
@@ -254,6 +378,12 @@ class Making:
 	## pin last looked at cannot be laid.
 	var joins_on: Array[PackedFloat32Array] = []
 	var why := ""
+	var bad_places := PackedVector2Array()    # where the pin being fitted cannot be as it is: the two ends of the stretch
+	var cut_notes := PackedStringArray()    # each cut made in the pin being fitted
+	var own_name := ""                # the name of the pin being fitted: it never fails against a line of that name
+	var has_joins := false
+	## Whether a part was cut off the pin that fit() laid last.
+	var is_last_in_part := false
 	var first_pin := 0       # the first pin's place in the net, and among the lines not to run beside
 	var first_beside := 0
 
@@ -285,11 +415,13 @@ class Making:
 	var block_to := PackedInt32Array()
 	var blocks_out := 0
 	var ground_under: Dictionary = {}    # (line, first stop, last stop) of a block -> the ground under it
+	var profiles: Dictionary = {}        # the same of a block that changes slope between its joins -> its profile_over()
 
 	func _init(of: BuiltMap, into: MapStreets) -> void:
 		map = of
 		out = into
-		field = MapStreetField.make(map)
+		if map != null:
+			field = MapStreetField.make(map)
 
 	func run() -> void:
 		_take_roads()
@@ -338,7 +470,7 @@ class Making:
 		if is_kept_out:
 			_keep_out(line)
 			return
-		_add(line, ROAD, &"")
+		pin_name[_add(line, ROAD, &"")] = entry["name"] if entry["name"] != "" else String(entry["id"])
 		road[road.size() - 1] = index
 		road_m[road_m.size() - 1] = from_m
 
@@ -375,72 +507,154 @@ class Making:
 	# --- The pins ---
 
 	func _lay_pins() -> void:
-		var area_of := {}
-		for entry in map.data.areas:
-			for member: StringName in entry["members"]:
-				area_of[member] = entry["id"]
-		_find_joins()
-		var roads := net.lines.size()
-		var beside_roads := beside.lines.size()
-		first_pin = roads
-		first_beside = beside_roads
-		var laid: Array[Dictionary] = []    # for each pin laid, its entry of the table and what was done to it
-		for pin in map.ref.pins():
-			if pin["kind"] != &"street" or not area_of.has(pin["of"]):
-				continue
+		_know_joins()
+		var laid: Array[Dictionary] = []    # for each pin laid, its entry and what was done to it
+		for pin in _pins_as_one():
 			var notes := PackedStringArray()
-			var line := _fitted(map.warp.line_to_game(pin["line"]), notes)
+			var line := fit(map.warp.line_to_game(pin["line"]), pin["name"], notes, pin["area"])
 			if line.is_empty():
-				out.left_out.append({"id": pin["id"], "name": pin["name"], "area": area_of[pin["of"]], "what": &"pin", "why": notes[notes.size() - 1]})
-				continue
-			var index := _add(line, PIN, area_of[pin["of"]])
-			pin_name[index] = pin["name"]
-			beside.add(line)
-			beside_name.append(pin["name"])
-			for crossing in _crossings(line, index):
-				joins_on[index].append(crossing["own_m"])
-				joins_on[crossing["line"]].append(crossing["line_m"])
-			laid.append({"pin": pin, "notes": notes})
+				_pin_out(pin, notes[notes.size() - 1])
+			else:
+				laid.append({"pin": pin, "notes": notes, "is_part": is_last_in_part})
 		# The end of an earlier pin may now stop just short of a later one: the ends of each are fitted once more,
 		# to all the others, and the net is made again of the roads and the pins as they then are.
 		var lines: Array[PackedVector2Array] = []
 		for k in laid.size():
-			var line := _with_ends(net.lines[roads + k], roads + k)
-			if line != net.lines[roads + k]:
-				laid[k]["notes"].append("an end carried on to %s" % _name(_crossings(line, roads + k).back()["line"] if line[0] == net.lines[roads + k][0] \
-					else _crossings(line, roads + k)[0]["line"]))
-				line = _on_joins(line, roads + k)
+			own_name = laid[k]["pin"]["name"]
+			cut_notes.clear()
+			var line := _with_ends(net.lines[first_pin + k], first_pin + k)
+			if line != net.lines[first_pin + k]:
+				line = _sound(line, first_pin + k, PIN_LEAST_M)
 				if line.is_empty():
 					laid[k]["notes"].append(why)
-				elif _beside(line, beside_roads + k)["m"] > PIN_BESIDE_FOR_M:
-					laid[k]["notes"].append("carried on to the street its end stops short of, it runs within %.0f m of %s for %.0f m" % [PIN_APART_M,
-						_beside(line, beside_roads + k)["name"], _beside(line, beside_roads + k)["m"]])
+				elif _beside(line, PIN_NEAR_M, PIN_NEAR_FOR_M, first_beside + k)["m"] > PIN_NEAR_FOR_M:
+					laid[k]["notes"].append("carried on to the street its end stops short of, it runs beside %s" % _beside(line, PIN_NEAR_M, PIN_NEAR_FOR_M, first_beside + k)["name"])
 					line = PackedVector2Array()
+				else:
+					laid[k]["notes"].append("an end fitted to a street laid after it")
+					laid[k]["notes"].append_array(cut_notes)
+					laid[k]["is_part"] = laid[k]["is_part"] or not cut_notes.is_empty()
 			lines.append(line)
-		var road_lines := net.lines.slice(0, roads)
+		var road_lines := net.lines.slice(0, first_pin)
 		net = Net.new()
 		for list: Variant in [kind, box, area, road, road_m, pin_name, pin_id, joins_on]:
-			list.resize(roads)
+			list.resize(first_pin)
 		for line in road_lines:
 			net.add(line)
 		for k in laid.size():
 			var pin: Dictionary = laid[k]["pin"]
 			var notes: PackedStringArray = laid[k]["notes"]
 			if lines[k].is_empty():
-				out.left_out.append({"id": pin["id"], "name": pin["name"], "area": area_of[pin["of"]], "what": &"pin", "why": notes[notes.size() - 1]})
+				_pin_out(pin, notes[notes.size() - 1])
 				continue
-			var index := _add(lines[k], PIN, area_of[pin["of"]])
+			var index := _add(lines[k], PIN, pin["area"])
 			pin_name[index] = pin["name"]
 			pin_id[index] = pin["id"]
 			if not notes.is_empty():
-				out.changed.append({"id": pin["id"], "name": pin["name"], "area": area_of[pin["of"]], "what": ", ".join(notes)})
+				out.changed.append({"id": pin["id"], "name": pin["name"], "area": pin["area"], "what": ", ".join(notes), "is_part": laid[k]["is_part"]})
+			for other: Dictionary in pin["with"]:
+				out.changed.append({"id": other["id"], "name": pin["name"], "area": other["area"], "is_part": laid[k]["is_part"],
+					"what": "laid as one street with its part in %s" % pin["area"]})
+
+	## The pinned streets to lay, in the order of the table, as {id, name, area, line, with}: the line in real metres.
+	## Pins of one name whose ends meet, overlap or lie within PIN_SAME_M of each other are one street, under the
+	## first of them; `with` has the others, as {id, area}.
+	func _pins_as_one() -> Array[Dictionary]:
+		var area_of := {}
+		for entry in map.data.areas:
+			for member: StringName in entry["members"]:
+				area_of[member] = entry["id"]
+		var pins: Array[Dictionary] = []
+		for pin in map.ref.pins():
+			if pin["kind"] == &"street" and area_of.has(pin["of"]):
+				pins.append({"id": pin["id"], "name": pin["name"], "area": area_of[pin["of"]], "line": pin["line"], "with": []})
+		var i := 0
+		while i < pins.size():
+			var k := i + 1
+			while k < pins.size():
+				var one := MapStreets.as_one(pins[i]["line"], pins[k]["line"], PIN_SAME_M) if pins[k]["name"] == pins[i]["name"] else PackedVector2Array()
+				if one.is_empty():
+					k += 1
+					continue
+				pins[i]["line"] = one
+				pins[i]["with"].append({"id": pins[k]["id"], "area": pins[k]["area"]})
+				pins[i]["with"].append_array(pins[k]["with"])
+				pins.remove_at(k)
+				k = i + 1    # what was too far from it may be near it now
+			i += 1
+		return pins
+
+	func _pin_out(pin: Dictionary, reason: String) -> void:
+		out.left_out.append({"id": pin["id"], "name": pin["name"], "area": pin["area"], "what": &"pin", "why": reason})
+		for other: Dictionary in pin["with"]:
+			out.left_out.append({"id": other["id"], "name": pin["name"], "area": other["area"], "what": &"pin", "why": reason})
+
+	## A road to lay pins among, for a test: what _take_roads() does for each part of a road that is on the ground.
+	func take_line(line: PackedVector2Array, its_name: String) -> void:
+		beside.add(line)
+		beside_name.append(its_name)
+		pin_name[_add(line, ROAD, &"")] = its_name
+
+	## A line or a closed ring that nothing may cross or enter.
+	func keep_out_line(line: PackedVector2Array) -> void:
+		_keep_out(line)
+
+	## Lays one pinned street among the roads and the pins laid before it, and gives its line: empty when it cannot
+	## be laid. `notes` gets what was done to it, and last why it cannot be laid. `is_last_in_part` then says
+	## whether a part of it was cut off.
+	func fit(line: PackedVector2Array, its_name: String, notes: PackedStringArray, in_area: StringName = &"") -> PackedVector2Array:
+		_know_joins()
+		own_name = its_name
+		is_last_in_part = false
+		line = _fitted(_from_its_road(line, notes), notes)
+		if line.is_empty():
+			return line
+		var index := _add(line, PIN, in_area)
+		pin_name[index] = its_name
+		beside.add(line)
+		beside_name.append(its_name)
+		for crossing in _crossings(line, index):
+			joins_on[index].append(crossing["own_m"])
+			joins_on[crossing["line"]].append(crossing["line_m"])
+		return line
+
+	## A pin that continues a road of its own name starts at that road's end: what of it lies along the road is not
+	## laid a second time.
+	func _from_its_road(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector2Array:
+		for i in first_pin:
+			if pin_name[i] != own_name or line.size() < 2:
+				continue
+			var its_road := net.lines[i]
+			for end: Vector2 in [its_road[0], its_road[its_road.size() - 1]]:
+				if line.size() < 2 or MapGeo.distance_to_polyline(end, line) > PIN_SAME_M:
+					continue
+				var at := MapStreets.metres_on(line, end)
+				var length := MapGeo.polyline_length(line)
+				# The part to keep is the one that leads away from the road.
+				var keeps_end := MapGeo.distance_to_polyline(line[line.size() - 1], its_road) > MapGeo.distance_to_polyline(line[0], its_road)
+				var kept := MapStreets.piece_of(line, at, length) if keeps_end else MapStreets.piece_of(line, 0.0, at)
+				if kept.size() < 2:
+					kept = PackedVector2Array([end]) if kept.is_empty() else kept
+				if keeps_end and kept[0] != end:
+					kept.insert(0, end)
+				elif not keeps_end and kept[kept.size() - 1] != end:
+					kept.append(end)
+				if MapGeo.polyline_length(kept) < length - 1.0:
+					notes.append("%.0f m of it lie along the road of its name and are not laid again" % (length - MapGeo.polyline_length(kept)))
+				line = kept
+		return line
 
 	## What a line of the net is called.
 	func _name(index: int) -> String:
-		if kind[index] != ROAD:
-			return pin_name[index]
-		var entry: Dictionary = map.data.roads[road[index]]
-		return entry["name"] if entry["name"] != "" else String(entry["id"])
+		return pin_name[index]
+
+	## Before the first pin is laid: the roads' junctions, and where the pins start in the lists.
+	func _know_joins() -> void:
+		if not has_joins:
+			has_joins = true
+			_find_joins()
+			first_pin = net.lines.size()
+			first_beside = beside.lines.size()
 
 	## Where the lines of the net have junctions with each other already: where they cross, and where one ends within
 	## the reach in which the laying takes a road's end for joined.
@@ -456,10 +670,14 @@ class Making:
 					joins_on[near["line"]].append(near["line_m"])
 
 	## A pin as it can be laid: the longest part of it that is clear of what must be kept out of, with its ends on
-	## the lines they come to, bent to the junctions it passes too near, and moved sideways if it then runs beside a
-	## road or an earlier pin. Empty when it cannot be laid. `notes` gets what was done to it, and last why it
-	## cannot be laid.
+	## the lines they come to and bent to the junctions it passes too near (see _sound()). It keeps PIN_APART_M from
+	## what it runs beside, moved sideways for that if need be; or else PIN_NEAR_M; or else what of it runs beside
+	## another line is cut off, and the longest piece left is laid when it has PIN_PIECE_M. Empty when it cannot be
+	## laid. `notes` gets what was done to it, and last why it cannot be laid.
 	func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector2Array:
+		if line.size() < 2:
+			notes.append("all of it lies along the road of its name")
+			return PackedVector2Array()
 		var whole := MapGeo.polyline_length(line)
 		line = _clear_part(line)
 		var clear := MapGeo.polyline_length(line)
@@ -468,32 +686,128 @@ class Making:
 			return PackedVector2Array()
 		if clear < whole - 1.0:
 			notes.append("%.0f m of its %.0f m laid, up to the water, a ground, a parkway or a trail" % [clear, whole])
-		var joined := _on_joins(_with_ends(line, NONE), NONE)
-		if joined.is_empty():
+			is_last_in_part = clear < whole - TAIL_M
+		cut_notes.clear()
+		var base := _sound(line, NONE, PIN_LEAST_M)
+		if base.is_empty():
 			notes.append(why)
-			return PackedVector2Array()
-		var near := _beside(joined)
-		if near["m"] > PIN_BESIDE_FOR_M or _meets_itself(joined):
+			return base
+		var near := _beside(base, PIN_APART_M, PIN_BESIDE_FOR_M)
+		if near["m"] > PIN_BESIDE_FOR_M:
+			var held := cut_notes.duplicate()
 			var fits := PackedVector2Array()
-			for step in range(1, roundi(PIN_MOVE_M / PIN_MOVE_STEP_M) + 1 if near["m"] > PIN_BESIDE_FOR_M else 0):
+			for step in range(1, roundi(PIN_MOVE_M / PIN_MOVE_STEP_M) + 1):
 				for side: float in [1.0, -1.0]:
 					var tried := MapStreets.moved(line, side * step * PIN_MOVE_STEP_M)
 					if not fits.is_empty() or not _keeps_out(tried, false):
 						continue
-					tried = _on_joins(_with_ends(tried, NONE), NONE)
-					if not tried.is_empty() and not _meets_itself(tried) and _beside(tried)["m"] <= PIN_BESIDE_FOR_M:
+					cut_notes.clear()
+					tried = _sound(tried, NONE, PIN_LEAST_M)
+					if not tried.is_empty() and cut_notes.is_empty() and _beside(tried, PIN_APART_M, PIN_BESIDE_FOR_M)["m"] <= PIN_BESIDE_FOR_M:
 						fits = tried
 						notes.append("moved %.0f m to the %s, away from %s" % [step * PIN_MOVE_STEP_M,
 							MapStreets._wind(MapStreets.moved(line, side)[0] - line[0]), near["name"]])
-			if fits.is_empty():
-				notes.append("it runs within %.0f m of %s for %.0f m, and still would if moved %.0f m" % [PIN_APART_M, near["name"], near["m"], PIN_MOVE_M] \
-					if near["m"] > PIN_BESIDE_FOR_M else "it crosses itself or comes back beside itself")
+			if not fits.is_empty():
+				return fits
+			cut_notes = held
+			for again in 4:
+				near = _beside(base, PIN_NEAR_M, PIN_NEAR_FOR_M)
+				var runs: Array[Vector2] = near["runs"]
+				if runs.is_empty():
+					break
+				# The longest piece between the stretches that run beside something.
+				var length := MapGeo.polyline_length(base)
+				var best := Vector2.ZERO
+				var at := 0.0
+				for run: Vector2 in runs + ([Vector2(length, length)] as Array[Vector2]):
+					if run.x - at > best.y - best.x:
+						best = Vector2(at, run.x)
+					at = maxf(at, run.y)
+				if best.y - best.x < PIN_PIECE_M:
+					notes.append("it runs beside %s, and no piece of %.0f m is left that does not: the longest has %.0f m" % [near["name"], PIN_PIECE_M, best.y - best.x])
+					return PackedVector2Array()
+				cut_notes.append("%.0f m cut off where it runs beside %s" % [length - (best.y - best.x), near["name"]])
+				base = _sound(MapStreets.piece_of(base, best.x, best.y), NONE, PIN_PIECE_M)
+				if base.is_empty():
+					notes.append(why)
+					return base
+			if not _beside(base, PIN_NEAR_M, PIN_NEAR_FOR_M)["runs"].is_empty():
+				notes.append("it runs beside %s however it is cut" % near["name"])
 				return PackedVector2Array()
-			joined = fits
-		var left := MapGeo.polyline_length(joined)
-		if left < clear - 1.0:
-			notes.append("%.0f m shorter, cut back to the roads it crosses" % (clear - left))
-		return joined
+			if cut_notes.size() == held.size():
+				notes.append("it keeps %.0f m from %s, not %.0f m" % [MapStreetLaying.NEAR_M, near["name"], PIN_APART_M])
+		if not cut_notes.is_empty():
+			is_last_in_part = true
+			if MapGeo.polyline_length(base) < PIN_PIECE_M:
+				notes.append("%s, and only %.0f m are left, under %.0f m" % [", ".join(cut_notes), MapGeo.polyline_length(base), PIN_PIECE_M])
+				return PackedVector2Array()
+			notes.append_array(cut_notes)
+		return base
+
+	## A pin with its ends on the lines they come to, that meets every line at a junction or far enough from one,
+	## and does not meet itself. Where it cannot be so, it is cut there, and the longer side is tried: it ends
+	## PIN_SHORT_M short of the place when that makes a free end as a free end may be, or else at the last line it
+	## crosses before. `cut_notes` gets each cut. Empty, with `why` set, when less than `least` is left.
+	func _sound(line: PackedVector2Array, skip: int, least: float) -> PackedVector2Array:
+		for again in 8:
+			if line.size() < 2 or MapGeo.polyline_length(line) < least:
+				break
+			line = _with_ends(line, skip)
+			bad_places.clear()
+			var bad := Vector2(NONE, NONE)    # the stretch to take out, from x to y metres along the line
+			var joined := _on_joins(line, skip)
+			if not joined.is_empty():
+				bad = _meets_itself(joined)
+				if bad.x < 0.0:
+					if MapGeo.polyline_length(joined) < least:
+						line = joined
+						break
+					return joined
+				why = "it crosses itself or comes back beside itself"
+				line = joined
+			elif bad_places.is_empty():
+				return joined
+			else:
+				var from := MapStreets.metres_on(line, bad_places[0])
+				var to := MapStreets.metres_on(line, bad_places[1])
+				bad = Vector2(minf(from, to), maxf(from, to))
+			cut_notes.append("cut where %s" % why)
+			line = _without(line, bad, skip)
+		why = "only %.0f m of it are left%s" % [MapGeo.polyline_length(line) if line.size() >= 2 else 0.0,
+			"" if cut_notes.is_empty() else ": " + ", ".join(cut_notes)]
+		return PackedVector2Array()
+
+	## Whether a pin may end at `tip`, coming from `before`, and meet nothing there: _with_ends() would carry it on
+	## to no line.
+	func _may_end(tip: Vector2, before: Vector2, skip: int) -> bool:
+		return net.first_crossing(tip, tip + (tip - before).normalized() * AHEAD_M, skip).is_empty() \
+			and net.nearest(tip, MapStreetLaying.SEED_TOUCH_M + MapStreetLaying.SPARE_M, skip).is_empty()
+
+	## The longer of the two sides of a pin when the stretch `stretch` (from x to y metres along it) is taken out.
+	func _without(line: PackedVector2Array, stretch: Vector2, skip: int) -> PackedVector2Array:
+		var length := MapGeo.polyline_length(line)
+		var before := 0.0
+		var after := length
+		for crossing in _crossings(line, skip):
+			if crossing["own_m"] < stretch.x - SAME_JOIN_M:
+				before = crossing["own_m"]
+			if crossing["own_m"] > stretch.y + SAME_JOIN_M and after == length:
+				after = crossing["own_m"]
+		var left := PackedVector2Array()
+		var stop := stretch.x - PIN_SHORT_M
+		if stop - before >= TAIL_M and _may_end(MapStreets.place_on(line, stop), MapStreets.place_on(line, stop - 1.0), skip):
+			left = MapStreets.piece_of(line, 0.0, stop)
+		elif before > 0.0:
+			left = MapStreets.piece_of(line, 0.0, before)
+		var right := PackedVector2Array()
+		var start := stretch.y + PIN_SHORT_M
+		if after - start >= TAIL_M and _may_end(MapStreets.place_on(line, start), MapStreets.place_on(line, start + 1.0), skip):
+			right = MapStreets.piece_of(line, start, length)
+		elif after < length:
+			right = MapStreets.piece_of(line, after, length)
+		if left.size() < 2 or (right.size() >= 2 and MapGeo.polyline_length(right) > MapGeo.polyline_length(left)):
+			return right
+		return left
 
 	## Whether a line enters no ring to keep out of and crosses no line of them. With `along`, it may be up to
 	## ALONG_M inside a ring: on a road drawn along the edge of a ground.
@@ -541,60 +855,81 @@ class Making:
 			return PackedVector2Array()
 		return MapStreets.piece_of(line, best.x * PIN_STEP_M, minf(best.y * PIN_STEP_M, MapGeo.polyline_length(line)))
 
-	## The longest stretch of a line along which some road or pin runs beside it, as {m, name}: the name of one of them.
-	## A line that starts where this one ends lies ahead of it or behind where that end is its nearest place, as a road
-	## that the pin carries on: that is not beside. The pin itself is `skip` when it is among them.
-	func _beside(line: PackedVector2Array, skip: int = NONE) -> Dictionary:
-		var best := _beside_among(line, beside, skip)
+	## Where a line runs beside a road or a pin of another name, nearer than `apart` for more than `for_m`: as
+	## {m, name, runs}, the longest such run with the name of what it is beside, and each run as metres along the
+	## line from x to y. A line that starts where this one ends lies ahead of it or behind where that end is its
+	## nearest place, as a road that the pin carries on: that is not beside. The pin itself is `skip` when it is among them.
+	func _beside(line: PackedVector2Array, apart: float, for_m: float, skip: int = NONE) -> Dictionary:
+		var best := _beside_among(line, beside, skip, apart, for_m)
 		# And the pins laid before it must not run beside this one, measured along them.
 		var alone := Net.new()
 		alone.add(line)
-		var reach := MapStreets._box_of(line).grow(PIN_APART_M)
-		for i in net.lines.size():
-			if kind[i] == PIN and i != first_pin + skip - first_beside and box[i].intersects(reach):
-				var back := _beside_among(net.lines[i], alone, NONE)
+		var reach := MapStreets._box_of(line).grow(apart)
+		for i in range(first_pin, net.lines.size()):
+			if i != first_pin + skip - first_beside and pin_name[i] != own_name and box[i].intersects(reach):
+				var back := _beside_among(net.lines[i], alone, NONE, apart, for_m)
+				for run: Vector2 in back["runs"]:
+					var from := MapStreets.metres_on(line, MapStreets.place_on(net.lines[i], run.x))
+					var to := MapStreets.metres_on(line, MapStreets.place_on(net.lines[i], run.y))
+					best["runs"].append(Vector2(minf(from, to), maxf(from, to)))
 				if back["m"] > best["m"]:
-					best = {"m": back["m"], "name": pin_name[i]}
+					best["m"] = back["m"]
+					best["name"] = pin_name[i]
+		best["runs"].sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
 		return best
 
-	func _beside_among(line: PackedVector2Array, others: Net, skip: int) -> Dictionary:
+	func _beside_among(line: PackedVector2Array, others: Net, skip: int, apart: float, for_m: float) -> Dictionary:
 		var same_way := cos(deg_to_rad(PIN_BESIDE_DEG))
 		var places := MapGeo.resample(line, 5.0)
 		var run := 0.0
-		var best := {"m": 0.0, "name": ""}
+		var walked := 0.0
+		var runs: Array[Vector2] = []
+		var best := {"m": 0.0, "name": "", "runs": runs}
 		for i in range(1, places.size()):
 			var step := places[i].distance_to(places[i - 1])
+			walked += step
 			var way := (places[i] - places[i - 1]) / step
 			var seen := NONE
-			for stretch in others.near(Rect2(places[i], Vector2.ZERO).grow(PIN_APART_M)):
+			for stretch in others.near(Rect2(places[i], Vector2.ZERO).grow(apart)):
 				var other := others.lines[others.line_of[stretch]]
+				if others.line_of[stretch] == skip or (others == beside and beside_name[others.line_of[stretch]] == own_name):
+					continue
 				var nearest := Geometry2D.get_closest_point_to_segment(places[i], others.from[stretch], others.to[stretch])
 				var carries_on := (nearest == other[0] or nearest == other[other.size() - 1]) \
 					and minf(nearest.distance_to(line[0]), nearest.distance_to(line[line.size() - 1])) <= SAME_JOIN_M
-				if places[i].distance_to(nearest) < PIN_APART_M and absf(way.dot((others.to[stretch] - others.from[stretch]).normalized())) > same_way \
-						and others.line_of[stretch] != skip and not carries_on:
+				if places[i].distance_to(nearest) < apart and absf(way.dot((others.to[stretch] - others.from[stretch]).normalized())) > same_way and not carries_on:
 					seen = others.line_of[stretch]
 					break
 			run = run + step if seen != NONE else 0.0
+			if run > for_m:
+				if not runs.is_empty() and runs[runs.size() - 1].y >= walked - step - 0.01:
+					runs[runs.size() - 1].y = walked
+				else:
+					runs.append(Vector2(walked - run, walked))
 			if run > best["m"]:
-				best = {"m": run, "name": beside_name[seen] if others == beside else ""}
+				best["m"] = run
+				best["name"] = beside_name[seen] if others == beside else ""
 		return best
 
-	## Whether a line crosses itself, or comes back within NEAR_M of a part of itself ITSELF_M or more away along it
-	## that goes the same way.
-	func _meets_itself(line: PackedVector2Array) -> bool:
+	## Where a line crosses itself, or comes back within NEAR_M of a part of itself ITSELF_M or more away along it
+	## that goes the same way: the metres along it to the two places, or NONE twice when it does neither.
+	func _meets_itself(line: PackedVector2Array) -> Vector2:
+		var along := PackedFloat32Array([0.0])
+		for i in range(1, line.size()):
+			along.append(along[i - 1] + line[i - 1].distance_to(line[i]))
 		for i in range(1, line.size()):
 			for k in range(i + 2, line.size()):
-				if MapGeo.segment_crossing(line[i - 1], line[i], line[k - 1], line[k]) != null:
-					return true
+				var at: Variant = MapGeo.segment_crossing(line[i - 1], line[i], line[k - 1], line[k])
+				if at != null:
+					return Vector2(along[i - 1] + line[i - 1].distance_to(at), along[k - 1] + line[k - 1].distance_to(at))
 		var places := MapGeo.resample(line, 5.0)
 		var apart := ceili(MapStreetLaying.ITSELF_M / 5.0)
 		for i in range(1, places.size()):
 			for k in range(i + apart, places.size()):
 				if places[i].distance_to(places[k]) < MapStreetLaying.NEAR_M \
 						and absf((places[i] - places[i - 1]).normalized().dot((places[k] - places[k - 1]).normalized())) > cos(deg_to_rad(PIN_BESIDE_DEG)):
-					return true
-		return false
+					return Vector2(i * 5.0, k * 5.0)
+		return Vector2(NONE, NONE)
 
 	## Where a line meets the lines of the net, in order along it, as {own_m, at, line, line_m}: where it crosses
 	## one, and where a point of it lies on one. The line itself is `skip` when it is in the net.
@@ -666,7 +1001,8 @@ class Making:
 
 	## A pin that meets every line at a junction that line has already, or JUNCTION_M or more from all of them:
 	## where it comes nearer, it is bent to go through the junction, from BEND_BACK_M before it to as far after.
-	## Empty, with `why` set, when that cannot be done, or when it then has junctions too near each other itself.
+	## Empty when that cannot be done at some place, or when it then has junctions too near each other itself:
+	## `why` says which, and `bad_places` has the two ends of the stretch where it is.
 	func _on_joins(line: PackedVector2Array, skip: int) -> PackedVector2Array:
 		var spare := MapStreetLaying.JUNCTION_M + MapStreetLaying.SPARE_M
 		var back := MapStreetLaying.BEND_BACK_M
@@ -676,29 +1012,35 @@ class Making:
 				var near := _join_near(crossing["line"], crossing["line_m"], spare)
 				if near != NONE and bent.is_empty():
 					var length := MapGeo.polyline_length(line)
+					var through := MapStreets.place_on(net.lines[crossing["line"]], near)
+					var bend := PackedVector2Array([MapStreets.place_on(line, maxf(crossing["own_m"] - back, 0.0)), through,
+						MapStreets.place_on(line, minf(crossing["own_m"] + back, length))])
+					if not _keeps_out(bend, true):
+						why = "bent to the junction it passes on %s, it would cross the water, a ground, a parkway or a trail" % _name(crossing["line"])
+						bad_places = PackedVector2Array([crossing["at"], crossing["at"]])
+						return PackedVector2Array()
 					if crossing["own_m"] > back:
 						bent = MapStreets.piece_of(line, 0.0, crossing["own_m"] - back)
-					bent.append(MapStreets.place_on(net.lines[crossing["line"]], near))
+					bent.append(through)
 					if length - crossing["own_m"] > back:
 						bent.append_array(MapStreets.piece_of(line, crossing["own_m"] + back, length))
 			if bent.is_empty():
 				break
 			line = bent
-		if line.size() < 2 or MapGeo.polyline_length(line) < PIN_LEAST_M:
-			why = "only %.0f m of it are left between the roads it meets" % (MapGeo.polyline_length(line) if line.size() >= 2 else 0.0)
-			return PackedVector2Array()
-		if not _keeps_out(line, true):
-			why = "bent to the junctions it passes, it would cross the water, a ground, a parkway or a trail"
+		if line.size() < 2:
+			why = "nothing of it is left between the roads it meets"
 			return PackedVector2Array()
 		var crossings := _crossings(line, skip)
 		for k in crossings.size():
 			var near := _join_near(crossings[k]["line"], crossings[k]["line_m"], MapStreetLaying.JUNCTION_M)
 			if near != NONE:
 				why = "it would meet %s %.0f m from another junction there" % [_name(crossings[k]["line"]), absf(near - crossings[k]["line_m"])]
+				bad_places = PackedVector2Array([crossings[k]["at"], crossings[k]["at"]])
 				return PackedVector2Array()
 			var gap: float = crossings[k]["own_m"] - crossings[k - 1]["own_m"] if k > 0 else INF
 			if gap > SAME_JOIN_M and gap < MapStreetLaying.JUNCTION_M:
 				why = "it would meet %s and %s %.0f m apart" % [_name(crossings[k - 1]["line"]), _name(crossings[k]["line"]), gap]
+				bad_places = PackedVector2Array([crossings[k - 1]["at"], crossings[k]["at"]])
 				return PackedVector2Array()
 		return line
 
@@ -936,11 +1278,7 @@ class Making:
 	## How far a block is beyond what it may be with these heights at its ends, in metres: the rise it has more than
 	## its slope allows, and how much farther than CUT_M less CUT_SPARE_M it is above or below the ground.
 	func _beyond(block: int, from_h: float, to_h: float) -> float:
-		var under := _ground_under(block)
-		var off := 0.0
-		for step in under.size():
-			off = maxf(off, absf(lerpf(from_h, to_h, float(step) / (under.size() - 1)) - under[step]))
-		return maxf(absf(to_h - from_h) - _cap(block) / 100.0 * _length(block), 0.0) + maxf(off - CUT_M + CUT_SPARE_M, 0.0)
+		return MapStreets.beyond_of(PackedVector2Array([Vector2(0.0, from_h), Vector2(_length(block), to_h)]), _ground_under(block), _cap(block))
 
 	## A join with a road is at the road's height. Any other is at the ground's. Where a block is then beyond what
 	## it may be, its ends that are no joins with a road are tried HEIGHT_STEP_M at a time up to SHIFT_M above and
@@ -980,13 +1318,19 @@ class Making:
 			if not changed:
 				break
 
-	## Takes out the blocks that rise more than they may, or are too far above or below the ground. True when it took any.
+	## Takes out the blocks that rise more than they may, or are too far above or below the ground, and that no
+	## change of slope between their joins brings within those limits. True when it took any.
 	func _drop_steep() -> bool:
 		var dropped := false
+		profiles.clear()
 		for block in block_line.size():
 			var from_h := node_height[_first(block)]
 			var to_h := node_height[_last(block)]
 			if _beyond(block, from_h, to_h) <= 0.0:
+				continue
+			var profile := MapStreets.profile_over(_ground_under(block), _length(block), from_h, to_h, _cap(block))
+			if not profile.is_empty():
+				profiles[Vector3i(block_line[block], block_from[block], block_to[block])] = profile
 				continue
 			dropped = true
 			var pct := absf(to_h - from_h) / _length(block) * 100.0
@@ -1011,7 +1355,7 @@ class Making:
 		var i := block_line[block]
 		for k in range(block_from[block], block_to[block]):
 			alive[i][k] = 0
-		var entry := {"id": StringName("out:%s:%d" % [area[i], blocks_out]), "name": pin_name[i], "area": area[i], "what": &"block", "why": why,
+		var entry := {"id": StringName("out:%s:%d" % [area[i], blocks_out]), "name": pin_name[i] if kind[i] == PIN else "", "area": area[i], "what": &"block", "why": why,
 			"line": points[i].slice(stop_point[i][block_from[block]], stop_point[i][block_to[block]] + 1), "length_m": _length(block),
 			"ends": Vector2i(_first(block), _last(block))}
 		if pct >= 0.0:
@@ -1033,7 +1377,7 @@ class Making:
 				var street := Street.new()
 				street.kind = &"local"
 				street.area = area[i]
-				street.name = pin_name[i]
+				street.name = pin_name[i] if kind[i] == PIN else ""
 				if kind[i] == PIN:
 					count[pin_id[i]] = count.get(pin_id[i], 0) + 1
 					street.id = pin_id[i] if count[pin_id[i]] == 1 else StringName("%s:%d" % [pin_id[i], count[pin_id[i]]])
@@ -1047,9 +1391,19 @@ class Making:
 			var street: Street = out.streets[out.streets.size() - 1]
 			var start := stop_m[i][block_from[block]]
 			var run_from := MapGeo.polyline_length(street.line)
+			# Its heights: one slope from join to join, or the slopes of its profile, with a point where they change.
+			var profile: PackedVector2Array = profiles.get(Vector3i(i, block_from[block], block_to[block]),
+				PackedVector2Array([Vector2(0.0, node_height[_first(block)]), Vector2(_length(block), node_height[_last(block)])]))
+			var knot := 1
 			for k in range(stop_point[i][block_from[block]] + 1, stop_point[i][block_to[block]] + 1):
+				var metres := points_m[i][k] - start
+				while knot < profile.size() - 1 and profile[knot].x <= metres + 0.01:
+					if profile[knot].x < metres - 0.01:
+						street.line.append(_place(i, start + profile[knot].x))
+						street.heights.append(profile[knot].y)
+					knot += 1
 				street.line.append(points[i][k])
-				street.heights.append(lerpf(node_height[_first(block)], node_height[_last(block)], (points_m[i][k] - start) / _length(block)))
+				street.heights.append(lerpf(profile[knot - 1].y, profile[knot].y, clampf((metres - profile[knot - 1].x) / (profile[knot].x - profile[knot - 1].x), 0.0, 1.0)))
 			street.heights[street.heights.size() - 1] = node_height[_last(block)]
 			if is_join[_last(block)] == 1:
 				at_node[_last(block)].append([out.streets.size() - 1, run_from + _length(block)])
