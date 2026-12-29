@@ -1077,16 +1077,25 @@ func _commit(parent: int, parent_m: float, sides: int, one: Half, other: Half) -
 	# The free ends it passed just ahead of.
 	for drop: Dictionary in one.drops + other.drops:
 		_drop_tail(drop["line"], drop["which"])
-	# What it met on its way.
+	# What it met on its way. A line that lost its tail just now, or had an end moved, is measured from its new
+	# start: where it was met is found on it again.
+	var changed := {}
+	for drop: Dictionary in one.drops + other.drops:
+		changed[drop["line"]] = true
 	for entry in met:
 		var own_m: float = metres[now_at[entry["point"]]]
 		var its: int = entry["line"]
+		var its_m: float = entry["m"]
+		if changed.has(its) and entry["how"] != THEIRS:
+			its_m = _metres_at(its, entry["at"]) if not entry.has("which") else 0.0 if entry["which"] == 1 else _length(its)
+		if entry["how"] == THEIRS:
+			changed[its] = true
 		match entry["how"]:
 			CROSSES:
-				_add_join(its, entry["m"], entry["at"], 3)
+				_add_join(its, its_m, entry["at"], 3)
 				_add_join(index, own_m, entry["at"], 3)
 			ENDS:
-				_add_join(its, entry["m"], entry["at"], 3 if entry.has("which") else entry["side"])
+				_add_join(its, its_m, entry["at"], 3 if entry.has("which") else entry["side"])
 				_add_join(index, own_m, entry["at"], 3)
 				if entry.has("which"):
 					free[its] &= ~int(entry["which"])
@@ -1094,6 +1103,18 @@ func _commit(parent: int, parent_m: float, sides: int, one: Half, other: Half) -
 				_move_end(its, entry["which"], entry["at"], entry["m"])
 				_add_join(its, 0.0 if entry["which"] == 1 else _length(its), entry["at"], 3)
 				_add_join(index, own_m, entry["at"], entry["side"])
+
+## How far along a line the place of it nearest to `at` is.
+func _metres_at(index: int, at: Vector2) -> float:
+	var points := lines[index]
+	var best := 0.0
+	var least := INF
+	for i in range(1, points.size()):
+		var on := Geometry2D.get_closest_point_to_segment(at, points[i - 1], points[i])
+		if at.distance_to(on) < least:
+			least = at.distance_to(on)
+			best = along[index][i - 1] + points[i - 1].distance_to(on)
+	return best
 
 ## Files a free end of a line by the cell it lies in.
 func _file_end(index: int, which: int) -> void:
