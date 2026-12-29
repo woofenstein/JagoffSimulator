@@ -306,6 +306,20 @@ func _on_keep_out(p: Vector2) -> bool:
 			return true
 	return false
 
+## Whether an open line to keep out of lies within `reach` of `p`.
+func _is_by_a_bar(p: Vector2, reach: float) -> bool:
+	for stretch in _near(Rect2(p, Vector2.ZERO).grow(reach)):
+		if line_of[stretch] == BAR and p.distance_to(Geometry2D.get_closest_point_to_segment(p, from[stretch], to[stretch])) < reach:
+			return true
+	return false
+
+## How far along a half, no farther than `metres`, it is still half of KEEP_CLEAR_M from every open line to
+## keep out of: looked for a metre at a time back from there.
+func _clear_of_bars(half: Half, metres: float) -> float:
+	while metres > 0.0 and _is_by_a_bar(half.place(metres), KEEP_CLEAR_M / 2.0):
+		metres = maxf(metres - 1.0, 0.0)
+	return metres
+
 ## Whether nothing that must be kept out of lies between `p` and a place `at` on a line ahead. A line up to
 ## ALONG_M inside the edge of a ground is the road along that edge, and is open.
 func _open_to(p: Vector2, at: Vector2) -> bool:
@@ -616,7 +630,14 @@ func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 			left = carried["line"]
 			continue
 		if barred_m < INF and barred_m - KEEP_CLEAR_M <= minf(STEP_M, out_m):
-			return _end_free(half, walked + maxf(barred_m - KEEP_CLEAR_M, 0.0), last_m, way, p + way * maxf(barred_m - KEEP_CLEAR_M, 0.0))
+			# Coming slantwise to an open line it must keep out of, it would be right beside that line there: it
+			# ends where it is still half as far from it.
+			var stop := maxf(barred_m - KEEP_CLEAR_M, 0.0)
+			while stop > 0.0 and _is_by_a_bar(p + way * stop, KEEP_CLEAR_M / 2.0):
+				stop = maxf(stop - 1.0, 0.0)
+			if _is_by_a_bar(p + way * stop, KEEP_CLEAR_M / 2.0):
+				return _end_free(half, _clear_of_bars(half, walked), last_m, way)
+			return _end_free(half, walked + stop, last_m, way, p + way * stop)
 		if out_m < INF:
 			# It may go a little farther to end on a road or a street just outside.
 			var ahead := _first_crossing(leaves, leaves + way * EDGE_REACH_M, 0.0, false)
