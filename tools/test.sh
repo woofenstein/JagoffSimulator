@@ -120,12 +120,16 @@ total_of() {
 run_in_parts() {
 	local dirs=() names=() loads=() counts=()
 	local dir script name weight i lightest first status failed=0
-	local log ran tests asserts why
+	local log ran tests asserts why others
 	local all_scripts=0 all_tests=0 all_asserts=0
 
 	# The same dirs GUT would take from its config, so that no script is left out.
 	for dir in $(grep '"dirs"' game/.gutconfig.json | grep -oE 'res://[^"]+'); do
 		dirs+=("game/${dir#res://}")
+		if [ ! -d "game/${dir#res://}" ]; then
+			echo "error: the test dir $dir in game/.gutconfig.json does not exist" >&2
+			return 1
+		fi
 	done
 	if [ ${#dirs[@]} -eq 0 ]; then
 		echo "error: no test dirs found in game/.gutconfig.json" >&2
@@ -164,6 +168,11 @@ run_in_parts() {
 	)
 
 	# Not local: the EXIT trap reads them after this has returned.
+	if [[ "${counts[*]}" != *[1-9]* ]]; then
+		echo "error: no test scripts found in ${dirs[*]}" >&2
+		return 1
+	fi
+
 	work="$(mktemp -d)"
 	pids=()
 	trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$work"' EXIT
@@ -200,7 +209,9 @@ run_in_parts() {
 			cat "$log"
 			[ -n "$why" ] && echo "$why" >&2
 		fi
-		echo "part $((i + 1)) of $jobs: $([ "$status" -eq 0 ] && echo passed || echo FAILED): ${ran:-no} scripts of ${counts[i]}, ${tests:-no} tests, ${asserts:-no} asserts"
+		# The other counts GUT gives only when there are some.
+		others="$(sed -nE '/^Totals/,$ s/^(Errors|Warnings|Deprecated|Risky\/Pending|Orphans) +([0-9]+)\r?$/, \2 \1/p' "$log" | tr -d '\n')"
+		echo "part $((i + 1)) of $jobs: $([ "$status" -eq 0 ] && echo passed || echo FAILED): ${ran:-no} scripts of ${counts[i]}, ${tests:-no} tests, ${asserts:-no} asserts$others"
 		all_scripts=$((all_scripts + ${ran:-0}))
 		all_tests=$((all_tests + ${tests:-0}))
 		all_asserts=$((all_asserts + ${asserts:-0}))
