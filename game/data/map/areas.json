@@ -7,7 +7,7 @@
 	{"id": "lawrenceville", "name": "Lawrenceville", "level": "full", "members": ["nb:Central Lawrenceville", "nb:Lower Lawrenceville", "nb:Upper Lawrenceville"], "centre": "lawrenceville_centre", "main_street": "butler_st"},
 	{"id": "squirrel_hill", "name": "Squirrel Hill", "level": "full", "members": ["nb:Squirrel Hill South", "nb:Squirrel Hill North"], "centre": "squirrel_hill_centre", "main_street": "murray_ave"},
 	{"id": "shadyside", "name": "Shadyside", "level": "full", "members": ["nb:Shadyside"], "centre": "shadyside_centre", "main_street": "walnut_st"},
-	{"id": "bloomfield", "name": "Bloomfield", "level": "full", "members": ["nb:Bloomfield"], "centre": "bloomfield_centre", "main_street": "liberty_ave"},
+	{"id": "bloomfield", "name": "Bloomfield", "level": "full", "members": ["nb:Bloomfield"], "centre": "bloomfield_centre", "main_street": "liberty_ave", "streets": {"bearing_deg": 7}},
 	{"id": "east_liberty", "name": "East Liberty", "level": "full", "members": ["nb:East Liberty"], "centre": "east_liberty_centre", "main_street": "penn_ave"},
 	{"id": "mount_washington", "name": "Mount Washington", "level": "full", "members": ["nb:Mount Washington"], "centre": "mount_washington_centre", "main_street": "grandview_ave"},
 	{"id": "mexican_war_streets", "name": "Mexican War Streets", "level": "full", "members": ["nb:Central Northside"], "centre": "mexican_war_streets_centre", "main_street": "north_ave"},
