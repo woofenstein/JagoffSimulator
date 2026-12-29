@@ -107,19 +107,18 @@ func _assert_keeps_its_shape(real: PackedVector2Array, game: PackedVector2Array,
 			crossings += int(MapGeo.segment_crossing(game[i - 1], game[i], game[j - 1], game[j]) != null)
 	assert_eq(crossings, 0, "%s does not cross itself" % what)
 
+## Every ground of the map file, from the reference or drawn by hand, and one more on a bank.
 func test_the_grounds_of_the_real_map_keep_their_shape() -> void:
 	var ref := MapReference.load_from("res://data/map/reference")
 	var data := MapData.load_from("res://data/map", ref)
 	assert_eq(data.errors, PackedStringArray())
-	data.grounds = []
-	for row: StringName in [&"lm:highland-park", &"lm:highland-park-reservoir", &"lm:allegheny-cemetery", &"lm:west-park", &"lm:east-park"]:
-		data.grounds.append({"id": row, "name": str(row), "kind": &"park", "ref": row, "outline_real": PackedVector2Array()})
+	assert_gt(data.grounds.size(), 0, "grounds of the map file")
 	var bank_park := _park_where_the_river_is_pushed_widest(data, ref)
 	if bank_park.is_empty():
 		return
 	data.grounds.append({"id": &"bank_park", "name": "Bank Park", "kind": &"park", "ref": &"", "outline_real": bank_park})
 	var map := MapBuild.build_from(data, ref, false)
-	assert_eq(map.grounds_game.size(), 6)
+	assert_eq(map.grounds_game.size(), data.grounds.size())
 	for ground in data.grounds:
 		_assert_keeps_its_shape(ref.line_real(ground["ref"]) if ground["ref"] != &"" else ground["outline_real"],
 			map.grounds_game[ground["id"]], ground["name"])

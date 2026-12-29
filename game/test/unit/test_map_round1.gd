@@ -603,9 +603,19 @@ func _assert_is_a_short_ramp_drawn_by_hand(road: Dictionary) -> void:
 		on_a_parkway = on_a_parkway or (other["kind"] == &"parkway" and MapGeo.distance_to_polyline(points[points.size() - 1], other["points_real"]) < 1.0)
 	assert_true(on_a_parkway, "%s: its last point is on a parkway's line" % id)
 
+## A road whose source begins with a row is drawn by hand for no more than this, in real metres, whatever its source says.
+const BY_HAND_MOST_M := 100.0
+## But for these, each with the most metres it may have by hand, and why the rows do not hold them.
+const BY_HAND_OVER: Dictionary = {
+	&"highland_park_bridge": 340.0,    # on to its ramps at Route 28, and ramps have no rows
+	&"homestead_bridge": 130.0,    # on to E 8th Avenue by West Street, which has no row
+	&"mount_pleasant_rd": 724.0,    # by Williams Road, in a township whose roads the reference does not hold
+	&"great_allegheny_passage_south": 7076.0,    # by the Youghiogheny, before the trail's row begins: the owner's round 1 note 7
+}
+
 ## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
-## row's, or another row's that the source names. What was drawn by hand is said in metres, and no more than that is
-## off the rows.
+## row's, or another row's that the source names. What was drawn by hand is said in metres, no more than that is off
+## the rows, and it is no more than BY_HAND_MOST_M but for the roads of BY_HAND_OVER.
 func test_every_road_names_its_reference_line() -> void:
 	if not _is_loaded():
 		return
@@ -614,6 +624,7 @@ func test_every_road_names_its_reference_line() -> void:
 	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
 	var by_hand_roads := 0
 	var by_hand_trails := 0
+	var by_hand_over := 0
 	for road in _built.data.roads:
 		var source: String = road["source"]
 		var lines: Array[PackedVector2Array] = []
@@ -644,8 +655,11 @@ func test_every_road_names_its_reference_line() -> void:
 			if not is_on:
 				off += points[i].distance_to(points[i + 1])
 		assert_almost_eq(off, allowed, 1.5, "%s: metres of its line that are not on the rows it names: %s" % [road["id"], source])
+		by_hand_over += int(BY_HAND_OVER.has(road["id"]))
+		assert_lte(off, BY_HAND_OVER.get(road["id"], BY_HAND_MOST_M) + 1.5, "%s: metres drawn by hand, and the most it may have" % road["id"])
 	assert_eq(by_hand_roads, HAND_ROADS.size(), "roads of the list of those drawn by hand that are in the map")
 	assert_eq(by_hand_trails, HAND_TRAILS.size(), "trails of the list of those drawn by hand along a bank that are in the map")
+	assert_eq(by_hand_over, BY_HAND_OVER.size(), "roads of the list of those with more by hand than others that are in the map")
 
 func test_every_live_check_passes_or_is_a_listed_exception() -> void:
 	if not _is_loaded():
