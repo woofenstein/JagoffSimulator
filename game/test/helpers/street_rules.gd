@@ -6,6 +6,11 @@ extends RefCounted
 ##   - Junctions: no two junctions on one line are nearer than JUNCTION_M, when a street has part in either.
 ##   - Free ends: a street's end that meets nothing is FREE_END_M or more from the street's last junction.
 ##   - Loose: every street can be reached from a seed by way of junctions.
+##   - Stopped short: no free end stops just short of a line ahead, or of another free end.
+##   - Kept out: no street crosses a line of `keep_out`, or goes more than ALONG_M into a closed ring of it.
+##   - Itself: no street crosses itself or runs beside itself, and every street has two points and a length.
+## Lines that continue each other end to end (a road in two entries, a street carried on by another) are one
+## line to run beside.
 
 const NEAR_M := 30.0
 const NEAR_FOR_M := 40.0
@@ -17,6 +22,8 @@ const FREE_END_M := 40.0
 ## kept out of lies between.
 const SHORT_OF_M := 25.0
 const ALONG_M := 4.0
+## Two parts of one street run beside each other only when they are this far apart along it.
+const ITSELF_M := 60.0
 ## An end this near a line is on it.
 const TOUCH_M := 0.05
 ## Junctions this near each other on a line are one: a crossing of three lines, or a street carried on by another.
@@ -40,14 +47,21 @@ var _starts_m := PackedFloat32Array()
 var _cells: Dictionary = {}
 var _met: Array[Array] = []        # for each line, [metres along, the other line] for each meeting
 var _by_street: Array[PackedByteArray] = []    # for each junction of `junctions`, 1 when a street has part in it
+var _chain := PackedInt32Array()    # for each line, the first of the lines that continue each other end to end
+var _broken := PackedStringArray()  # streets that are no line
 
 func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Array], kept_out: Array[PackedVector2Array] = []) -> void:
 	streets = laid
 	seeds = there_before
 	keep_out = kept_out
 	_lines = seeds + streets
+	for i in range(seeds.size(), _lines.size()):
+		if _lines[i].size() < 2 or MapGeo.polyline_length(_lines[i]) < SAME_PLACE_M:
+			_broken.append("%s is no line: %d points, %.1f m" % [_name(i), _lines[i].size(), MapGeo.polyline_length(_lines[i])])
+			_lines[i] = PackedVector2Array()
 	for i in _lines.size():
 		_met.append([])
+		_chain.append(i)
 		var walked := 0.0
 		for k in range(1, _lines[i].size()):
 			var stretch := _from.size()
@@ -61,6 +75,7 @@ func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Arr
 					_cells[cell] = PackedInt32Array()
 				_cells[cell].append(stretch)
 	_find_meetings()
+	_find_chains()
 	for i in _lines.size():
 		_met[i].sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		var places := PackedFloat32Array()
@@ -77,13 +92,13 @@ func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Arr
 
 ## Every fault found, in words. Empty when the streets keep all the rules.
 func faults() -> PackedStringArray:
-	return beside() + close_junctions() + short_ends() + stopped_short() + loose()
+	return beside() + close_junctions() + short_ends() + stopped_short() + loose() + kept_out() + itself()
 
 func beside() -> PackedStringArray:
 	var out := PackedStringArray()
 	var same_way := cos(deg_to_rad(SAME_WAY_DEG))
 	for i in range(seeds.size(), _lines.size()):
-		var runs := {}    # the other line -> [metres along where the run began, where it was last seen]
+		var runs := {}    # the other line, by its chain -> [metres along where the run began, where it was last seen]
 		var walked := 0.0
 		for k in range(1, _lines[i].size()):
 			var a := _lines[i][k - 1]
@@ -98,8 +113,8 @@ func beside() -> PackedStringArray:
 				var seen := {}
 				for stretch in _near(Rect2(p, Vector2.ZERO).grow(NEAR_M)):
 					var other := _line_of[stretch]
-					if other == i or seen.has(other):
-						continue
+					if _chain[other] == _chain[i] or seen.has(_chain[other]):
+						continue    # its own continuation is for itself()
 					var nearest := Geometry2D.get_closest_point_to_segment(p, _from[stretch], _to[stretch])
 					if p.distance_to(nearest) >= NEAR_M:
 						continue
@@ -109,7 +124,7 @@ func beside() -> PackedStringArray:
 					var over := WAY_OVER_M if other < seeds.size() else 0.5
 					var its_way := (_place(other, metres + over) - _place(other, metres - over)).normalized()
 					if absf(way.dot(its_way)) > same_way:
-						seen[other] = true
+						seen[_chain[other]] = true
 				for other: int in seen:
 					if runs.has(other) and walked + along - runs[other][1] <= 2.0 * EVERY_M:
 						runs[other][1] = walked + along
@@ -142,6 +157,78 @@ func short_ends() -> PackedStringArray:
 		var last := length - places[places.size() - 1]
 		if last > SAME_PLACE_M and last < FREE_END_M:
 			out.append("%s has a free end %.1f m from its last junction (%s)" % [_name(i), last, _lines[i][_lines[i].size() - 1]])
+	return out
+
+## Streets that cross a line they had to keep out of, or go more than ALONG_M into a closed ring.
+func kept_out() -> PackedStringArray:
+	var out := PackedStringArray()
+	for n in keep_out.size():
+		var bar := keep_out[n]
+		var ring: MapGeo.Ring = MapGeo.Ring.new(bar) if bar.size() > 3 and bar[0] == bar[bar.size() - 1] else null
+		var crossed := {}
+		for k in range(1, bar.size()):
+			for stretch in _near(Rect2(bar[k - 1], Vector2.ZERO).expand(bar[k])):
+				var i := _line_of[stretch]
+				if i < seeds.size() or crossed.has(i):
+					continue
+				var crossing: Variant = Geometry2D.segment_intersects_segment(_from[stretch], _to[stretch], bar[k - 1], bar[k])
+				if crossing == null:
+					continue
+				if ring == null:
+					crossed[i] = true
+					out.append("%s crosses line %d that it must keep out of (%s)" % [_name(i), n, (crossing as Vector2).round()])
+		if ring == null:
+			continue
+		for i in range(seeds.size(), _lines.size()):
+			if _lines[i].is_empty() or not Rect2(_lines[i][0], Vector2.ZERO).expand(_lines[i][_lines[i].size() - 1]).grow(MapGeo.polyline_length(_lines[i])).intersects(ring.box):
+				continue
+			for p in MapGeo.resample(_lines[i], EVERY_M):
+				if ring.has(p) and MapGeo.distance_to_polyline(p, bar) > ALONG_M + TOUCH_M:
+					out.append("%s is %.1f m inside ring %d that it must keep out of (%s)" % [_name(i), MapGeo.distance_to_polyline(p, bar), n, p.round()])
+					break
+	return out
+
+## Streets that are no line, that cross themselves, or that run beside themselves: within NEAR_M of a part of
+## themselves ITSELF_M or more away along the street, the same way, for more than NEAR_FOR_M.
+func itself() -> PackedStringArray:
+	var out := _broken.duplicate()
+	var same_way := cos(deg_to_rad(SAME_WAY_DEG))
+	for i in range(seeds.size(), _lines.size()):
+		var line := _lines[i]
+		if line.is_empty():
+			continue
+		var starts := PackedFloat32Array([0.0])
+		for k in range(1, line.size()):
+			starts.append(starts[k - 1] + line[k - 1].distance_to(line[k]))
+		var crosses := false
+		for k in range(1, line.size()):
+			for j in range(k + 2, line.size()):
+				var crossing: Variant = Geometry2D.segment_intersects_segment(line[k - 1], line[k], line[j - 1], line[j])
+				if crossing != null and not crosses:
+					crosses = true
+					out.append("%s crosses itself at %.0f and %.0f m (%s)" % [_name(i), starts[k - 1] + line[k - 1].distance_to(crossing), starts[j - 1] + line[j - 1].distance_to(crossing), (crossing as Vector2).round()])
+		var run_from := -1.0
+		var run_to := -1.0
+		var walked := 0.0
+		for p in MapGeo.resample(line, EVERY_M):
+			var is_beside := false
+			for stretch in _near(Rect2(p, Vector2.ZERO).grow(NEAR_M)):
+				if _line_of[stretch] != i or is_beside:
+					continue
+				var nearest := Geometry2D.get_closest_point_to_segment(p, _from[stretch], _to[stretch])
+				var metres := _starts_m[stretch] + _from[stretch].distance_to(nearest)
+				if p.distance_to(nearest) < NEAR_M and absf(metres - walked) >= ITSELF_M:
+					var way := (_place(i, walked + 0.5) - _place(i, walked - 0.5)).normalized()
+					is_beside = absf(way.dot((_to[stretch] - _from[stretch]).normalized())) > same_way
+			if is_beside:
+				run_from = walked if run_from < 0.0 else run_from
+				run_to = walked
+			if (not is_beside and walked - run_to > 2.0 * EVERY_M) or walked + EVERY_M > starts[starts.size() - 1]:
+				if run_from >= 0.0 and run_to - run_from > NEAR_FOR_M:
+					out.append("%s runs beside itself for %.0f m, from %.0f m along (%s)" % [_name(i), run_to - run_from, run_from, _at(i, run_from)])
+					break
+				run_from = -1.0
+			walked += EVERY_M
 	return out
 
 ## Streets whose free end stops just short of a line straight ahead.
@@ -230,7 +317,7 @@ func loose() -> PackedStringArray:
 				open.append(meeting[1])
 	var out := PackedStringArray()
 	for i in range(seeds.size(), _lines.size()):
-		if reached[i] == 0:
+		if reached[i] == 0 and not _lines[i].is_empty():
 			out.append("%s cannot be reached from a seed (%s)" % [_name(i), _lines[i][0]])
 	return out
 
@@ -269,6 +356,8 @@ func _find_meetings() -> void:
 					_meet(a, crossing, b, crossing)
 	# An end that lies on another line, where rounding may hide the crossing.
 	for i in _lines.size():
+		if _lines[i].is_empty():
+			continue
 		for end: Vector2 in [_lines[i][0], _lines[i][_lines[i].size() - 1]]:
 			for stretch in _near(Rect2(end, Vector2.ZERO).grow(TOUCH_M)):
 				if _line_of[stretch] == i:
@@ -277,6 +366,31 @@ func _find_meetings() -> void:
 				if end.distance_to(nearest) <= TOUCH_M:
 					_met[i].append([0.0 if end == _lines[i][0] else MapGeo.polyline_length(_lines[i]), _line_of[stretch]])
 					_met[_line_of[stretch]].append([_starts_m[stretch] + _from[stretch].distance_to(nearest), i])
+
+## Lines that continue each other: an end of one within SAME_PLACE_M of an end of another, the one going on the
+## way the other came to within SAME_WAY_DEG.
+func _find_chains() -> void:
+	var ends := {}    # cell -> [line, its end, the way out of the line there]
+	var same_way := cos(deg_to_rad(SAME_WAY_DEG))
+	for i in _lines.size():
+		if _lines[i].is_empty():
+			continue
+		var length := MapGeo.polyline_length(_lines[i])
+		for at_start: bool in [true, false]:
+			var end := _lines[i][0] if at_start else _lines[i][_lines[i].size() - 1]
+			var out := (end - _place(i, minf(WAY_OVER_M, length) if at_start else maxf(length - WAY_OVER_M, 0.0))).normalized()
+			for cell in _cells_over(Rect2(end, Vector2.ZERO).grow(SAME_PLACE_M)):
+				for other: Array in ends.get(cell, []):
+					if other[0] != i and end.distance_to(other[1]) <= SAME_PLACE_M and _chain[other[0]] != _chain[i] \
+							and out.dot(other[2]) < -same_way:
+						var old := _chain[i]
+						for n in _chain.size():
+							if _chain[n] == old:
+								_chain[n] = _chain[other[0]]
+			var home := Vector2i(floori(end.x / CELL_M), floori(end.y / CELL_M))
+			if not ends.has(home):
+				ends[home] = []
+			ends[home].append([i, end, out])
 
 func _meet(a: int, at_a: Vector2, b: int, at_b: Vector2) -> void:
 	_met[_line_of[a]].append([_starts_m[a] + _from[a].distance_to(at_a), _line_of[b]])

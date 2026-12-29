@@ -539,6 +539,92 @@ func test_the_rules_take_a_jog_in_a_road_for_no_line_to_run_beside() -> void:
 	var pair: Array[PackedVector2Array] = [first, second]
 	assert_eq(Rules.new(pair, [road]).beside().size(), 2, "each of the two is found beside the other")
 
+func _one(points: Array) -> Array[PackedVector2Array]:
+	return [PackedVector2Array(points)]
+
+func test_the_rules_find_junctions_too_near_each_other_short_free_ends_and_loose_streets() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var near: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, -100.0)]),
+		PackedVector2Array([Vector2(20.0, 0.0), Vector2(20.0, 100.0)]),
+	]
+	var found := Rules.new(near, [road]).close_junctions()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "seed 0 has junctions 20.0 m apart")
+	near[1] = PackedVector2Array([Vector2(26.0, 0.0), Vector2(26.0, 100.0)])
+	assert_eq(Rules.new(near, [road]).close_junctions().size(), 0, "26 m apart is far enough")
+	# A street that crosses the road and stops 30 m beyond it.
+	found = Rules.new(_one([Vector2(0.0, -100.0), Vector2(0.0, 30.0)]), [road]).short_ends()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 has a free end 30.0 m from its last junction")
+	assert_eq(Rules.new(_one([Vector2(0.0, -100.0), Vector2(0.0, 41.0)]), [road]).short_ends().size(), 0, "41 m is long enough")
+	# A street that touches nothing, and one that hangs on it.
+	var apart: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0.0, -200.0), Vector2(200.0, -200.0)]),
+		PackedVector2Array([Vector2(100.0, -200.0), Vector2(100.0, -300.0)]),
+		PackedVector2Array([Vector2(-100.0, 0.0), Vector2(-100.0, -100.0)]),
+	]
+	found = Rules.new(apart, [road]).loose()
+	assert_eq(found.size(), 2, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 2 else "", "street 0 cannot be reached from a seed")
+
+func test_the_rules_find_a_street_that_crosses_or_enters_what_it_must_keep_out_of() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var street := _one([Vector2(0.0, 0.0), Vector2(0.0, -100.0)])
+	var fence: Array[PackedVector2Array] = [_straight(Vector2(0.0, -50.0), 90.0, 200.0)]
+	var found := Rules.new(street, [road], fence).kept_out()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 crosses line 0 that it must keep out of")
+	assert_string_contains(", ".join(Rules.new(street, [road], fence).faults()), "crosses line 0")
+	fence = [_straight(Vector2(0.0, -110.0), 90.0, 200.0)]
+	assert_eq(Rules.new(street, [road], fence).kept_out().size(), 0, "the line lies beyond the street's end")
+	# A closed ring: 4 m in is the road along its edge, 5 m in is not.
+	var park: Array[PackedVector2Array] = [_box(Vector2(0.0, -196.0), Vector2(200.0, 200.0))]
+	assert_eq(Rules.new(street, [road], park).kept_out().size(), 0, "4 m inside the ring's edge")
+	park = [_box(Vector2(0.0, -195.0), Vector2(200.0, 200.0))]
+	found = Rules.new(street, [road], park).kept_out()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 is 5.0 m inside ring 0")
+
+func test_the_rules_find_a_street_that_crosses_itself_runs_beside_itself_or_is_no_line() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var loop := _one([Vector2(0.0, 0.0), Vector2(0.0, -200.0), Vector2(100.0, -200.0), Vector2(100.0, -100.0), Vector2(-100.0, -100.0)])
+	var found := Rules.new(loop, [road]).itself()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 crosses itself at 100 and 500 m")
+	assert_string_contains(", ".join(Rules.new(loop, [road]).faults()), "crosses itself")
+	# A hairpin: out for 150 m and back 20 m beside itself.
+	var hairpin := _one([Vector2(0.0, 0.0), Vector2(0.0, -150.0), Vector2(20.0, -150.0), Vector2(20.0, -40.0)])
+	found = Rules.new(hairpin, [road]).itself()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 runs beside itself")
+	# A corner of 90 degrees, and a wide turn back 60 m away, are neither.
+	assert_eq(Rules.new(_one([Vector2(0.0, 0.0), Vector2(0.0, -150.0), Vector2(150.0, -150.0)]), [road]).itself().size(), 0)
+	assert_eq(Rules.new(_one([Vector2(0.0, 0.0), Vector2(0.0, -150.0), Vector2(60.0, -150.0), Vector2(60.0, -40.0)]), [road]).itself().size(), 0)
+	# A street of one point, of none, and of two points at one place.
+	var broken: Array[PackedVector2Array] = [PackedVector2Array([Vector2(5.0, 5.0)]), PackedVector2Array(), PackedVector2Array([Vector2(9.0, 0.0), Vector2(9.0, 0.0)])]
+	found = Rules.new(broken, [road]).faults()
+	assert_eq(found.size(), 3, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 3 else "", "street 0 is no line: 1 points")
+
+func test_the_rules_measure_a_run_beside_lines_that_continue_each_other_as_one() -> void:
+	# A road in two entries that meet end to end at x = 0. A street 20 m beside it, 30 m along each: 60 m in all.
+	var west := PackedVector2Array([Vector2(-300.0, 0.0), Vector2(0.0, 0.0)])
+	var east := PackedVector2Array([Vector2(0.0, 0.0), Vector2(300.0, 0.0)])
+	var cross := PackedVector2Array([Vector2(-22.0, -200.0), Vector2(-22.0, 200.0)])
+	var street := _one([Vector2(-22.0, -25.0), Vector2(38.0, -25.0)])
+	var found := Rules.new(street, [west, east, cross]).beside()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 runs beside seed 0 for")
+	# Two roads that do not meet end to end are two lines: under 40 m beside each is no fault.
+	east = PackedVector2Array([Vector2(0.0, 10.0), Vector2(300.0, 10.0)])
+	found = Rules.new(street, [west, east, cross]).beside()
+	assert_eq(found.size(), 0, ", ".join(found))
+	# Nor are two that meet end to end at a right angle.
+	east = PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, 300.0)])
+	found = Rules.new(street, [west, east, cross]).beside()
+	assert_eq(found.size(), 0, ", ".join(found))
+
 func test_the_rules_find_two_free_ends_a_few_metres_apart() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)
 	var other := _straight(Vector2(0.0, -200.0), 90.0)
