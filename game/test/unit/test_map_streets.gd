@@ -591,6 +591,68 @@ func test_a_road_that_ends_just_past_the_road_it_crosses_makes_one_junction_ther
 		_assert_no_faults(streets, seeds, what)
 		assert_gt(_length(streets), 0.5 * _whole(800.0 * 600.0, FULL), "%s: the ground is filled" % what)
 
+func test_a_road_that_ends_beside_one_road_just_past_its_junction_with_another_joins_the_road_it_ends_beside() -> void:
+	# The main road, a road that crosses it at right angles and goes on north, and a short road that leaves that one
+	# 20 m before a third road and stops 8 m short of it. Its end is near the third road, which it never crossed:
+	# the two join there, though the short road has a junction 12 m back.
+	var main := _straight(Vector2.ZERO, 90.0)
+	var north := PackedVector2Array([Vector2(0.0, 200.0), Vector2(0.0, -250.0)])
+	var third := PackedVector2Array([Vector2(20.0, -250.0), Vector2(20.0, 250.0)])
+	var short := PackedVector2Array([Vector2(-200.0, -100.0), Vector2(0.0, -100.0), Vector2(12.0, -100.0)])
+	var seeds: Array[PackedVector2Array] = [main, north, third, short]
+	var laying := MapStreetLaying.new(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+	assert_eq(laying.free[3] & 2, 0, "the short road's east end is no free end")
+	var on_third := false
+	for at in laying.join_at[2]:
+		on_third = on_third or at.distance_to(Vector2(20.0, -100.0)) < 0.01
+	assert_true(on_third, "the third road has a junction where the short road ends beside it")
+	# And an end just past the road it did cross is a free end still.
+	seeds = [main, PackedVector2Array([Vector2(0.0, 200.0), Vector2(0.0, -12.0)])]
+	laying = MapStreetLaying.new(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+	assert_eq(laying.free[1] & 2, 2, "an end 12 m past the road it crossed meets nothing more")
+	assert_eq(laying.join_m[0].size(), 1, "and the main road has the one junction")
+
+func test_a_half_that_came_to_nothing_does_not_stop_the_half_that_grows_the_other_way() -> void:
+	var main := _straight(Vector2.ZERO, 90.0)
+	var seeds: Array[PackedVector2Array] = [main]
+	var laying := MapStreetLaying.new(_ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+	var twin := MapStreetLaying.Half.new()
+	twin.add(Vector2(0.0, 0.0), 0.0)
+	twin.add(Vector2(100.0, 100.0), 141.0)
+	var half := MapStreetLaying.Half.new()
+	half.add(Vector2(0.0, 0.0), 0.0)
+	half.add(Vector2(0.0, 40.0), 40.0)
+	# The next step of the half would cross the twin's line.
+	twin.end = MapStreetLaying.FREE
+	assert_true(laying._meets_itself(half, twin, Vector2(0.0, 40.0), Vector2(100.0, 40.0), Vector2.RIGHT, 40.0), "a twin that is laid stops it")
+	twin.end = MapStreetLaying.EMPTY
+	assert_false(laying._meets_itself(half, twin, Vector2(0.0, 40.0), Vector2(100.0, 40.0), Vector2.RIGHT, 40.0), "a twin that came to nothing does not")
+	# Its own earlier pieces still do, though its own end is not known while it grows.
+	half.add(Vector2(60.0, 40.0), 100.0)
+	half.add(Vector2(60.0, -40.0), 180.0)
+	assert_true(laying._meets_itself(half, twin, Vector2(60.0, -40.0), Vector2(-20.0, 20.0), Vector2(-0.8, 0.6), 180.0), "the half still may not cross itself")
+
+func test_a_street_may_be_bent_to_end_on_a_road_along_the_edge_of_a_ground_and_never_over_a_fence() -> void:
+	# A road drawn along the north edge of a park, 0.3 m inside it, with a junction where another road ends on it.
+	# A street that comes to the road 15 m beside that junction is bent to end on it: the park's edge under the
+	# road is no bar. A fence across the way is.
+	var main := _straight(Vector2.ZERO, 90.0)
+	var edge_road := PackedVector2Array([Vector2(-400.0, 200.3), Vector2(400.0, 200.3)])
+	var seeds: Array[PackedVector2Array] = [main, edge_road]
+	for fenced: bool in [false, true]:
+		var ground := _ground([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds))
+		ground.keep_out = [_box(Vector2(0.0, 300.0), Vector2(900.0, 200.0))]
+		if fenced:
+			ground.keep_out.append(PackedVector2Array([Vector2(-50.0, 180.0), Vector2(50.0, 180.0)]))
+		var laying := MapStreetLaying.new(ground)
+		laying._add_join(1, 400.0, Vector2(0.0, 200.3), 3)
+		var half := MapStreetLaying.Half.new()
+		half.add(Vector2(15.0, 0.0), 0.0)
+		for step in range(1, 21):
+			half.add(Vector2(15.0, step * 10.0), step * 10.0)
+		var met := {"how": MapStreetLaying.ENDS, "line": 1, "m": 400.0, "at": Vector2(0.0, 200.3), "own_m": 200.3}
+		assert_eq(laying._bend(half, met, 200.3, 0.0, Vector2.DOWN), not fenced, "whether it is bent to the junction, with a fence across: %s" % fenced)
+
 func test_a_street_around_a_round_hill_neither_crosses_itself_nor_runs_beside_itself() -> void:
 	# A cone that falls by 18 % all round, where streets follow the hillside in rings, and one road that comes up it
 	# from the east and stops short of the top. A street set out from the road goes round the hill both ways.

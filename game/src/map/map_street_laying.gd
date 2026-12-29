@@ -52,6 +52,8 @@ const ITSELF_M := 60.0
 ## What a stretch of something to keep out of has for the number of its line: an open line, or a closed ring.
 const BAR := -1
 const RING := -2
+## What _first_crossing() is asked for when only the open lines to keep out of count.
+const BARS_ALONE := -3
 ## To end on a junction or a free end instead of beside it, a street is bent from this far back, by no more than
 ## this angle.
 const BEND_BACK_M := 50.0
@@ -313,6 +315,7 @@ func _to_join(index: int, metres: float) -> float:
 ## Where the seeds cross and meet each other, and which of their ends meet nothing.
 func _join_seeds() -> void:
 	var done := {}
+	var crossed := {}    # (a seed, another that it crosses) -> the metres along the first to each crossing
 	for a in from.size():
 		if line_of[a] < 0:
 			continue
@@ -325,6 +328,8 @@ func _join_seeds() -> void:
 				# A seed that ends here leaves the other on one side only.
 				_add_join(line_of[a], starts_m[a] + from[a].distance_to(crossing), crossing, _sides_at(line_of[b], crossing, to[a] - from[a]))
 				_add_join(line_of[b], starts_m[b] + from[b].distance_to(crossing), crossing, _sides_at(line_of[a], crossing, to[b] - from[b]))
+				crossed.get_or_add(Vector2i(line_of[a], line_of[b]), PackedFloat32Array()).append(starts_m[a] + from[a].distance_to(crossing))
+				crossed.get_or_add(Vector2i(line_of[b], line_of[a]), PackedFloat32Array()).append(starts_m[b] + from[b].distance_to(crossing))
 	for i in seed_count:
 		for which: int in [1, 2]:
 			var end := _end(i, which)
@@ -340,9 +345,13 @@ func _join_seeds() -> void:
 				if apart < least:
 					least = apart
 					nearest = stretch
-			# An end just past a junction of its own seed meets nothing more, though a line is near: the seed
-			# crossed that line and stops a little beyond it.
-			if nearest < 0 or _to_join(i, metres) < JUNCTION_M + SPARE_M:
+			# An end just past the seed's junction with the line it is near meets nothing more: the seed crossed
+			# that line and stops a little beyond it.
+			var is_past := false
+			if nearest >= 0:
+				for crossing_m: float in crossed.get(Vector2i(i, line_of[nearest]), PackedFloat32Array()):
+					is_past = is_past or absf(crossing_m - metres) < JUNCTION_M + SPARE_M
+			if nearest < 0 or is_past:
 				free[i] |= which
 				_file_end(i, which)
 				continue
@@ -406,12 +415,12 @@ func _wanted(way: Vector2, p: Vector2) -> Vector2:
 ## The first line that the way from `p` to `q` crosses, as {stretch, at, m}: `m` the metres from `p`. Empty when
 ## it crosses none. Crossings nearer `p` than `clear` do not count, of the line `left` alone or of every line when
 ## `left` is -1: there the street has just left a line. With `keep_outs` it is the lines to keep out of instead:
-## `left` is then -1, or RING for an allowance on the edges of closed rings alone.
+## `left` is then -1, or RING for an allowance on the edges of closed rings alone, or BARS_ALONE to leave those edges out.
 func _first_crossing(p: Vector2, q: Vector2, clear: float, keep_outs: bool, left: int = -1) -> Dictionary:
 	var best := {}
 	var least := INF
 	for stretch in _near(Rect2(p, Vector2.ZERO).expand(q)):
-		if (line_of[stretch] < 0) != keep_outs or gone[stretch] == 1:
+		if (line_of[stretch] < 0) != keep_outs or gone[stretch] == 1 or (left == BARS_ALONE and line_of[stretch] != BAR):
 			continue
 		var crossing: Variant = Geometry2D.segment_intersects_segment(p, q, from[stretch], to[stretch])
 		if crossing != null:
@@ -466,7 +475,8 @@ func _beside(q: Vector2, way: Vector2) -> Vector2i:
 func _meets_itself(half: Half, twin: Half, p: Vector2, q: Vector2, way: Vector2, walked: float) -> bool:
 	var same_way := cos(deg_to_rad(BESIDE_DEG))
 	for part: Half in [half, twin]:
-		if part == null or part.points.size() < 2:
+		# A twin that came to nothing is not laid. The half's own end is not known while it grows.
+		if part == null or part.points.size() < 2 or (part != half and part.end == EMPTY):
 			continue
 		# Its own last piece ends where the step starts; the twin's first starts where the half's first did.
 		for k in range(1, part.points.size() - (1 if part == half else 0)):
@@ -695,7 +705,7 @@ func _bend(half: Half, met: Dictionary, own_m: float, last_m: float, way: Vector
 			return false
 		along_m += STEP_M
 	var short := start + bent * (1.0 - 0.5 / length)
-	if not _first_crossing(start, short, 0.5, false).is_empty() or not _first_crossing(start, target, 0.0, true, RING).is_empty() \
+	if not _first_crossing(start, short, 0.5, false).is_empty() or not _first_crossing(start, target, 0.0, true, BARS_ALONE).is_empty() \
 			or not _first_crossing(start, short, 0.5, true).is_empty() or _on_keep_out(target):
 		return false
 	met["bend_from"] = from_m
