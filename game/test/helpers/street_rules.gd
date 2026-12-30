@@ -10,6 +10,17 @@ extends RefCounted
 ##   - Kept out: no street crosses a line of `keep_out`, comes nearer to one than that line's share of `clear_of`,
 ##     goes more than ALONG_M into a closed ring of it, or goes in by one edge of a ring and out by another.
 ##   - Itself: no street crosses itself or runs beside itself, and every street has two points and a length.
+## And two that are asked for by themselves, as steps may turn as they like and a street may not:
+##   - Hooks: a street's direction changes by no more than SHARP_DEG within TURN_OVER_M, at one point or over a few,
+##     unless one of them is a junction, or the turn is half of a jog. A jog is a step to one side: within
+##     JOG_OVER_M the street turns and turns back, and goes on the way it came to within JOG_DEG, JOG_FROM_M or
+##     more, a lane, to one side of where it would have run, and between the two it never runs more back than
+##     across (JOG_BACK_DEG). A hook does not turn back, and its end points another way; a fold turns back by
+##     running back; a kink steps aside by less than a lane.
+##   - Crumbs: no two points of a street that follow each other are nearer than CRUMB_M.
+##   - Stubs: a street does not come to a line it meets by a stretch across. Within STUB_M of an end that lies on
+##     a line it turns less than STUB_DEG within TURN_OVER_M, unless there is a junction where it turns or
+##     between there and the end.
 ## Lines that continue each other end to end (a road in two entries, a street carried on by another) are one
 ## line to run beside. A street runs beside what continues it only where it comes back level with it.
 
@@ -27,6 +38,16 @@ const ALONG_M := 4.0
 const ITSELF_M := 60.0
 ## An end this near a line is on it.
 const TOUCH_M := 0.05
+const SHARP_DEG := 100.0
+const TURN_OVER_M := 10.0
+const JOG_DEG := 20.0
+const JOG_FROM_M := 3.0
+const JOG_OVER_M := 15.0
+const JOG_BACK_DEG := 135.0
+const STRAIGHT_DEG := 5.0
+const CRUMB_M := 0.5
+const STUB_M := 25.0
+const STUB_DEG := 60.0
 ## Junctions this near each other on a line are one: a crossing of three lines, or a street carried on by another.
 const SAME_PLACE_M := 1.0
 ## A street is looked at this often along its length.
@@ -281,6 +302,134 @@ func itself() -> PackedStringArray:
 				run_from = -1.0
 			walked += EVERY_M
 	return out
+
+## Streets with two points that follow each other nearer than CRUMB_M: each once, with how many such it has.
+func crumbs() -> PackedStringArray:
+	var out := PackedStringArray()
+	for street in streets.size():
+		var line := _lines[seeds.size() + street]
+		var count := 0
+		var first := 0
+		for k in range(1, line.size()):
+			if line[k].distance_to(line[k - 1]) < CRUMB_M:
+				first = k if count == 0 else first
+				count += 1
+		if count > 0:
+			out.append("street %d has %d points under %.1f m from the one before, the first %.2f m (%s)" % [street, count, CRUMB_M, line[first].distance_to(line[first - 1]), line[first].round()])
+	return out
+
+## The ends of one street that are stubs.
+func stubs_of(street: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	var i := seeds.size() + street
+	for is_start: bool in [true, false]:
+		var points := PackedVector2Array()
+		for p in _lines[i]:
+			if points.is_empty() or p.distance_to(points[points.size() - 1]) > 0.001:
+				points.append(p)
+		if not is_start:
+			points.reverse()
+		var length := MapGeo.polyline_length(points)
+		var joined := false
+		var joins := PackedFloat32Array()    # from this end
+		for metres in junctions[i]:
+			joins.append(metres if is_start else length - metres)
+			joined = joined or joins[joins.size() - 1] <= SAME_PLACE_M
+		var along := 0.0
+		var a := 1
+		while joined and a < points.size() - 1:
+			along += points[a - 1].distance_to(points[a])
+			if along > STUB_M:
+				break
+			var net := 0.0
+			var reach := 0.0
+			var is_at_join := false
+			for b in range(a, points.size() - 1):
+				reach += points[b - 1].distance_to(points[b]) if b > a else 0.0
+				if reach > TURN_OVER_M:
+					break
+				for at in joins:
+					is_at_join = is_at_join or (at > SAME_PLACE_M and at <= along + reach + SAME_PLACE_M)
+				net += rad_to_deg((points[b] - points[b - 1]).angle_to(points[b + 1] - points[b]))
+				if absf(net) >= STUB_DEG:
+					break
+			if is_at_join:
+				break
+			if absf(net) >= STUB_DEG:
+				out.append("street %d comes to its %s by a stretch of %.1f m across: it turns %.0f degrees there (%s)" % [street, "start" if is_start else "end", along, absf(net), points[a].round()])
+				break
+			a += 1
+	return out
+
+## The places where the streets turn more sharply than they may.
+func hooks() -> PackedStringArray:
+	var out := PackedStringArray()
+	for street in streets.size():
+		out.append_array(hooks_of(street))
+	return out
+
+## The same of one street.
+func hooks_of(street: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	var i := seeds.size() + street
+	var points := PackedVector2Array()    # without those that lie on the one before
+	for p in _lines[i]:
+		if points.is_empty() or p.distance_to(points[points.size() - 1]) > 0.001:
+			points.append(p)
+	var along := PackedFloat32Array([0.0])
+	var turn := PackedFloat32Array([0.0])
+	for k in range(1, points.size()):
+		along.append(along[k - 1] + points[k - 1].distance_to(points[k]))
+		turn.append(rad_to_deg((points[k] - points[k - 1]).angle_to(points[k + 1] - points[k])) if k < points.size() - 1 else 0.0)
+	var a := 1
+	while a < points.size() - 1:
+		var net := 0.0
+		var found := false
+		for b in range(a, points.size() - 1):
+			if along[b] - along[a] > TURN_OVER_M:
+				break
+			net += turn[b]
+			if absf(net) > SHARP_DEG:
+				# Judged where it first turns so far: what comes after is looked at from the points after. The
+				# turn starts at the first point that turns, not at one the street runs straight through.
+				var from := a
+				while from < b and absf(turn[from]) < STRAIGHT_DEG:
+					from += 1
+				if not _has_junction(i, along[from], along[b]) and not _is_jog(points, turn, along, from, b):
+					out.append("street %d turns %.0f degrees in %.1f m, %.0f m along (%s)" % [street, absf(net), along[b] - along[from], along[from], points[from].round()])
+					found = true
+				break
+		# What follows a hook within TURN_OVER_M is the same hook.
+		var from_m := along[a]
+		a += 1
+		while found and a < points.size() - 1 and along[a] - from_m <= TURN_OVER_M:
+			a += 1
+	return out
+
+func _has_junction(i: int, from_m: float, to_m: float) -> bool:
+	for metres in junctions[i]:
+		if metres >= from_m - SAME_PLACE_M and metres <= to_m + SAME_PLACE_M:
+			return true
+	return false
+
+## Whether the turns from point `a` to point `b` are part of a jog: with the turns before or after them, all within
+## JOG_OVER_M, the street comes back to the direction it had to within JOG_DEG, has never turned more than
+## JOG_BACK_DEG from it, and lies JOG_FROM_M or more to one side of where it would have run.
+static func _is_jog(points: PackedVector2Array, turn: PackedFloat32Array, along: PackedFloat32Array, a: int, b: int) -> bool:
+	for first in range(a, 0, -1):
+		if along[b] - along[first] > JOG_OVER_M:
+			break
+		var came := (points[first] - points[first - 1]).normalized()
+		var net := 0.0
+		var most := 0.0
+		for last in range(first, turn.size() - 1):
+			if along[last] - along[first] > JOG_OVER_M:
+				break
+			net += turn[last]
+			most = maxf(most, absf(net))
+			if last >= b and absf(net) <= JOG_DEG and most <= JOG_BACK_DEG and absf(came.cross(points[last] - points[first])) >= JOG_FROM_M:
+				return true
+	return false
 
 ## Streets whose free end stops just short of a line straight ahead.
 func stopped_short() -> PackedStringArray:

@@ -78,6 +78,42 @@ const FILL_PCT := 25.0
 ## The ground is looked at in places this far apart each way. All areas together take 2 seconds; at 10 m it is 8, and
 ## no area's share moves by more than 0.03.
 const FILL_STEP_M := 20.0
+## No two points of a street that follow each other are nearer than this. A point so near another says nothing of
+## where the street runs, and a height of its own there is a step in the street.
+const POINTS_APART_M := 0.5
+## A street, a drive or a path turns no more than BEND_DEG within BEND_OVER_M, unless it is a jog: a car cannot, and
+## where a line of the table does, it is a corner that the condensing of the map has pressed together.
+const BEND_DEG := 100.0
+const BEND_OVER_M := 10.0
+## Such a bend is opened out to a curve of this radius, with a point every BEND_STEP_M: within BEND_OVER_M it then
+## turns 86 degrees at most.
+const BEND_RADIUS_M := 8.0
+const BEND_STEP_M := 2.0
+## A jog is a step to one side, as Thomas Street has one where it crosses a road: within JOG_OVER_M the line turns
+## and turns back to the direction it had, to within JOG_DEG, a lane or more to one side, and between the two it
+## never runs more back than across, which is JOG_BACK_DEG. It stays as the table has it.
+const JOG_OVER_M := 15.0
+const JOG_DEG := 20.0
+const JOG_BACK_DEG := 135.0
+## A line runs straight through a point where it turns less than this.
+const STRAIGHT_DEG := 5.0
+## A stub is a stretch across at the end of a pinned street: within STUB_M of the end, which is as far as the
+## fitting of pins carries an end on, the line turns STUB_DEG or more, so that the stretch goes less than half its
+## length the way the street runs. The street is drawn to its end instead (DRAWN), over DRAWN_TIMES the way there
+## to one side and no less than DRAWN_LEAST_M, which is a slant of 27 degrees at most; it is left when it has not
+## half as much room before its next fixed point. That is for an end that meets a line, which must stay where it
+## is. At an end that meets nothing a turn under BEND_DEG is the street's own, and is left; a sharper one there
+## that cannot be opened out is what a cut left of a street that came back on itself, and the stub is cut off
+## (CUT), when the street then still runs MapStreetLaying.FREE_END_M to its next fixed point.
+## Over twice the way and not more, because over three times Tabor Street takes Esplen's share of ground near a
+## street to 0.74, under the 0.75 it must have; over twice it is 0.76.
+const STUB_M := 25.0
+const STUB_DEG := 60.0
+enum { NO_STUB, DRAWN, CUT }
+const DRAWN_TIMES := 2.0
+const DRAWN_LEAST_M := 20.0
+## In what without_hooks() gives: a point the line did not have.
+const NO_POINT := -1
 ## A lane of a road is this wide, and a side street has one each way.
 const LANE_M := 3.0
 ## The shoulder and the barrier of a parkway or a ramp, between its lanes and the edge of a street beside it: as wide
@@ -386,6 +422,259 @@ static func as_one(first: PackedVector2Array, second: PackedVector2Array, within
 			rest.remove_at(0)
 		out.append_array(rest)
 	return out
+
+## The bends of a line that are too sharp for a street, each as (its first point, its last): the points between
+## which it turns more than BEND_DEG within BEND_OVER_M, but for the turns of a jog. A point the line runs straight
+## through starts no bend.
+static func bends_of(line: PackedVector2Array) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var along := PackedFloat32Array([0.0])
+	var turn := PackedFloat32Array([0.0])
+	for k in range(1, line.size()):
+		along.append(along[k - 1] + line[k - 1].distance_to(line[k]))
+		turn.append(_turn_at(line, k))
+	var a := 1
+	while a < line.size() - 1:
+		var net := 0.0
+		var last := a
+		for b in range(a, line.size() - 1):
+			if along[b] - along[a] > BEND_OVER_M:
+				break
+			net += turn[b]
+			if absf(net) > BEND_DEG:
+				var from := a
+				while from < b and absf(turn[from]) < STRAIGHT_DEG:
+					from += 1
+				if not _is_jog(line, turn, along, from, b):
+					out.append(Vector2i(from, b))
+					last = b
+				break
+		a = last + 1
+	return out
+
+## How far a line turns at one of its points, in degrees: 0 at its ends, and where two of its points are one.
+static func _turn_at(line: PackedVector2Array, k: int) -> float:
+	if k <= 0 or k >= line.size() - 1 or line[k].distance_to(line[k - 1]) < 0.001 or line[k].distance_to(line[k + 1]) < 0.001:
+		return 0.0
+	return rad_to_deg((line[k] - line[k - 1]).angle_to(line[k + 1] - line[k]))
+
+## Whether the turns from point `a` to point `b` of a line are part of a jog: see JOG_OVER_M.
+static func _is_jog(line: PackedVector2Array, turn: PackedFloat32Array, along: PackedFloat32Array, a: int, b: int) -> bool:
+	for first in range(a, 0, -1):
+		if along[b] - along[first] > JOG_OVER_M:
+			break
+		var came := (line[first] - line[first - 1]).normalized()
+		var net := 0.0
+		var most := 0.0
+		for last in range(first, line.size() - 1):
+			if along[last] - along[first] > JOG_OVER_M:
+				break
+			net += turn[last]
+			most = maxf(most, absf(net))
+			if last >= b and absf(net) <= JOG_DEG and most <= JOG_BACK_DEG and absf(came.cross(line[last] - line[first])) >= LANE_M:
+				return true
+	return false
+
+## A street's line without its hooks: [the line, which of its points are fixed, which point of the line as it was
+## each is]. `fixed` says which points may not be moved or taken out, 1 for each: its ends, its joins and where it
+## changes slope. They are there afterwards in the same order. A point that was moved is the point it was, and one
+## that is new is NO_POINT. What is done, in this order:
+##   - A stub at an end is taken out: see STUB_M. `stubs` says of its start (x) and its end (y) how: NO_STUB,
+##     DRAWN or CUT. One that is cut off is cut off last, when the bend there could not be opened out: the end is
+##     then the point where the stub turned, and it is fixed.
+##   - A kink or a fold, where the line turns sharply and within JOG_OVER_M turns back to the direction it had
+##     without being a jog, loses the points between: it runs straight on.
+##   - Any other bend too sharp for a street is opened out to a curve of BEND_RADIUS_M, which lies inside the bend.
+## A bend with a fixed point in it is a corner at a join and stays. So does one that would have to be moved farther
+## than a pin may be, PIN_MOVE_M, which is one of more than 139 degrees, and one with a fixed point or an end of
+## the line where the curve would lie.
+static func without_hooks(line: PackedVector2Array, fixed: PackedByteArray, stubs: Vector2i) -> Array:
+	var was := PackedInt32Array(range(line.size()))
+	for is_start: bool in [true, false]:
+		if (stubs.x if is_start else stubs.y) == DRAWN:
+			var drawn := _without_stub(line, fixed, was, is_start, false)
+			line = drawn[0]
+			fixed = drawn[1]
+			was = drawn[2]
+	for again in 4:    # what is done to one bend may leave a little of it, or show another
+		var is_changed := false
+		var bends := bends_of(line)
+		for n in range(bends.size() - 1, -1, -1):    # from the last, so that the points before keep their places
+			var a := bends[n].x
+			var b := bends[n].y
+			if fixed.slice(a, b + 1).has(1):
+				continue
+			var kink := _kink_about(line, a, b)
+			var made := [PackedVector2Array(), PackedByteArray(), PackedInt32Array()]
+			if kink.x >= 0:
+				for k in line.size():
+					if k < kink.x or k > kink.y or fixed[k] == 1:
+						made[0].append(line[k])
+						made[1].append(fixed[k])
+						made[2].append(was[k])
+			else:
+				made = _curve_through(line, fixed, was, a, b)
+			if made[0].size() >= 2 and made[0] != line:
+				line = made[0]
+				fixed = made[1]
+				was = made[2]
+				is_changed = true
+		if not is_changed:
+			break
+	for is_start: bool in [true, false]:
+		if (stubs.x if is_start else stubs.y) == CUT:
+			var cut := _without_stub(line, fixed, was, is_start, true)
+			line = cut[0]
+			fixed = cut[1]
+			was = cut[2]
+	return [line, fixed, was]
+
+## The points about the bend from `a` to `b` between which a line turns and turns back: the fewest, within
+## JOG_OVER_M, after which it has the direction it had to within JOG_DEG. (-1, -1) when it does not turn back.
+static func _kink_about(line: PackedVector2Array, a: int, b: int) -> Vector2i:
+	var along := PackedFloat32Array([0.0])
+	for k in range(1, line.size()):
+		along.append(along[k - 1] + line[k - 1].distance_to(line[k]))
+	var best := Vector2i(-1, -1)
+	for first in range(a, 0, -1):
+		if along[b] - along[first] > JOG_OVER_M:
+			break
+		var net := 0.0
+		for last in range(first, line.size() - 1):
+			if along[last] - along[first] > JOG_OVER_M:
+				break
+			net += _turn_at(line, last)
+			if last >= b and absf(net) <= JOG_DEG and (best.x < 0 or last - first < best.y - best.x):
+				best = Vector2i(first, last)
+	return best
+
+## A line with the bend from point `a` to point `b` made a curve, or the line as it is when that cannot be, in the
+## form of without_hooks().
+static func _curve_through(line: PackedVector2Array, fixed: PackedByteArray, was: PackedInt32Array, a: int, b: int) -> Array:
+	var along := PackedFloat32Array([0.0])
+	for k in range(1, line.size()):
+		along.append(along[k - 1] + line[k - 1].distance_to(line[k]))
+	var net := 0.0
+	for k in range(a, b + 1):
+		net += _turn_at(line, k)
+	var half := deg_to_rad(absf(net)) / 2.0
+	if half >= PI / 2.0 - 0.01 or BEND_RADIUS_M * (1.0 / cos(half) - 1.0) > PIN_MOVE_M:
+		return [line, fixed, was]
+	var comes := (line[a] - line[a - 1]).normalized()
+	var goes := (line[b + 1] - line[b]).normalized()
+	# The corner the two legs would have, and how far from it the curve leaves each of them.
+	var crossing: Variant = Geometry2D.line_intersects_line(line[a], comes, line[b], goes) if a != b else line[a]
+	if crossing == null:
+		return [line, fixed, was]
+	var corner: Vector2 = crossing
+	var reach := BEND_RADIUS_M * tan(half)
+	var from_m := along[a] - (reach - (corner - line[a]).dot(comes))
+	var to_m := along[b] + (reach - (line[b] - corner).dot(goes))
+	if from_m <= 0.0 or to_m >= along[along.size() - 1] or from_m >= along[a] or to_m <= along[b]:
+		return [line, fixed, was]
+	for k in line.size():
+		if fixed[k] == 1 and along[k] > from_m - POINTS_APART_M and along[k] < to_m + POINTS_APART_M:
+			return [line, fixed, was]
+	var out := PackedVector2Array()
+	var out_fixed := PackedByteArray()
+	var out_was := PackedInt32Array()
+	var start := place_on(line, from_m)
+	var end := place_on(line, to_m)
+	for k in line.size():
+		if along[k] < from_m and line[k].distance_to(start) >= POINTS_APART_M:
+			out.append(line[k])
+			out_fixed.append(fixed[k])
+			out_was.append(was[k])
+	var way := (start - out[out.size() - 1]).normalized()
+	out.append(start)
+	out_fixed.append(0)
+	out_was.append(NO_POINT)
+	var chord := end - start
+	var swing := way.angle_to(chord)    # the curve turns twice as far as its chord lies off the way it starts
+	if absf(swing) > 0.01:
+		var radius := chord.length() / (2.0 * sin(absf(swing)))
+		var centre := start + way.rotated(signf(swing) * PI / 2.0) * radius
+		var parts := maxi(ceili(radius * 2.0 * absf(swing) / BEND_STEP_M), 1)
+		for part in range(1, parts):
+			out.append(centre + (start - centre).rotated(2.0 * swing * part / parts))
+			out_fixed.append(0)
+			out_was.append(NO_POINT)
+	out.append(end)
+	out_fixed.append(0)
+	out_was.append(NO_POINT)
+	for k in line.size():
+		if along[k] > to_m and line[k].distance_to(end) >= POINTS_APART_M:
+			out.append(line[k])
+			out_fixed.append(fixed[k])
+			out_was.append(was[k])
+	return [out, out_fixed, out_was]
+
+## A line without the stub at one of its ends, or the line as it is when it has none there or has not the room, in
+## the form of without_hooks(): see STUB_M. Cut off, the line starts where it has turned. Else the end stays where
+## it is, and the line is drawn to it from the place where it is nearest to the end after the stub.
+static func _without_stub(line: PackedVector2Array, fixed: PackedByteArray, was: PackedInt32Array, is_start: bool, is_cut: bool) -> Array:
+	var same := [line, fixed, was]
+	if not is_start:
+		line = line.duplicate()
+		fixed = fixed.duplicate()
+		was = was.duplicate()
+		line.reverse()
+		fixed.reverse()
+		was.reverse()
+	var along := PackedFloat32Array([0.0])
+	for k in range(1, line.size()):
+		along.append(along[k - 1] + line[k - 1].distance_to(line[k]))
+	var length := along[along.size() - 1]
+	for a in range(1, line.size() - 1):
+		if along[a] > STUB_M or fixed[a] == 1:
+			break
+		var net := 0.0
+		var b := a
+		var least_turn := BEND_DEG if is_cut else STUB_DEG
+		while b < line.size() - 1 and along[b] - along[a] <= BEND_OVER_M and fixed[b] == 0 and absf(net) < least_turn:
+			net += _turn_at(line, b)
+			b += 1
+		if absf(net) < least_turn:
+			continue
+		# The place after the stub that is nearest the end, no farther on than the stub is long and before the
+		# next fixed point; and the room from there to that point.
+		var from := b - 1
+		var room_to := length
+		for k in range(from + 1, line.size()):
+			if fixed[k] == 1:
+				room_to = along[k]
+				break
+		if is_cut:
+			if room_to - along[from] < MapStreetLaying.FREE_END_M + MapStreetLaying.SPARE_M:
+				return same
+			var cut := [line.slice(from), fixed.slice(from), was.slice(from)]
+			cut[1][0] = 1
+			if not is_start:
+				for list: Variant in cut:
+					list.reverse()
+			return cut
+		var nearest := along[from]
+		var least := line[from].distance_to(line[0])
+		for step in range(1, ceili(minf(along[from], room_to - along[from])) + 1):
+			var metres := minf(along[from] + step, room_to)
+			if place_on(line, metres).distance_to(line[0]) < least:
+				least = place_on(line, metres).distance_to(line[0])
+				nearest = metres
+		var over := minf(maxf(least * DRAWN_TIMES, DRAWN_LEAST_M), room_to - nearest)
+		if over < least * DRAWN_TIMES / 2.0 or least < POINTS_APART_M:
+			return same
+		var out := [PackedVector2Array([line[0]]), PackedByteArray([fixed[0]]), PackedInt32Array([was[0]])]
+		var by := line[0] - place_on(line, nearest)
+		for k in line.size():
+			if along[k] > nearest + POINTS_APART_M:
+				out[0].append(line[k] + by * maxf(1.0 - (along[k] - nearest) / over, 0.0))
+				out[1].append(fixed[k])
+				out[2].append(was[k])
+		if not is_start:
+			for list: Variant in out:
+				list.reverse()
+		return out
+	return same
 
 ## A line moved sideways by `by` metres, to the right of its direction, or to the left for less than 0.
 static func moved(line: PackedVector2Array, by: float) -> PackedVector2Array:

@@ -19,6 +19,11 @@ const BEYOND := "%.0f m of it lie in or beyond the water, a ground, a parkway or
 ## The note of a pin of which a part was cut off for lying nearer a parkway or a ramp than a street may: the metres
 ## cut, how far it has to keep, and from what.
 const BY_PARKWAY := "%.0f m of it lie within %.0f m of %s and are not laid"
+## What is said of a pin whose street had a hook taken out of it when it was filed.
+const HOOK_CUT := "a hook of %.0f m is cut off its end, which meets nothing"
+const EASED := "eased where it turned too sharply for a street, it lies up to %.0f m from where it was laid"
+## A street that was eased by less than this is not said to have been.
+const EASED_TOLD_M := 1.0
 ## What is cut for that ends this far outside the distance to keep, so that rounding leaves it outside.
 const CLEAR_SPARE_M := 0.1
 const ALONG := "%.0f m of it lie along the road of its name and are not laid again"
@@ -1304,8 +1309,12 @@ func _leave_out(block: int, why: String, pct: float = -1.0) -> void:
 ## Makes a street of each run of blocks that is left of a line, and the joins.
 func _file() -> void:
 	var count := {}    # area -> how many streets of the pattern it has
-	var at_node: Array[Array] = []    # for each node, [street, metres along it] for each street there
+	var at_node: Array[Array] = []    # for each node, [street, which of its points] for each street there
 	at_node.resize(node_at.size())
+	var first_street := out.streets.size()
+	var ends_of: Array[PackedInt32Array] = []    # for each street made here, its points that end a block or change its slope
+	var stubs_of: Array[Vector2i] = []           # for each street made here, what may be done with a stub at each end
+	var cap_of := PackedFloat32Array()           # for each street made here, how steep it may be
 	for block in block_line.size():
 		var i := block_line[block]
 		var is_first := block_from[block] == 0 or alive[i][block_from[block] - 1] == 0
@@ -1323,10 +1332,12 @@ func _file() -> void:
 			street.line.append(points[i][stop_point[i][block_from[block]]])
 			street.heights.append(node_height[_first(block)])
 			out.streets.append(street)
-			at_node[_first(block)].append([out.streets.size() - 1, 0.0])
+			ends_of.append(PackedInt32Array([0]))
+			stubs_of.append(Vector2i(_stub_at(i, _first(block)), MapStreets.NO_STUB))
+			cap_of.append(_cap(block))
+			at_node[_first(block)].append([out.streets.size() - 1, 0])
 		var street: MapStreets.Street = out.streets[out.streets.size() - 1]
 		var start := stop_m[i][block_from[block]]
-		var run_from := MapGeo.polyline_length(street.line)
 		# Its heights: one slope from join to join, or the slopes of its profile, with a point where they change.
 		var profile: PackedVector2Array = profiles.get(Vector3i(i, block_from[block], block_to[block]),
 			PackedVector2Array([Vector2(0.0, node_height[_first(block)]), Vector2(_length(block), node_height[_last(block)])]))
@@ -1337,12 +1348,23 @@ func _file() -> void:
 				if profile[knot].x < metres - 0.01:
 					street.line.append(_place(i, start + profile[knot].x))
 					street.heights.append(profile[knot].y)
+				ends_of[ends_of.size() - 1].append(street.line.size() - (1 if profile[knot].x < metres - 0.01 else 0))
 				knot += 1
 			street.line.append(points[i][k])
 			street.heights.append(lerpf(profile[knot - 1].y, profile[knot].y, clampf((metres - profile[knot - 1].x) / (profile[knot].x - profile[knot - 1].x), 0.0, 1.0)))
 		street.heights[street.heights.size() - 1] = node_height[_last(block)]
+		ends_of[ends_of.size() - 1].append(street.line.size() - 1)
+		stubs_of[stubs_of.size() - 1].y = _stub_at(i, _last(block))
 		if is_join[_last(block)] == 1:
-			at_node[_last(block)].append([out.streets.size() - 1, run_from + _length(block)])
+			at_node[_last(block)].append([out.streets.size() - 1, street.line.size() - 1])
+	# No street keeps a hook, or a point that lies on the one before it. The points where its blocks end and
+	# where it changes slope stay where they are, with their heights.
+	var metres_of: Array[Dictionary] = []    # for each street made here: each of those points -> how far along it lies
+	for k in ends_of.size():
+		metres_of.append(_tidy(out.streets[first_street + k], ends_of[k], stubs_of[k], cap_of[k]))
+	for node in node_at.size():
+		for here: Array in at_node[node]:
+			here[1] = metres_of[here[0] - first_street][here[1]]
 	for node in node_at.size():
 		if is_join[node] == 0:
 			continue
@@ -1358,6 +1380,132 @@ func _file() -> void:
 			entry["is_joined"] = (node_lines[ends.x] > 0 or node_road[ends.x] != NONE) and (node_lines[ends.y] > 0 or node_road[ends.y] != NONE)
 			entry.erase("ends")
 	_settle_pins(count)
+
+## What is done with a stub at an end of a street of line `i`, at `node`: only a pin has stubs. At an end that
+## meets a line the street is drawn to it, and at one that meets nothing the stub is cut off.
+func _stub_at(i: int, node: int) -> int:
+	return MapStreets.NO_STUB if kind[i] != PIN else MapStreets.DRAWN if is_join[node] == 1 else MapStreets.CUT
+
+## Takes out of a street its hooks (see MapStreets.without_hooks()), and each point nearer than
+## MapStreets.POINTS_APART_M to the one before it. The points in `ends` stay where they are, with their heights: of
+## two points that are near, the other goes. Between them the street keeps one slope, as it had, along the line it
+## then is. `stubs` says what is done with a stub at each end. A street that would then be steeper than `cap_pct`
+## or too far from the ground keeps its stubs, and if it would be so still, its hooks too. Gives, for each point
+## of `ends`, how far along the street it then lies.
+func _tidy(street: MapStreets.Street, ends: PackedInt32Array, stubs: Vector2i, cap_pct: float) -> Dictionary:
+	var is_end := PackedByteArray()
+	is_end.resize(street.line.size())
+	for k in ends:
+		is_end[k] = 1
+	ends = PackedInt32Array()    # each once, in their order along the street
+	for k in is_end.size():
+		if is_end[k] == 1:
+			ends.append(k)
+	var best_ends := is_end
+	for way: Vector2i in [stubs, Vector2i.ZERO]:
+		var tidy: Array = MapStreets.without_hooks(street.line, is_end, way)
+		if tidy[0] == street.line:
+			break
+		# The fixed points have the heights they had; an end where a stub was cut off, that of the point it is.
+		var heights := PackedFloat32Array()
+		for k: int in tidy[0].size():
+			heights.append(street.heights[tidy[2][k]] if tidy[1][k] == 1 else 0.0)
+		var tried := MapStreets.Street.new()
+		tried.line = tidy[0].duplicate()
+		tried.heights = heights.duplicate()
+		_without_crumbs(tried, tidy[1])
+		if _keeps_limits(tried, cap_pct):
+			_tell_tidied(street, tidy[0], tidy[2])
+			street.line = tidy[0]
+			street.heights = heights
+			best_ends = tidy[1]
+			break
+	var metres := _without_crumbs(street, best_ends)
+	var out_m := {}
+	var next_end := 0
+	for k in best_ends.size():
+		if best_ends[k] == 1:
+			out_m[ends[next_end]] = metres[k]
+			next_end += 1
+	return out_m
+
+## Says of a pin's street what the tidying did to it: `line` is what it is to be, and `was` which of its points
+## each point of that is.
+func _tell_tidied(street: MapStreets.Street, line: PackedVector2Array, was: PackedInt32Array) -> void:
+	if street.name == "":
+		return
+	var id := StringName(String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1))
+	var cut_m := 0.0
+	for k in range(1, street.line.size()):
+		if k <= was[0] or k > was[was.size() - 1]:
+			cut_m += street.line[k - 1].distance_to(street.line[k])
+	if cut_m > 0.0:
+		_tell_cut(id, street.name, street.area, HOOK_CUT % cut_m)
+	var off := 0.0
+	for p in line:
+		off = maxf(off, MapGeo.distance_to_polyline(p, street.line))
+	if off >= EASED_TOLD_M:
+		_tell_eased(id, street.name, street.area, EASED % off)
+
+## Adds to what is said of a pin that its street was eased.
+func _tell_eased(id: StringName, its_name: String, where: StringName, note: String) -> void:
+	_tell_cut(id, its_name, where, note)
+
+## Whether a street with these heights is nowhere steeper than `cap_pct` in a hundred, nor farther from the ground
+## than a block may be, measured as a block is: every MapStreets.CUT_STEP_M.
+func _keeps_limits(street: MapStreets.Street, cap_pct: float) -> bool:
+	for k in range(1, street.line.size()):
+		var length := street.line[k - 1].distance_to(street.line[k])
+		if absf(street.heights[k] - street.heights[k - 1]) > cap_pct / 100.0 * length + 0.005:
+			return false
+		var steps := maxi(ceili(length / MapStreets.CUT_STEP_M), 1)
+		for step in range(1, steps + 1):
+			var share := float(step) / steps
+			if absf(lerpf(street.heights[k - 1], street.heights[k], share) - field.height_at(street.line[k - 1].lerp(street.line[k], share))) > MapStreets.CUT_M - MapStreets.CUT_SPARE_M:
+				return false
+	return true
+
+## Takes out of a street each point nearer than MapStreets.POINTS_APART_M to the one before it, with its height.
+## The points marked in `is_end` are kept. Between them the street keeps one slope along the line it is. Gives how
+## far along the street, as it then is, each point it had lies: one that is gone, where the point that stands for it
+## lies.
+func _without_crumbs(street: MapStreets.Street, is_end: PackedByteArray) -> PackedFloat32Array:
+	var kept := PackedInt32Array()    # the points that stay
+	var stands := PackedInt32Array()  # for each point, which of the kept stands for it
+	stands.resize(street.line.size())
+	for k in street.line.size():
+		if is_end[k] == 1:
+			while not kept.is_empty() and is_end[kept[kept.size() - 1]] == 0 and street.line[kept[kept.size() - 1]].distance_to(street.line[k]) < MapStreets.POINTS_APART_M:
+				kept.remove_at(kept.size() - 1)
+			# What stood for points that are gone now stands no more: this one does.
+			for before in range(k - 1, -1, -1):
+				if stands[before] < kept.size():
+					break
+				stands[before] = kept.size()
+		elif not kept.is_empty() and street.line[kept[kept.size() - 1]].distance_to(street.line[k]) < MapStreets.POINTS_APART_M:
+			stands[k] = kept.size() - 1
+			continue
+		stands[k] = kept.size()
+		kept.append(k)
+	var line := PackedVector2Array()
+	var heights := PackedFloat32Array()
+	var along := PackedFloat32Array()
+	for k in kept:
+		along.append(along[along.size() - 1] + line[line.size() - 1].distance_to(street.line[k]) if not line.is_empty() else 0.0)
+		line.append(street.line[k])
+		heights.append(street.heights[k])
+	var before := 0    # the last of `ends` so far, among the points that stay
+	for k in range(1, kept.size()):
+		if is_end[kept[k]] == 1:
+			for between in range(before + 1, k):
+				heights[between] = lerpf(heights[before], heights[k], (along[between] - along[before]) / (along[k] - along[before]))
+			before = k
+	street.line = line
+	street.heights = heights
+	var metres := PackedFloat32Array()
+	for k in stands:
+		metres.append(along[k])
+	return metres
 
 ## What the streets made of a line of the net are.
 func _kind_of(_line: int) -> StringName:

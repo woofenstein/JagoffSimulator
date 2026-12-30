@@ -827,6 +827,67 @@ func test_the_rules_find_a_street_that_goes_through_a_ring_however_thin_and_none
 	assert_eq(Rules.new(_one([Vector2(-150.0, 0.0), Vector2(-50.0, -53.0), Vector2(50.0, -53.0), Vector2(150.0, 0.0)]), [road], park).kept_out().size(), 0, "along the edge")
 	assert_eq(Rules.new(_one([Vector2(-140.0, -102.0), Vector2(-56.0, -4.0)]), [road], park).kept_out().size(), 0, "across the corner, 2 m in")
 
+func test_the_rules_find_a_hook_a_fold_and_a_hairpin_and_take_a_jog_and_a_turn_at_a_junction_for_none() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var cases := {
+		# what: [the street, how many hooks]
+		"a straight street": [[Vector2(0, 0), Vector2(0, -200)], 0],
+		"a corner of 90 degrees": [[Vector2(0, 0), Vector2(0, -100), Vector2(100, -100)], 0],
+		"a corner of 120 degrees": [[Vector2(0, 0), Vector2(0, -100), Vector2(87, -50)], 1],
+		"a hook 12 m from its end": [[Vector2(0, 0), Vector2(0, -100), Vector2(10, -94)], 1],
+		"a fold": [[Vector2(0, 0), Vector2(0, -100), Vector2(0, -90), Vector2(40, -90)], 1],
+		"a hairpin of two turns of 70 degrees 8 m apart": [[Vector2(0, 0), Vector2(0, -100), Vector2(7.5, -102.7), Vector2(34, -30)], 1],
+		"the same turns 12 m apart": [[Vector2(0, 0), Vector2(0, -100), Vector2(11.3, -104.1), Vector2(38, -31)], 0],
+		"a jog of 8 m, its turns 104 and 117 degrees": [[Vector2(0, 0), Vector2(0, -100), Vector2(7.8, -98.1), Vector2(5.8, -198)], 0],
+		"a jog of 12 m": [[Vector2(0, 0), Vector2(0, -100), Vector2(12, -98), Vector2(12, -200)], 0],
+		"a kink of 1.5 m, too small for a jog": [[Vector2(0, 0), Vector2(0, -100), Vector2(1.5, -99.6), Vector2(1.5, -200)], 1],
+		"a notch that does not come back to its direction": [[Vector2(0, 0), Vector2(0, -100), Vector2(8, -98), Vector2(60, -160)], 1],
+		"a kink of 1.7 m in a line with a point every 7 m": [[Vector2(0, 0), Vector2(0, -93), Vector2(0, -100), Vector2(1.7, -99.7), Vector2(1.7, -107), Vector2(1.7, -114), Vector2(1.7, -200)], 1],
+		"a jog of 8 m in a line with a point every 7 m": [[Vector2(0, 0), Vector2(0, -93), Vector2(0, -100), Vector2(7.8, -98.1), Vector2(7.6, -105), Vector2(7.4, -112), Vector2(5.8, -198)], 0],
+		"a fold: back 8 m and on again": [[Vector2(0, 0), Vector2(0, -93), Vector2(0, -100), Vector2(1, -92), Vector2(2, -100), Vector2(2, -107), Vector2(2, -200)], 2],
+		"turns of 103, 69 and 180 degrees, which come back to the direction": [[Vector2(0, 0), Vector2(0, -100), Vector2(4.6, -98.9), Vector2(4.1, -93.0), Vector2(4.6, -98.9), Vector2(4.6, -200)], 2],
+	}
+	for what: String in cases:
+		var found := Rules.new(_one(cases[what][0]), [road]).hooks()
+		assert_eq(found.size(), cases[what][1], "%s: %s" % [what, ", ".join(found)])
+	var hooks := Rules.new(_one(cases["a corner of 120 degrees"][0]), [road]).hooks()
+	assert_string_contains(hooks[0] if hooks.size() == 1 else "", "street 0 turns 120 degrees in 0.0 m, 100 m along")
+	# A sharp turn where another line meets the street is a corner of two streets.
+	var cross := _straight(Vector2(0.0, -100.0), 90.0, 300.0)
+	assert_eq(Rules.new(_one(cases["a corner of 120 degrees"][0]), [road, cross]).hooks().size(), 0, "at a junction")
+	assert_eq(Rules.new(_one(cases["a hook 12 m from its end"][0]), [road, _straight(Vector2(0.0, -50.0), 90.0, 300.0)]).hooks().size(), 1, "50 m from a junction")
+
+func test_the_rules_find_a_street_that_comes_to_the_line_it_meets_by_a_stretch_across() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var cases := {
+		"straight from the road": [[Vector2(0, 0), Vector2(0, -200)], 0],
+		"5 m from the road and then square to that": [[Vector2(0, 0), Vector2(3, -4), Vector2(-157, -124)], 1],
+		"21 m at 68 degrees to the rest": [[Vector2(0, 0), Vector2(19.5, -7.9), Vector2(19.5, -200)], 1],
+		"a turn of 59 degrees": [[Vector2(0, 0), Vector2(0, -20), Vector2(100, -80)], 0],
+		"a corner 30 m from the road": [[Vector2(0, 0), Vector2(0, -30), Vector2(100, -30)], 0],
+		"an end that meets nothing": [[Vector2(0, -100), Vector2(5, -100), Vector2(5, -300)], 0],
+	}
+	for what: String in cases:
+		var found := Rules.new(_one(cases[what][0]), [road]).stubs_of(0)
+		assert_eq(found.size(), cases[what][1], "%s: %s" % [what, ", ".join(found)])
+	var stub := Rules.new(_one(cases["5 m from the road and then square to that"][0]), [road]).stubs_of(0)
+	assert_string_contains(stub[0] if stub.size() == 1 else "", "street 0 comes to its start by a stretch of 5.0 m across: it turns 90 degrees there")
+	# With another line where it turns, it is a corner of two streets.
+	var cross := _straight(Vector2(0.0, -12.0), 90.0, 300.0)
+	assert_eq(Rules.new(_one([Vector2(0, 0), Vector2(0, -12), Vector2(100, -12)]), [road, cross]).stubs_of(0).size(), 0, "a corner at a junction")
+	assert_eq(Rules.new(_one([Vector2(0, 0), Vector2(0, -20), Vector2(100, -20)]), [road, cross]).stubs_of(0).size(), 0, "a junction between the turn and the end")
+	# At the far end of the same line.
+	var turned := Rules.new(_one([Vector2(-157, -124), Vector2(3, -4), Vector2(0, 0)]), [road]).stubs_of(0)
+	assert_string_contains(turned[0] if turned.size() == 1 else "", "comes to its end by a stretch of 5.0 m across")
+
+func test_the_rules_find_two_points_of_a_street_that_are_under_half_a_metre_apart() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var found := Rules.new(_one([Vector2(0, 0), Vector2(0, -100), Vector2(0, -100.4), Vector2(0, -200), Vector2(0.2, -200)]), [road]).crumbs()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 has 2 points under 0.5 m from the one before, the first 0.40 m")
+	assert_eq(Rules.new(_one([Vector2(0, 0), Vector2(0, -100), Vector2(0, -100.5), Vector2(0, -200)]), [road]).crumbs().size(), 0, "half a metre is enough")
+	assert_eq(Rules.new(_one([Vector2(0, 0), Vector2(0, -100), Vector2(0, -100.4)]), [road]).faults().size(), 0, "crumbs and hooks are asked for by themselves")
+
 func test_the_rules_find_a_street_that_crosses_itself_runs_beside_itself_or_is_no_line() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)
 	var loop := _one([Vector2(0.0, 0.0), Vector2(0.0, -200.0), Vector2(100.0, -200.0), Vector2(100.0, -100.0), Vector2(-100.0, -100.0)])
@@ -1137,6 +1198,164 @@ func test_a_pin_with_a_short_jog_near_a_pin_it_crosses_does_not_run_beside_that_
 	assert_almost_eq(MapGeo.polyline_length(laid), 607.0, 1.0, "whole: %s" % ", ".join(notes))
 	assert_false(making.is_last_in_part)
 	assert_eq(", ".join(notes), "", "and where the table has it: nothing was done to it")
+
+## The hooks the rules find in one line that meets nothing, and its sharpest turn at one point, in degrees.
+func _hooks_in(line: PackedVector2Array) -> PackedStringArray:
+	return Rules.new([line] as Array[PackedVector2Array], [_straight(Vector2(0.0, 9000.0), 90.0)]).hooks()
+
+func _sharpest(line: PackedVector2Array) -> float:
+	var most := 0.0
+	for k in range(1, line.size() - 1):
+		most = maxf(most, absf(rad_to_deg((line[k] - line[k - 1]).angle_to(line[k + 1] - line[k]))))
+	return most
+
+## A line with a point every 7 m or so, as a pin has them.
+func _dense(points: Array) -> PackedVector2Array:
+	var out := PackedVector2Array([points[0]])
+	for k in range(1, points.size()):
+		var parts := maxi(roundi(points[k - 1].distance_to(points[k]) / 7.0), 1)
+		for part in range(1, parts + 1):
+			out.append(points[k - 1].lerp(points[k], float(part) / parts))
+	return out
+
+## A street that turns 90 degrees 5 m from its start.
+func _far_stub() -> PackedVector2Array:
+	return _line([Vector2(0, 0)]) + _dense([Vector2(5, 0), Vector2(5, -300)])
+
+## A line tidied with its two ends fixed, and with the points at `joins` fixed too: the line alone.
+func _tidied(line: PackedVector2Array, has_stubs: bool = false, joins: Array = []) -> PackedVector2Array:
+	return _tidied_with(line, Vector2i(MapStreets.DRAWN, MapStreets.DRAWN) if has_stubs else Vector2i.ZERO, joins)
+
+func _tidied_with(line: PackedVector2Array, stubs: Vector2i, joins: Array = []) -> PackedVector2Array:
+	var fixed := PackedByteArray()
+	fixed.resize(line.size())
+	fixed[0] = 1
+	fixed[line.size() - 1] = 1
+	for k: int in joins:
+		fixed[k] = 1
+	var tidy := MapStreets.without_hooks(line, fixed, stubs)
+	assert_eq(tidy[0].size(), tidy[1].size())
+	var kept := PackedVector2Array()
+	for k in tidy[0].size():
+		if tidy[1][k] == 1:
+			kept.append(tidy[0][k])
+	var were := PackedVector2Array()
+	for k in line.size():
+		if fixed[k] == 1:
+			were.append(line[k])
+	if stubs.x != MapStreets.CUT and stubs.y != MapStreets.CUT:
+		assert_eq(kept, were, "the fixed points are where they were, in their order")
+	assert_eq(kept.size(), were.size(), "as many points are fixed as were")
+	return tidy[0]
+
+func _farthest(line: PackedVector2Array, from: PackedVector2Array) -> float:
+	var off := 0.0
+	for p in MapGeo.resample(line, 1.0):
+		off = maxf(off, MapGeo.distance_to_polyline(p, from))
+	return off
+
+func test_a_street_has_its_folds_and_kinks_taken_out_and_runs_straight_on() -> void:
+	var cases := {
+		# what a moved pin has where the pin has a jog narrower than the move: turns of 103, 69 and 180 degrees
+		"a fold": _dense([Vector2(0, 0), Vector2(0, -100)]) + _line([Vector2(4.6, -98.9), Vector2(4.1, -93.0), Vector2(4.6, -98.9)]) + _dense([Vector2(4.6, -106), Vector2(4.6, -200)]),
+		# what two pins of one street have where they meet side by side
+		"a kink of 1.7 m": _dense([Vector2(0, 0), Vector2(0, -100)]) + _dense([Vector2(1.7, -99.7), Vector2(1.7, -200)]),
+		"a line that goes back 8 m and on again": _dense([Vector2(0, 0), Vector2(0, -100)]) + _line([Vector2(1, -92)]) + _dense([Vector2(2, -100), Vector2(2, -200)]),
+	}
+	for what: String in cases:
+		var line: PackedVector2Array = cases[what]
+		assert_gt(_hooks_in(line).size(), 0, "%s is a hook" % what)
+		var tidy := _tidied(line)
+		assert_eq(_hooks_in(tidy).size(), 0, "%s: %s" % [what, ", ".join(_hooks_in(tidy))])
+		assert_lt(_sharpest(tidy), 45.0, "%s: its sharpest turn" % what)
+		assert_lt(_farthest(tidy, line), 5.0, "%s: it lies where it lay" % what)
+		assert_eq(Rules.new([tidy] as Array[PackedVector2Array], [] as Array[PackedVector2Array]).itself().size(), 0, "%s: it does not cross itself" % what)
+
+func test_a_bend_too_sharp_for_a_street_is_opened_out_and_a_jog_a_corner_and_a_bend_at_a_join_are_left() -> void:
+	for degrees: float in [104.0, 117.0, 136.0]:
+		var corner := _dense([Vector2(0, 0), Vector2(0, -200), Vector2(0, -200) + Vector2(0, -200).rotated(deg_to_rad(degrees))])
+		assert_eq(_hooks_in(corner).size(), 1, "a corner of %.0f degrees is a hook" % degrees)
+		var opened := _tidied(corner)
+		assert_eq(_hooks_in(opened).size(), 0, "opened, a corner of %.0f degrees: %s" % [degrees, ", ".join(_hooks_in(opened))])
+		assert_between(_farthest(opened, corner), 1.0, MapStreets.PIN_MOVE_M, "a corner of %.0f degrees is moved no farther than a pin may be" % degrees)
+		assert_eq(Rules.new([opened] as Array[PackedVector2Array], [] as Array[PackedVector2Array]).crumbs().size(), 0)
+	# A hairpin of two turns of 60 degrees 6 m apart.
+	var hairpin := _dense([Vector2(0, 0), Vector2(0, -200)]) + _dense([Vector2(5.2, -203), Vector2(5.2, -203) + Vector2(0, -200).rotated(deg_to_rad(120.0))])
+	assert_eq(_hooks_in(hairpin).size(), 1)
+	assert_eq(_hooks_in(_tidied(hairpin)).size(), 0, ", ".join(_hooks_in(_tidied(hairpin))))
+	# What is no hook stays as it is, point for point.
+	var jog := _dense([Vector2(0, 0), Vector2(0, -100)]) + _dense([Vector2(7.8, -98.2), Vector2(7.8, -200)])
+	assert_eq(_tidied(jog), jog, "a jog")
+	var square := _dense([Vector2(0, 0), Vector2(0, -100), Vector2(100, -100)])
+	assert_eq(_tidied(square), square, "a corner of 90 degrees")
+	# A corner where another street meets it is a corner of two streets.
+	var corner := _dense([Vector2(0, 0), Vector2(0, -200), Vector2(0, -200) + Vector2(0, -200).rotated(deg_to_rad(117.0))])
+	var at := corner.find(Vector2(0, -200))
+	assert_eq(_tidied(corner, false, [at]), corner, "a corner at a join")
+	# With a join where the curve would lie, it cannot be opened, and is left for the owner to see.
+	assert_eq(_tidied(corner, false, [at + 1]), corner, "a join 7 m after the corner")
+	# A street that doubles back cannot be opened within what a pin may be moved.
+	var back := _dense([Vector2(0, 0), Vector2(0, -200), Vector2(0, -200) + Vector2(0, -200).rotated(deg_to_rad(165.0))])
+	assert_eq(_tidied(back), back, "a turn of 165 degrees")
+
+func test_a_pinned_street_comes_to_its_end_at_a_slant_and_not_by_a_stub_across() -> void:
+	var cases := {
+		# what: [the line, the most it turns at one point afterwards]
+		"moved 5 m to one side, it goes back to the end of the road it continues": [_line([Vector2(0, 0)]) + _dense([Vector2(5, 0), Vector2(5, -300)]), 30.0],
+		"its end 21 m to one side of the free end of another pin": [_line([Vector2(0, 0)]) + _dense([Vector2(20, -8), Vector2(20, -300)]), 30.0],
+		"a hook that comes back beside the street": [_dense([Vector2(0, 0), Vector2(1, -20)]) + _dense([Vector2(6, -14), Vector2(6, 300)]), 40.0],
+	}
+	for what: String in cases:
+		var line: PackedVector2Array = cases[what][0]
+		for is_turned: bool in [false, true]:
+			if is_turned:
+				line = line.duplicate()
+				line.reverse()
+			assert_eq(_tidied(line), line, "%s: a street that is of no pin keeps it" % what)
+			var tidy := _tidied(line, true)
+			assert_lt(_sharpest(tidy), cases[what][1], "%s: its sharpest turn" % what)
+			assert_eq(_hooks_in(tidy).size(), 0, what)
+			assert_eq(Rules.new([tidy] as Array[PackedVector2Array], [] as Array[PackedVector2Array]).crumbs().size(), 0, what)
+			var far := tidy[tidy.size() - 1] if not is_turned else tidy[0]
+			assert_eq(far, line[line.size() - 1] if not is_turned else line[0])
+			assert_almost_eq(MapGeo.distance_to_polyline(MapStreets.place_on(tidy, MapGeo.polyline_length(tidy) / 2.0), line), 0.0, 0.01, "%s: half way along it lies where it lay" % what)
+	# A stub may be cut off instead, at an end that meets nothing: what is left is the line it was, point for point.
+	var hook := _dense([Vector2(0, 0), Vector2(1, -20)]) + _dense([Vector2(6, -14), Vector2(6, 300)])
+	assert_eq(_tidied_with(_far_stub(), Vector2i(MapStreets.CUT, MapStreets.DRAWN)), _far_stub(), "a turn of 90 degrees at an end that meets nothing is the street's own")
+	var cut := _tidied_with(hook, Vector2i(MapStreets.CUT, MapStreets.DRAWN))
+	assert_eq(cut, hook.slice(hook.find(Vector2(1, -20))), "the hook is cut off where it has turned")
+	var fixed := PackedByteArray()
+	fixed.resize(hook.size())
+	fixed[0] = 1
+	fixed[hook.size() - 1] = 1
+	var whole := MapStreets.without_hooks(hook, fixed, Vector2i(MapStreets.CUT, MapStreets.NO_STUB))
+	assert_eq(whole[1][0], 1, "its new end is fixed")
+	assert_eq(whole[2][0], hook.find(Vector2(1, -20)), "and is the point of the line that it was")
+	assert_eq(whole[2][whole[2].size() - 1], hook.size() - 1)
+	hook.reverse()
+	assert_eq(_tidied_with(hook, Vector2i(MapStreets.DRAWN, MapStreets.CUT)).size(), cut.size(), "at either end")
+	# Not when that would leave it less than 40 m to its next join: a free end is no shorter.
+	hook.reverse()
+	assert_eq(_tidied_with(hook, Vector2i(MapStreets.CUT, MapStreets.DRAWN), [hook.find(Vector2(6, -14)) + 4]), hook)
+	# A corner of 60 degrees more than 25 m from the end is a corner.
+	var far_corner := _dense([Vector2(0, 0), Vector2(0, -28)]) + _dense([Vector2(6, -32), Vector2(260, -180)])
+	assert_eq(_tidied(far_corner, true), far_corner)
+	# With a join 12 m after the stub there is no room to draw it over, and it stays.
+	var stub: PackedVector2Array = cases["its end 21 m to one side of the free end of another pin"][0]
+	assert_eq(_tidied(stub, true, [3]), stub, "a join 14 m after the stub")
+	# With one 70 m after it, the join stays where it is and the street is drawn to its end before it.
+	var with_join := _tidied(stub, true, [11])
+	assert_true(with_join.has(stub[11]))
+	assert_lt(_sharpest(with_join), 30.0)
+	# What a curve is made of are points the line did not have.
+	var corner := _dense([Vector2(0, 0), Vector2(0, -200), Vector2(200, -100)])
+	fixed.resize(corner.size())
+	fixed.fill(0)
+	var curved := MapStreets.without_hooks(corner, fixed, Vector2i.ZERO)
+	assert_true(curved[2].has(MapStreets.NO_POINT))
+	for k in curved[0].size():
+		if curved[2][k] != MapStreets.NO_POINT:
+			assert_eq(curved[0][k], corner[curved[2][k]])
 
 func test_pins_of_one_name_whose_ends_meet_overlap_or_lie_within_60_m_are_one_line() -> void:
 	var first := _line([Vector2(0, 0), Vector2(500, 0)])
@@ -1460,9 +1679,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
 const SIDE_STREETS := 1320
-const SIDE_METRES := 268189.7
+const SIDE_METRES := 267966.0
 const SIDE_JOINS := 2724
-const SIDE_HASH := "20e1d982e44bb79a7fb8c53d13cb32e2d0c335b856c1bbb4be3ad89972d40cc6"
+const SIDE_HASH := "7f30acca7535f6d5a9966925ad75719ab88c6cc25377d41ed587710c810e0f98"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -1667,12 +1886,13 @@ func test_a_pinned_street_lies_where_the_reference_table_has_it_or_as_far_to_one
 		if fault != "":
 			off.append("%s (%s) %s" % [street.id, street.name, fault])
 		# The measure is tight: the same street 25 m to one side of where it lies, the side away from its
-		# pin's line, is not where the table has it.
+		# pin's line, is not where the table has it. To one side of the way it runs over the 50 m about its
+		# middle: Fairland Street has a stretch of 20 m across there, and along that it would be moved up its own line.
 		var length := MapGeo.polyline_length(street.line)
 		if length >= 100.0:
 			long += 1
 			var mid := MapStreets.place_on(street.line, length / 2.0)
-			var side := ((MapStreets.place_on(street.line, length / 2.0 + 1.0) - mid).normalized()).orthogonal() * 25.0
+			var side := ((MapStreets.place_on(street.line, length / 2.0 + 25.0) - MapStreets.place_on(street.line, length / 2.0 - 25.0)).normalized()).orthogonal() * 25.0
 			var nearer := INF
 			var farther := INF
 			for line: PackedVector2Array in pins[id]:
@@ -1864,6 +2084,29 @@ func test_every_street_drive_path_and_flight_keeps_clear_of_each_parkway_and_ram
 		if worst != "":
 			near.append(worst)
 	assert_eq(near.size(), 0, "%d streets nearer a parkway than they may be: %s" % [near.size(), ", ".join(near.slice(0, 6))])
+
+func test_no_street_drive_or_path_has_a_hook_a_fold_or_a_hairpin_and_nothing_has_crumbs() -> void:
+	if not _has_layer():
+		return
+	var rules := Rules.new(_lines_of(_built.streets.streets), _on_ground)
+	var crumbs := rules.crumbs()
+	assert_eq(crumbs.size(), 0, "%d with crumbs: %s" % [crumbs.size(), ", ".join(crumbs.slice(0, 4))])
+	var hooks := PackedStringArray()
+	for i in _built.streets.streets.size():
+		var street := _built.streets.streets[i]
+		if street.kind == &"steps":
+			continue    # a flight may turn as sharply as it likes
+		for hook in rules.hooks_of(i):
+			hooks.append("%s (%s): %s" % [street.id, street.name, hook])
+	assert_eq(hooks.size(), 0, "%d hooks: %s" % [hooks.size(), "; ".join(hooks)])
+	# A pinned street or a drive comes to the line it meets at a slant, not by a stretch across.
+	var stubs := PackedStringArray()
+	for i in _built.streets.streets.size():
+		var street := _built.streets.streets[i]
+		if street.name != "" and street.kind != &"steps":
+			for stub in rules.stubs_of(i):
+				stubs.append("%s (%s): %s" % [street.id, street.name, stub])
+	assert_eq(stubs.size(), 0, "%d stubs: %s" % [stubs.size(), "; ".join(stubs)])
 
 func test_every_street_drive_path_and_flight_can_be_reached_from_a_hand_drawn_road_by_way_of_joins() -> void:
 	if not _has_layer():

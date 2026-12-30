@@ -425,6 +425,11 @@ func _tell_cut(id: StringName, _its_name: String, _where: StringName, note: Stri
 		drive_notes[id].append(note)
 		drive_is_cut[id] = true
 
+## A drive that was eased says so with its other notes, and is as much laid as it was.
+func _tell_eased(id: StringName, _its_name: String, _where: StringName, note: String) -> void:
+	if drive_notes.has(id):
+		drive_notes[id].append(note)
+
 # --- The city steps ---
 
 ## The streets and roads that steps may join, and what is laid for feet, which they may not cross: in one net.
@@ -692,6 +697,14 @@ func _file_steps(line: PackedVector2Array, id: StringName, its_name: String, whe
 	steps.kind = &"steps"
 	steps.name = its_name
 	steps.area = where
+	# A point of the flight that lies on the one before it, or on its end, is no landing: the flight has its ends
+	# and the points between that are MapStreets.POINTS_APART_M from both neighbours.
+	var ends := line
+	line = PackedVector2Array([ends[0]])
+	for i in range(1, ends.size() - 1):
+		if ends[i].distance_to(line[line.size() - 1]) >= MapStreets.POINTS_APART_M and ends[i].distance_to(ends[ends.size() - 1]) >= MapStreets.POINTS_APART_M:
+			line.append(ends[i])
+	line.append(ends[ends.size() - 1])
 	for i in range(1, line.size()):
 		var treads := maxi(ceili(line[i - 1].distance_to(line[i]) / TREAD_M), 1)
 		for k in treads:
