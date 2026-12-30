@@ -7,7 +7,8 @@ extends RefCounted
 ##   - Free ends: a street's end that meets nothing is FREE_END_M or more from the street's last junction.
 ##   - Loose: every street can be reached from a seed by way of junctions.
 ##   - Stopped short: no free end stops just short of a line ahead, or of another free end.
-##   - Kept out: no street crosses a line of `keep_out`, or goes more than ALONG_M into a closed ring of it.
+##   - Kept out: no street crosses a line of `keep_out`, comes nearer to one than that line's share of `clear_of`,
+##     goes more than ALONG_M into a closed ring of it, or goes in by one edge of a ring and out by another.
 ##   - Itself: no street crosses itself or runs beside itself, and every street has two points and a length.
 ## Lines that continue each other end to end (a road in two entries, a street carried on by another) are one
 ## line to run beside. A street runs beside what continues it only where it comes back level with it.
@@ -36,6 +37,9 @@ var streets: Array[PackedVector2Array]
 var seeds: Array[PackedVector2Array]
 ## What the streets had to keep out of, each a line or a closed ring.
 var keep_out: Array[PackedVector2Array]
+## For each of `keep_out`, how far the streets had to keep from it, in metres: 0, and so for all it does not reach,
+## when they only had to keep out of it.
+var clear_of: PackedFloat32Array
 ## For each line, seeds first and then streets, the metres along it to each of its junctions, in order.
 var junctions: Array[PackedFloat32Array] = []
 
@@ -50,10 +54,12 @@ var _by_street: Array[PackedByteArray] = []    # for each junction of `junctions
 var _chain := PackedInt32Array()    # for each line, the first of the lines that continue each other end to end
 var _broken := PackedStringArray()  # streets that are no line
 
-func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Array], kept_out: Array[PackedVector2Array] = []) -> void:
+func _init(laid: Array[PackedVector2Array], there_before: Array[PackedVector2Array], kept_out: Array[PackedVector2Array] = [],
+		kept_clear_of: PackedFloat32Array = PackedFloat32Array()) -> void:
 	streets = laid
 	seeds = there_before
 	keep_out = kept_out
+	clear_of = kept_clear_of
 	_lines = seeds + streets
 	for i in range(seeds.size(), _lines.size()):
 		if _lines[i].size() < 2 or MapGeo.polyline_length(_lines[i]) < SAME_PLACE_M:
@@ -163,13 +169,20 @@ func short_ends() -> PackedStringArray:
 			out.append("%s has a free end %.1f m from its last junction (%s)" % [_name(i), last, _lines[i][_lines[i].size() - 1]])
 	return out
 
-## Streets that cross a line they had to keep out of, or go more than ALONG_M into a closed ring.
+## Streets that cross a line they had to keep out of or come nearer to it than they had to keep, that go more than
+## ALONG_M into a closed ring, or that go through one. A street goes through a ring, however thin the ring is there,
+## when the way round its edge from where the street goes in to where it comes out is more than twice as long as the
+## street between the two and 2 * ALONG_M: a road drawn along the edge, a little inside it, goes in and out by the
+## same edge, and one across a corner is no longer than the corner.
 func kept_out() -> PackedStringArray:
 	var out := PackedStringArray()
 	for n in keep_out.size():
 		var bar := keep_out[n]
 		var ring: MapGeo.Ring = MapGeo.Ring.new(bar) if bar.size() > 3 and bar[0] == bar[bar.size() - 1] else null
+		var clear := clear_of[n] if n < clear_of.size() else 0.0
 		var crossed := {}
+		var edges := {}    # a street -> [metres along it, metres round the ring] for each place it crosses the ring's edge
+		var round_m := 0.0
 		for k in range(1, bar.size()):
 			for stretch in _near(Rect2(bar[k - 1], Vector2.ZERO).expand(bar[k])):
 				var i := _line_of[stretch]
@@ -181,8 +194,35 @@ func kept_out() -> PackedStringArray:
 				if ring == null:
 					crossed[i] = true
 					out.append("%s crosses line %d that it must keep out of (%s)" % [_name(i), n, (crossing as Vector2).round()])
+				else:
+					if not edges.has(i):
+						edges[i] = []
+					edges[i].append([_starts_m[stretch] + _from[stretch].distance_to(crossing), round_m + bar[k - 1].distance_to(crossing)])
+			round_m += bar[k - 1].distance_to(bar[k])
 		if ring == null:
+			if clear > 0.0:
+				for i in range(seeds.size(), _lines.size()):
+					if crossed.has(i) or _lines[i].is_empty() or not _box(_lines[i]).grow(clear).intersects(_box(bar)):
+						continue
+					var least := clear - TOUCH_M
+					var where := Vector2.ZERO
+					for p in MapGeo.resample(_lines[i], EVERY_M / 2.0):
+						if MapGeo.distance_to_polyline(p, bar) < least:
+							least = MapGeo.distance_to_polyline(p, bar)
+							where = p
+					if least < clear - TOUCH_M:
+						out.append("%s is %.1f m from line %d, and must keep %.0f m from it (%s)" % [_name(i), least, n, clear, where.round()])
 			continue
+		for i: int in edges:
+			var places: Array = edges[i]
+			places.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+			for k in range(1, places.size()):
+				var between: float = places[k][0] - places[k - 1][0]
+				var round_it := absf(places[k][1] - places[k - 1][1])
+				round_it = minf(round_it, round_m - round_it)
+				if between > TOUCH_M and ring.has(_place(i, (places[k][0] + places[k - 1][0]) / 2.0)) and round_it > 2.0 * (between + ALONG_M):
+					out.append("%s goes through ring %d that it must keep out of, %.1f m of it (%s)" % [_name(i), n, between, _place(i, places[k][0]).round()])
+					break
 		for i in range(seeds.size(), _lines.size()):
 			if _lines[i].is_empty() or not Rect2(_lines[i][0], Vector2.ZERO).expand(_lines[i][_lines[i].size() - 1]).grow(MapGeo.polyline_length(_lines[i])).intersects(ring.box):
 				continue
@@ -191,6 +231,12 @@ func kept_out() -> PackedStringArray:
 					out.append("%s is %.1f m inside ring %d that it must keep out of (%s)" % [_name(i), MapGeo.distance_to_polyline(p, bar), n, p.round()])
 					break
 	return out
+
+static func _box(line: PackedVector2Array) -> Rect2:
+	var box := Rect2(line[0], Vector2.ZERO)
+	for p in line:
+		box = box.expand(p)
+	return box
 
 ## Streets that are no line, that cross themselves, or that run beside themselves: within NEAR_M of a part of
 ## themselves ITSELF_M or more away along the street, the same way, for more than NEAR_FOR_M.

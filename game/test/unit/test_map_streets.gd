@@ -109,8 +109,9 @@ func _most_off(lines: Array[PackedVector2Array], bearing_deg: float) -> float:
 				most = maxf(most, _off(line[i] - line[i - 1], bearing_deg))
 	return most
 
-func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVector2Array], what: String, keep_out: Array[PackedVector2Array] = []) -> Rules:
-	var rules := Rules.new(streets, seeds, keep_out)
+func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVector2Array], what: String, keep_out: Array[PackedVector2Array] = [],
+		clear_of: PackedFloat32Array = PackedFloat32Array()) -> Rules:
+	var rules := Rules.new(streets, seeds, keep_out, clear_of)
 	var faults := rules.faults()
 	assert_eq(faults.size(), 0, "%s: %s" % [what, ", ".join(faults.slice(0, 6))])
 	return rules
@@ -796,6 +797,36 @@ func test_the_rules_find_a_street_that_crosses_or_enters_what_it_must_keep_out_o
 	assert_eq(found.size(), 1, ", ".join(found))
 	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 is 5.0 m inside ring 0")
 
+func test_the_rules_find_a_street_that_comes_nearer_a_line_than_it_must_keep_from_it() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var parkway: Array[PackedVector2Array] = [_straight(Vector2(0.0, -105.0), 90.0, 200.0)]
+	var street := _one([Vector2(0.0, 0.0), Vector2(0.0, -100.0)])
+	assert_eq(Rules.new(street, [road], parkway).kept_out().size(), 0, "5 m short of a line that it must only keep out of")
+	var found := Rules.new(street, [road], parkway, PackedFloat32Array([12.0])).kept_out()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 is 5.0 m from line 0, and must keep 12 m from it")
+	assert_eq(Rules.new(_one([Vector2(0.0, 0.0), Vector2(0.0, -93.0)]), [road], parkway, PackedFloat32Array([12.0])).kept_out().size(), 0, "12 m short of it")
+	# One that runs along it, and comes too near in its middle alone.
+	var along := _one([Vector2(-80.0, 0.0), Vector2(-80.0, -90.0), Vector2(0.0, -97.0), Vector2(80.0, -90.0), Vector2(80.0, 0.0)])
+	found = Rules.new(along, [road], parkway, PackedFloat32Array([12.0])).kept_out()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_eq(Rules.new(along, [road], parkway, PackedFloat32Array([7.0])).kept_out().size(), 0, "it keeps 8 m")
+
+func test_the_rules_find_a_street_that_goes_through_a_ring_however_thin_and_none_in_a_road_along_its_edge() -> void:
+	var road := _straight(Vector2.ZERO, 90.0)
+	var street := _one([Vector2(0.0, 0.0), Vector2(0.0, -100.0)])
+	# A ground 8 m deep across the street: no place in it is more than 4 m from its edge.
+	var strip: Array[PackedVector2Array] = [_box(Vector2(0.0, -50.0), Vector2(200.0, 8.0))]
+	var found := Rules.new(street, [road], strip).kept_out()
+	assert_eq(found.size(), 1, ", ".join(found))
+	assert_string_contains(found[0] if found.size() == 1 else "", "street 0 goes through ring 0 that it must keep out of, 8.0 m of it")
+	# A street that ends in it, on the road along its edge, goes in and does not come out.
+	assert_eq(Rules.new(_one([Vector2(0.0, 0.0), Vector2(0.0, -49.0)]), [road], strip).kept_out().size(), 0, "it ends 3 m inside")
+	# One that lies along the edge, 3 m inside it, comes out by the edge it went in by, and one across a corner by the next.
+	var park: Array[PackedVector2Array] = [_box(Vector2(0.0, -150.0), Vector2(200.0, 200.0))]
+	assert_eq(Rules.new(_one([Vector2(-150.0, 0.0), Vector2(-50.0, -53.0), Vector2(50.0, -53.0), Vector2(150.0, 0.0)]), [road], park).kept_out().size(), 0, "along the edge")
+	assert_eq(Rules.new(_one([Vector2(-140.0, -102.0), Vector2(-56.0, -4.0)]), [road], park).kept_out().size(), 0, "across the corner, 2 m in")
+
 func test_the_rules_find_a_street_that_crosses_itself_runs_beside_itself_or_is_no_line() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)
 	var loop := _one([Vector2(0.0, 0.0), Vector2(0.0, -200.0), Vector2(100.0, -200.0), Vector2(100.0, -100.0), Vector2(-100.0, -100.0)])
@@ -1144,6 +1175,34 @@ func test_a_pin_starts_at_the_end_of_the_road_of_its_name_and_does_not_fail_for_
 # --- The heights of a block over made-up ground ---
 
 ## The ground under a block every 5 m, as `height` gives it for the metres along the block.
+func test_what_is_laid_nearer_a_parkway_than_a_street_may_be_is_cut_out_and_the_rest_stays_as_it_was() -> void:
+	var making := _among([])
+	making.keep_clear_of(_line([Vector2(-200, 0), Vector2(200, 0)]), 12.0, "the parkway")
+	# A street that comes to it squarely and ends 2 m from it.
+	var cut := {}
+	var pieces := making._clear_pieces(_line([Vector2(0, -100), Vector2(0, -50), Vector2(0, -2)]), cut)
+	assert_eq(pieces.size(), 1)
+	assert_eq(pieces[0].slice(0, 2), _line([Vector2(0, -100), Vector2(0, -50)]), "the points of the rest are those it had")
+	assert_almost_eq(pieces[0][pieces[0].size() - 1], Vector2(0, -12.1), Vector2(0.02, 0.02), "it ends 12 m from the centre line, and a little more")
+	assert_almost_eq(float(cut[0]), 10.0, 1.0, "the metres cut, and for which parkway")
+	# One that runs along it and is too near in its middle: two pieces, each a street of its own.
+	cut = {}
+	pieces = making._clear_pieces(_line([Vector2(-150, -40), Vector2(-50, -8), Vector2(50, -8), Vector2(150, -40)]), cut)
+	assert_eq(pieces.size(), 2)
+	for piece in pieces:
+		assert_gt(_least_gap(piece, making.parkways.lines[0]), 12.0)
+		var ends := [MapGeo.distance_to_polyline(piece[0], making.parkways.lines[0]), MapGeo.distance_to_polyline(piece[piece.size() - 1], making.parkways.lines[0])]
+		assert_almost_eq(float(ends.max()), 40.0, 0.001, "its own end stays")
+		assert_between(float(ends.min()), 12.0, 12.1, "and the other is where it comes within 12 m")
+	# One that keeps its distance is the line it was, and nothing is cut.
+	cut = {}
+	var clear := _line([Vector2(-150, -40), Vector2(0, -12.5), Vector2(150, -40)])
+	pieces = making._clear_pieces(clear, cut)
+	assert_eq(pieces, [clear] as Array[PackedVector2Array])
+	assert_true(cut.is_empty())
+	# And one that lies all along it is gone.
+	assert_eq(making._clear_pieces(_line([Vector2(-150, -5), Vector2(150, -5)]), cut).size(), 0)
+
 func _under(length: float, height: Callable) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var steps := ceili(length / 5.0)
@@ -1249,11 +1308,14 @@ const JOIN_LEVEL_M := 0.1
 ## Set by _take_layer(): the hand-drawn roads as a street meets them. `_on_ground` has the parts of the roads that a
 ## street may join, each with its road in `_on_ground_road`.
 ## `_barred` has what no street may meet: the bridges, and the parkways, ramps and trails where they are in no tunnel.
+## `_barred_clear` has for each how far a street keeps from it: MapStreets.clear_of() for a parkway or a ramp where it
+## is on the ground, and 0 for the rest, which a street only keeps out of.
 var _on_ground: Array[PackedVector2Array] = []
 var _on_ground_road: Array[StringName] = []
 var _barred: Array[PackedVector2Array] = []
 var _barred_name := PackedStringArray()
 var _barred_kind: Array[StringName] = []
+var _barred_clear := PackedFloat32Array()
 ## What no street enters: the water, the grounds, and the footprints of the landmarks, a trailhead's lot among them.
 var _no_go: Array[PackedVector2Array] = []
 var _no_go_name := PackedStringArray()
@@ -1290,6 +1352,7 @@ func _take_layer() -> void:
 					_barred.append(road.piece(at, span[0]))
 					_barred_name.append(String(road.id))
 					_barred_kind.append(road.kind)
+					_barred_clear.append(MapStreets.clear_of(_built.data.roads[i]["lanes_each_way"]) if road.kind != &"trail" else 0.0)
 				else:
 					_on_ground.append(road.piece(at, span[0]))
 					_on_ground_road.append(road.id)
@@ -1297,6 +1360,7 @@ func _take_layer() -> void:
 				_barred.append(road.piece(span[0], span[1]))
 				_barred_name.append("the bridge of %s" % road.id)
 				_barred_kind.append(road.kind)
+				_barred_clear.append(0.0)
 			at = maxf(at, span[1])
 	for bank in _built.banks_game:
 		_no_go.append(bank)
@@ -1395,10 +1459,10 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1321
-const SIDE_METRES := 269421.9
-const SIDE_JOINS := 2731
-const SIDE_HASH := "01409a8e76d13fccb1d9fd70a7da9d322e159bfa3d667cfb504a619d657c5c38"
+const SIDE_STREETS := 1320
+const SIDE_METRES := 268189.7
+const SIDE_JOINS := 2724
+const SIDE_HASH := "20e1d982e44bb79a7fb8c53d13cb32e2d0c335b856c1bbb4be3ad89972d40cc6"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -1472,7 +1536,7 @@ func test_no_place_of_the_map_is_put_on_a_side_street() -> void:
 func test_the_side_streets_of_the_whole_city_keep_the_rules_of_the_laying_among_themselves_and_with_the_roads() -> void:
 	if not _has_layer():
 		return
-	_assert_no_faults(_lines_of(_side.streets), _on_ground, "the city as one", _barred + _no_go)
+	_assert_no_faults(_lines_of(_side.streets), _on_ground, "the city as one", _barred + _no_go, _barred_clear)
 
 func test_the_side_streets_of_each_area_keep_the_rules_of_the_laying_with_all_that_is_round_them() -> void:
 	if not _has_layer():
@@ -1504,11 +1568,13 @@ func test_the_side_streets_of_each_area_keep_the_rules_of_the_laying_with_all_th
 			if _side.streets[i].area != area["id"] and boxes[i].intersects(reach):
 				round_it.append(_side.streets[i].line)
 		var near_bars: Array[PackedVector2Array] = []
-		for bar in bars:
-			if _box_of(bar).intersects(reach):
-				near_bars.append(bar)
+		var near_clear := PackedFloat32Array()
+		for k in bars.size():
+			if _box_of(bars[k]).intersects(reach):
+				near_bars.append(bars[k])
+				near_clear.append(_barred_clear[k] if k < _barred_clear.size() else 0.0)
 		# A street of another area may hang by a road that lies beyond the reach: whether it is loose is asked of the city as one.
-		var rules := Rules.new(own, round_it, near_bars)
+		var rules := Rules.new(own, round_it, near_bars, near_clear)
 		var faults := rules.beside() + rules.close_junctions() + rules.short_ends() + rules.stopped_short() + rules.kept_out() + rules.itself()
 		assert_eq(faults.size(), 0, "%s: %s" % [area["id"], ", ".join(faults.slice(0, 4))])
 	assert_gt(with_streets, 60, "most areas have side streets")
@@ -1772,6 +1838,32 @@ func test_no_side_street_meets_a_parkway_a_ramp_a_trail_or_a_bridge_and_one_may_
 			var road: MapRoads.Road = roads[join.with_road]
 			assert_false(MapStreetField.NOT_FOLLOWED.has(road.kind), "%s joins %s, a %s" % [_side.streets[join.street].id, road.id, road.kind])
 			assert_false(road.in_span(join.with_m), "%s joins %s on its bridge or in its tunnel" % [_side.streets[join.street].id, road.id])
+
+func test_a_street_keeps_12_m_from_the_centre_line_of_a_parkway_of_two_lanes_each_way_and_9_m_from_a_ramp_of_one() -> void:
+	assert_eq(MapStreets.clear_of(2), 12.0, "two lanes of 3 m, half the street's own two, and 3 m of verge")
+	assert_eq(MapStreets.clear_of(1), 9.0)
+	assert_eq(MapStreets.clear_of(3), 15.0)
+
+func test_every_street_drive_path_and_flight_keeps_clear_of_each_parkway_and_ramp_where_it_is_on_the_ground() -> void:
+	if not _has_layer():
+		return
+	assert_eq(Array(_barred_clear).filter(func(clear: float) -> bool: return clear > 0.0).size(), 11, "the pieces of the parkways and the ramp that are on the ground")
+	var near := PackedStringArray()
+	for street in _built.streets.streets:
+		var box := _box_of(street.line)
+		var worst := ""
+		var least := INF
+		for k in _barred.size():
+			if _barred_clear[k] <= 0.0 or not _box_of(_barred[k]).grow(_barred_clear[k]).intersects(box):
+				continue
+			for p in MapGeo.resample(street.line, 1.0):
+				var apart := MapGeo.distance_to_polyline(p, _barred[k])
+				if apart < _barred_clear[k] - 0.05 and apart < least:
+					least = apart
+					worst = "%s is %.1f m from %s at %s" % [street.id, apart, _barred_name[k], p.round()]
+		if worst != "":
+			near.append(worst)
+	assert_eq(near.size(), 0, "%d streets nearer a parkway than they may be: %s" % [near.size(), ", ".join(near.slice(0, 6))])
 
 func test_every_street_drive_path_and_flight_can_be_reached_from_a_hand_drawn_road_by_way_of_joins() -> void:
 	if not _has_layer():
@@ -2211,7 +2303,7 @@ func test_the_drives_keep_the_rules_of_the_streets_with_all_that_is_round_them()
 		for entry: Array in _all_joins_of[i]:
 			joins.append(entry[0])
 		assert_eq(_off_its_pin(drives[-1].line, joins, [_built.warp.line_to_game(pin["line"])]), "", "%s is where the table has it" % drives[-1].id)
-	_assert_no_faults(_lines_of(drives), _on_ground + _lines_of(_side.streets), "the drives", _bars_in_a_park())
+	_assert_no_faults(_lines_of(drives), _on_ground + _lines_of(_side.streets), "the drives", _bars_in_a_park(), _barred_clear)
 	# A drive has its heights from the joins it has with roads, streets and drives. The paths come later and take theirs
 	# from it, wherever along its slope they meet it.
 	var joins_of := _all_joins_of.duplicate()
@@ -2299,7 +2391,7 @@ func test_a_free_end_by_a_trail_is_by_a_line_and_one_by_a_parkway_is_not() -> vo
 		road.line = PackedVector2Array([Vector2(0.0, 200.0 * roads.size()), Vector2(100.0, 200.0 * roads.size())])
 		road.along = PackedFloat64Array([0.0, 100.0])
 		roads.append(road)
-		data.roads.append({"id": kind, "name": "", "spans": []})
+		data.roads.append({"id": kind, "name": "", "spans": [], "lanes_each_way": 2})
 	ways.map = BuiltMap.new()
 	ways.map.roads = MapRoads.new()
 	ways.map.roads.roads = roads

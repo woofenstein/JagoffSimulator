@@ -16,6 +16,11 @@ const KEEPS_30 := "it keeps %.0f m from %s, not %.0f m"
 ## The notes that say how many metres of a pin are not laid, and are not cuts: what lies where no street may be,
 ## and what lies along the road of its name.
 const BEYOND := "%.0f m of it lie in or beyond the water, a ground, a parkway or a trail and are not laid"
+## The note of a pin of which a part was cut off for lying nearer a parkway or a ramp than a street may: the metres
+## cut, how far it has to keep, and from what.
+const BY_PARKWAY := "%.0f m of it lie within %.0f m of %s and are not laid"
+## What is cut for that ends this far outside the distance to keep, so that rounding leaves it outside.
+const CLEAR_SPARE_M := 0.1
 const ALONG := "%.0f m of it lie along the road of its name and are not laid again"
 ## The note of a pin laid in part: the metres of its streets as they lie in the end, and of its line in the table. A
 ## pin bent at its ends may come out a little longer than its line: it says no more than the line has.
@@ -35,6 +40,14 @@ var keep_out: Array[PackedVector2Array] = []
 var keep_out_box: Array[Rect2] = []
 var fences := Net.new()               # the open lines among them
 var rings: Array[MapGeo.Ring] = []    # the closed rings among them
+## The parkways and ramps where they are on the ground, on no bridge and in no tunnel: each with how far a street
+## keeps from its centre line, MapStreets.clear_of(), and with its name. `parkway_reach` is the most of those.
+var parkways := Net.new()
+var parkway_clear := PackedFloat32Array()
+var parkway_name := PackedStringArray()
+var parkway_reach := 0.0
+## The lines of the net of which an end was cut off for a parkway: 1 for its start, 2 for its end, 3 for both.
+var cut_ends: Dictionary = {}
 ## The lines that streets grow from and join: the roads in the pieces of them that are on the ground, then the
 ## pins, then the streets as they are laid. For each, what it is, the box it lies in and its area; for a piece
 ## of road the road's index and the metres along the road to where the piece starts; for a pin its name and id.
@@ -104,11 +117,12 @@ func run() -> void:
 	_take_grounds()
 	_lay_pins()
 	_lay_areas()
+	_cut_by_parkways()
 	_find_nodes()
 	_find_stops()
 	while true:
 		_find_blocks()
-		if _drop_loose_and_stubs():
+		if _drop_loose_and_stubs() or _drop_cut_short():
 			continue
 		_set_heights()
 		if not _drop_steep():
@@ -133,13 +147,15 @@ func _take_roads() -> void:
 			if span[0] > at + MapStreets.SAME_JOIN_M:
 				_take_road(i, at, span[0], MapStreetField.NOT_FOLLOWED.has(built.kind))
 			if span[2]:
-				_take_road(i, span[0], span[1], true)
+				_take_road(i, span[0], span[1], true, false)
 			at = maxf(at, span[1])
 
-func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool) -> void:
+func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool, is_on_ground: bool = true) -> void:
 	var built := map.roads.roads[index]
 	var entry: Dictionary = map.data.roads[index]
 	var line := built.piece(from_m, to_m)
+	if is_on_ground and MapStreets.KEPT_CLEAR_OF.has(built.kind):
+		keep_clear_of(line, MapStreets.clear_of(entry["lanes_each_way"]), entry["name"] if entry["name"] != "" else String(entry["id"]))
 	if built.kind != &"trail":
 		beside.add(line)
 		beside_name.append(entry["name"] if entry["name"] != "" else String(entry["id"]))
@@ -289,6 +305,21 @@ func take_line(line: PackedVector2Array, its_name: String) -> void:
 ## A line or a closed ring that nothing may cross or enter.
 func keep_out_line(line: PackedVector2Array) -> void:
 	_keep_out(line)
+
+## A line that every street, path and flight of steps keeps `clear` metres from: a parkway or a ramp on the ground.
+func keep_clear_of(line: PackedVector2Array, clear: float, its_name: String) -> void:
+	parkways.add(line)
+	parkway_clear.append(clear)
+	parkway_name.append(its_name)
+	parkway_reach = maxf(parkway_reach, clear)
+
+## The parkway or ramp that a place is nearer to than a street may be, as its place among `parkways`: NONE when it
+## is near none.
+func _parkway_by(p: Vector2) -> int:
+	for stretch in parkways.near(Rect2(p, Vector2.ZERO).grow(parkway_reach)):
+		if p.distance_to(Geometry2D.get_closest_point_to_segment(p, parkways.from[stretch], parkways.to[stretch])) < parkway_clear[parkways.line_of[stretch]]:
+			return parkways.line_of[stretch]
+	return NONE
 
 ## Lays one pinned street among the roads and the pins laid before it, and gives its line: empty when it cannot
 ## be laid. `notes` gets what was done to it, and last why it cannot be laid. `is_last_in_part` then says
@@ -850,6 +881,132 @@ static func _comes_into(line: PackedVector2Array, known: Rect2) -> bool:
 			return true
 	return false
 
+# --- Clear of the parkways ---
+
+## Cuts out of every pin and every street of the pattern what lies nearer a parkway or a ramp than a street may, and
+## keeps each piece that is left as a line of its own, in the place of the whole. All the rest stays as it was laid.
+## What then hangs by nothing, or ends too soon after its last junction, is left out with the blocks, as ever.
+func _cut_by_parkways() -> void:
+	var lines := net.lines
+	var was := [kind.duplicate(), area.duplicate(), road.duplicate(), road_m.duplicate(), pin_name.duplicate(), pin_id.duplicate()]
+	net = Net.new()
+	for list: Variant in [kind, box, area, road, road_m, pin_name, pin_id, joins_on]:
+		list.clear()
+	for i in lines.size():
+		var pieces: Array[PackedVector2Array] = []
+		pieces.append(lines[i])
+		if was[0][i] != ROAD:
+			var by := {}    # the parkway a part was cut for -> the metres cut
+			pieces = _clear_pieces(lines[i], by)
+			for parkway: int in by:
+				_tell_cut(was[5][i], was[4][i], was[1][i], BY_PARKWAY % [by[parkway], parkway_clear[parkway], parkway_name[parkway]])
+		for piece in pieces:
+			var index := _add(piece, was[0][i], was[1][i])
+			var ends := (0 if piece[0] == lines[i][0] else 1) + (0 if piece[piece.size() - 1] == lines[i][lines[i].size() - 1] else 2)
+			if ends > 0:
+				cut_ends[index] = ends
+			road[index] = was[2][i]
+			road_m[index] = was[3][i]
+			pin_name[index] = was[4][i]
+			pin_id[index] = was[5][i]
+
+## The pieces of a line that are no nearer a parkway or a ramp than a street may be, in order: the line itself when
+## all of it is. `cut` gets, for each parkway that a part was cut for, the metres cut.
+func _clear_pieces(line: PackedVector2Array, cut: Dictionary) -> Array[PackedVector2Array]:
+	var pieces: Array[PackedVector2Array] = []
+	var length := MapGeo.polyline_length(line)
+	var steps := maxi(ceili(length / MapStreets.CUT_STEP_M), 1)
+	var from := float(NONE)    # where the piece that is being walked starts
+	var last := 0.0
+	var is_whole := true
+	for step in steps + 2:
+		var metres := minf(length * step / steps, length)
+		var by := _parkway_by(MapStreets.place_on(line, metres)) if step <= steps else 0
+		if by == NONE:
+			if from < 0.0:
+				from = 0.0 if step == 0 else _edge_of_clear(line, metres, last)
+		else:
+			if from >= 0.0:
+				var to := length if step > steps else _edge_of_clear(line, last, metres)
+				if to - from > MapStreets.SAME_JOIN_M:
+					pieces.append(line if from == 0.0 and to == length else MapStreets.piece_of(line, from, to))
+				from = NONE
+			if step <= steps:
+				is_whole = false
+				cut[by] = cut.get(by, 0.0) + (length / steps if step > 0 else 0.0)
+		last = metres
+	if is_whole:
+		pieces.assign([line])
+	return pieces
+
+## Between a place along a line that is clear of the parkways and one that is not, the last that is clear, less
+## CLEAR_SPARE_M towards the clear one.
+func _edge_of_clear(line: PackedVector2Array, clear_m: float, near_m: float) -> float:
+	for again in 10:
+		var middle := (clear_m + near_m) / 2.0
+		if _parkway_by(MapStreets.place_on(line, middle)) == NONE:
+			clear_m = middle
+		else:
+			near_m = middle
+	return clear_m + signf(clear_m - near_m) * CLEAR_SPARE_M
+
+## An end that was cut for a parkway meets nothing. Where it then stops short of a line straight ahead of it, with
+## nothing to keep out of between, or by the free end of another street, its last block is taken out too, as the
+## laying would have ended it at its last junction. True when it took one out: one at a time, as of two such ends
+## side by side one may stay.
+func _drop_cut_short() -> bool:
+	var free_ends := PackedInt32Array()    # the nodes where one line ends and meets nothing
+	for node in node_at.size():
+		if node_lines[node] == 1 and is_join[node] == 0:
+			free_ends.append(node)
+	for block in block_line.size():
+		var i := block_line[block]
+		for which: int in [1, 2]:
+			var stop := block_from[block] if which == 1 else block_to[block]
+			var node := stop_node[i][stop]
+			if not (cut_ends.get(i, 0) & which) or stop != (0 if which == 1 else stop_node[i].size() - 1) or is_join[node] == 1:
+				continue
+			var tip := node_at[node]
+			var before := _place(i, stop_m[i][stop] + (1.0 if which == 1 else -1.0))
+			var ahead := net.first_crossing(tip, tip + (tip - before).normalized() * (MapStreetLaying.SHORT_OF_M + MapStreetLaying.SPARE_M), i)
+			if not ahead.is_empty() and _is_there(ahead["line"], ahead["line_m"]) and _is_open(tip, ahead["at"]):
+				_leave_out(block, "cut back from a parkway, it would stop %.0f m short of %s" % [ahead["m"], _name_of(ahead["line"])])
+				return true
+			for other in free_ends:
+				if other != node and node_at[other].distance_to(tip) < MapStreetLaying.SHORT_OF_M and _is_open(tip, node_at[other]) \
+						and net.first_crossing(tip, node_at[other].lerp(tip, 0.01), i).is_empty():
+					_leave_out(block, "cut back from a parkway, it would stop %.0f m from the end of another street" % node_at[other].distance_to(tip))
+					return true
+	return false
+
+## Whether a line of the net is still part of the layer at a place along it: a road is, and a street where its
+## stretch there was not left out.
+func _is_there(line: int, metres: float) -> bool:
+	if kind[line] == ROAD:
+		return true
+	for k in alive[line].size():
+		if alive[line][k] == 1 and metres >= stop_m[line][k] - MapStreets.SAME_JOIN_M and metres <= stop_m[line][k + 1] + MapStreets.SAME_JOIN_M:
+			return true
+	return false
+
+## Whether nothing to keep out of lies between two places: no open line, and no ground but for its edge.
+func _is_open(from: Vector2, to: Vector2) -> bool:
+	return fences.first_crossing(from, to).is_empty() and not _is_deep(from.lerp(to, 0.5)) and not _is_deep(to)
+
+## What a line of the net is called in a note: its name, or what it is.
+func _name_of(line: int) -> String:
+	return pin_name[line] if pin_name[line] != "" else "a side street"
+
+## Says of a pin that a part of it was cut off after it was laid.
+func _tell_cut(id: StringName, its_name: String, where: StringName, note: String) -> void:
+	if id == &"":
+		return
+	for entry in out.changed:
+		if entry["id"] == id:
+			entry["what"] = "%s, %s" % [entry["what"], note]
+			return
+	out.changed.append({"id": id, "name": its_name, "area": where, "what": note, "is_part": false})
+
 # --- Where the lines meet ---
 
 ## A node wherever a street crosses or touches a road or another street. Roads among themselves are not looked at.
@@ -1271,7 +1428,7 @@ func _settle_pins(streets_of: Dictionary) -> void:
 		var told := 0.0    # the metres that its notes say are not laid
 		var is_cut := false
 		for note in notes:
-			if note.contains(" m of it lie in or beyond the water") or note.contains(" m of it lie along the road"):
+			if note.contains(" m of it lie in or beyond the water") or note.contains(" m of it lie along the road") or note.contains(" m of it lie within "):
 				told += float(note)
 			is_cut = is_cut or note.contains("cut ") or note.contains("left out")
 		if not is_cut and table - metres[id] - told > MapStreets.PIN_MOVE_M:

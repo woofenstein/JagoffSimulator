@@ -2,9 +2,9 @@ class_name MapStreets
 extends RefCounted
 ## The side streets of the map: a layer of its own, which the roads drawn by hand and the drive times know nothing of.
 ## make() lays it on a built map: first the streets pinned by name, each where the reference table has it, then
-## the pattern, area by area, grown from the roads, the pins and the streets laid before. Then it finds where they
-## all meet, gives every join a height, and leaves out each block that is too steep or too far from the ground,
-## with what that leaves hanging. MapStreetMaking does that work. After them, and without moving any, come the drives of
+## the pattern, area by area, grown from the roads, the pins and the streets laid before. Then it cuts out of them
+## what lies nearer a parkway or a ramp than clear_of() allows, finds where they all meet, gives every join a
+## height, and leaves out each block that is too steep or too far from the ground, with what that leaves hanging. MapStreetMaking does that work. After them, and without moving any, come the drives of
 ## a park, the paths of the parks that ask for them, and the city steps: MapFootWays does that.
 ##
 ## lay() fills one piece of ground with streets, outward from the roads and streets that are there already, the
@@ -78,6 +78,14 @@ const FILL_PCT := 25.0
 ## The ground is looked at in places this far apart each way. All areas together take 2 seconds; at 10 m it is 8, and
 ## no area's share moves by more than 0.03.
 const FILL_STEP_M := 20.0
+## A lane of a road is this wide, and a side street has one each way.
+const LANE_M := 3.0
+## The shoulder and the barrier of a parkway or a ramp, between its lanes and the edge of a street beside it: as wide
+## as a lane. Less, and a street's kerb would be the parkway's; more takes streets from the neighborhoods that lie
+## against a parkway, Downtown and the North Shore first.
+const VERGE_M := 3.0
+## The roads whose centre line a street keeps clear_of() from, where they are on the ground.
+const KEPT_CLEAR_OF: Array[StringName] = [&"parkway", &"ramp"]
 ## A block is measured against the ground this often along its length: every metre, so that it is CUT_M from
 ## the ground nowhere, and not only at places a few metres apart.
 const CUT_STEP_M := 1.0
@@ -235,6 +243,13 @@ static func make(map: BuiltMap) -> MapStreets:
 ## The length and depth of the blocks of an area of the map file: what the file gives, or else what its level has.
 static func block_of(area: Dictionary) -> Vector2:
 	return area["streets"].get("block_m", BLOCKS[area["level"]])
+
+## How far a side street, a path or a flight of steps keeps from the centre line of a parkway or a ramp that is on the
+## ground, in metres: the lanes it has on that side, half the street's own width, which is one lane, and the verge
+## between the two. 12 m from a parkway of two lanes each way, 9 m from a ramp of one. Where the parkway is on a
+## bridge or in a tunnel it is not on the ground, and this does not hold.
+static func clear_of(lanes_each_way: int) -> float:
+	return (lanes_each_way + 1) * LANE_M + VERGE_M
 
 ## The streets of one piece of ground, in the order they were laid. The same ground gives the same streets.
 static func lay(ground: Ground) -> Array[PackedVector2Array]:

@@ -91,11 +91,12 @@ func _take_all() -> void:
 
 ## Finds where what was laid meets all the rest, gives it its heights, leaves out what cannot be, and files it.
 func _join_up() -> void:
+	_cut_by_parkways()
 	_find_nodes()
 	_find_stops()
 	while true:
 		_find_blocks()
-		if _drop_loose_and_stubs() or _drop_cut_corners():
+		if _drop_loose_and_stubs() or _drop_cut_short() or _drop_cut_corners():
 			continue
 		_set_heights()
 		if not _drop_steep() and not _drop_free_ends():
@@ -106,10 +107,10 @@ func _is_near(line: PackedVector2Array) -> bool:
 	var its_box := _box_of(line)
 	return near.any(func(park: Rect2) -> bool: return park.intersects(its_box))
 
-func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool) -> void:
+func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool, is_on_ground: bool = true) -> void:
 	var built := map.roads.roads[index]
 	if near.is_empty() or _is_near(built.line):
-		super(index, from_m, to_m, is_kept_out)
+		super(index, from_m, to_m, is_kept_out, is_on_ground)
 		if built.kind == &"trail":
 			trails.add(built.piece(from_m, to_m))
 
@@ -418,6 +419,12 @@ func _is_by_a_line(node: int, block: int) -> bool:
 func _settle_pins(_streets_of: Dictionary) -> void:
 	pass
 
+## A drive that was cut for a parkway says so with its other notes, and is laid in part.
+func _tell_cut(id: StringName, _its_name: String, _where: StringName, note: String) -> void:
+	if drive_notes.has(id):
+		drive_notes[id].append(note)
+		drive_is_cut[id] = true
+
 # --- The city steps ---
 
 ## The streets and roads that steps may join, and what is laid for feet, which they may not cross: in one net.
@@ -595,6 +602,10 @@ func _may_lie(line: PackedVector2Array) -> bool:
 	if not _keeps_out(line, true):
 		why = "it would cross the water, a ground, a landmark, a parkway or a trail"
 		return false
+	for p in MapGeo.resample(line, 1.0):
+		if _parkway_by(p) != NONE:
+			why = "it would lie within %.0f m of %s" % [parkway_clear[_parkway_by(p)], parkway_name[_parkway_by(p)]]
+			return false
 	for crossing in _crossed(line):
 		if crossing["m"] > MapStreets.SAME_JOIN_M and crossing["m"] < length - MapStreets.SAME_JOIN_M:
 			why = "joined at both ends, it would cross %s" % _way_name(crossing["way"])
