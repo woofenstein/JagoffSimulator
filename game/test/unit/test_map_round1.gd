@@ -140,7 +140,9 @@ func test_an_anchor_off_its_centroid_says_where_it_stands_and_stands_there() -> 
 			# Near enough the main street for a drive to start there whatever the city factor is fitted to.
 			assert_lt(off, 400.0, "%s: metres from its main street" % id)
 		held.append(id)
-	assert_eq(held.size(), 28, "26 centres, the airport and the north end of McKnight Road: %s" % [held])
+	# 28 until round 4: the owner's round 3 note 3 carried Route 28 on to an end of its own.
+	assert_eq(held.size(), 29, "26 centres, the airport, the north end of McKnight Road and Route 28's: %s" % [held])
+	assert_has(held, &"route_28_north_end")
 	assert_has(held, &"airport")
 	assert_has(held, &"mcknight_road_north_end")
 	assert_has(held, &"station_square_centre")
@@ -401,7 +403,8 @@ func test_the_ground_checks_pass() -> void:
 		states[result["id"]] = result["state"]
 		entries[result["id"]] = result["entries"]
 	for id in GROUND_CHECKS:
-		assert_eq(states.get(id), "pass", "%s: %s" % [id, ", ".join(entries.get(id, PackedStringArray()).slice(0, 4))])
+		# Nothing was past 7 km until the owner's round 3 note 3 took Route 28 on to Tarentum, which is listed.
+		assert_eq(states.get(id), "excepted" if id == &"reach" else "pass", "%s: %s" % [id, ", ".join(entries.get(id, PackedStringArray()).slice(0, 4))])
 
 ## The end of a bridge, the mouth of a tunnel and the station of an incline say where they stand:
 ## "<its row>, D m from it: the <which> end|mouth|station, <how it was found on a road row>".
@@ -532,11 +535,13 @@ func test_every_link_of_a5_is_listed() -> void:
 ## of the reference.
 const HAND_ROADS: Array[StringName] = [&"squirrel_hill_ramp"]
 ## The streets that are drawn by hand for a note of the owner's, where the reference has no line that joins the two
-## places: each with the words its source begins with, and the most real metres it may be long. The last three are the
-## ways that Jackson Street and Heberton Street take through Highland Park.
+## places: each with the words its source begins with, and the most real metres it may be long. Three are the ways
+## that Jackson Street and Heberton Street take through Highland Park. The last two close the rounds by which a car
+## turns at Route 28's exits, for the owner's round 3 note 3: the Census has them, too short to be rows.
 const HAND_STREETS: Dictionary = {&"lake_dr_west": ["hand: the owner's round 2 note 1", 603.0],
 	&"jackson_st": ["hand: the owner's round 3 note 1", 351.0], &"connecting_rd": ["hand: the owner's round 3 note 1", 192.5],
-	&"heberton_st": ["hand: the owner's round 3 note 2", 312.0]}
+	&"heberton_st": ["hand: the owner's round 3 note 2", 312.0],
+	&"pittsburgh_st": ["hand: the owner's round 3 note 3", 290.0], &"east_st": ["hand: the owner's round 3 note 3", 94.0]}
 ## The trails that are drawn by hand along a river bank, where the reference has no line: the owner's round 1 notes 6
 ## and 7. Each with the words its source begins with, and the roads that run so near that bank that the trail cannot
 ## keep its distance from it: beside one of those it runs between the bank and the road.
@@ -672,6 +677,7 @@ const BY_HAND_OVER: Dictionary = {
 	&"mount_pleasant_rd": 724.0,    # by Williams Road, in a township whose roads the reference does not hold
 	&"great_allegheny_passage_south": 7076.0,    # by the Youghiogheny, before the trail's row begins: the owner's round 1 note 7
 	&"bunkerhill_st": 320.0,    # from the end of North Negley Avenue to where its row begins, 219 m: the owner's round 2 note 2; and 101 m on to where Heberton Street ends in the park: round 3's
+	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and two corners by Harmar, so that a car can hold them: the owner's round 3 note 3
 }
 
 ## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
@@ -764,12 +770,19 @@ func test_the_quicker_way_round_to_highland_park_exists() -> void:
 	assert_true(is_finite(quickest), "there is a way by any road")
 	assert_lte(quickest, _built.roads.drive_time(CITY[0], CITY[1], main))
 
-func test_nothing_is_farther_than_7_km() -> void:
+## But for what the owner's round 3 note 3 takes farther, Route 28's end and the streets there: each is listed as an
+## exception, with its own distance as the most it may have.
+func test_nothing_is_farther_than_7_km_but_what_is_listed() -> void:
 	if not _is_loaded():
 		return
+	var listed := {}
+	for entry in _built.data.exceptions:
+		if entry["check"] == &"reach":
+			listed[entry["entry"]] = float(entry["limit"]) + 0.1
+	assert_eq(listed.size(), 5, "things listed as farther")
 	var point: Vector2 = _built.anchors_game[&"the_point"]
 	for id: StringName in _built.anchors_game:
-		assert_lte(_built.anchors_game[id].distance_to(point), 7000.0, str(id))
+		assert_lte(_built.anchors_game[id].distance_to(point), listed.get("anchor %s" % id, 7000.0), str(id))
 	for id: StringName in _built.areas_game:
 		for outline: PackedVector2Array in _built.areas_game[id]:
 			for at in outline:
@@ -778,24 +791,24 @@ func test_nothing_is_farther_than_7_km() -> void:
 					break
 	for road in _built.roads.roads:
 		for at in road.line:
-			if at.distance_to(point) > 7000.0:
+			if at.distance_to(point) > listed.get("road %s" % road.id, 7000.0):
 				fail_test("%s is %.0f m from the Point" % [road.id, at.distance_to(point)])
 				break
 
 ## Every drive the page shows ends at a place by a road, in the order the owner reads them: the park,
-## the near suburbs, the far ones.
+## the near suburbs, the far ones, and last the end of Route 28, which the owner's round 3 note 3 asks for.
 func test_the_drives_are_the_park_then_the_near_suburbs_then_the_far() -> void:
 	if not _is_loaded():
 		return
 	var ends: Array = _built.data.targets.map(func(target: Dictionary) -> StringName: return target["to"])
 	assert_eq(ends, [&"highland_park_entrance", &"dormont_centre", &"mt_lebanon_centre", &"green_tree_centre", &"homestead_centre",
 		&"millvale_centre", &"sharpsburg_centre", &"aspinwall_centre", &"monroeville_centre", &"mcknight_road_north_end",
-		&"west_mifflin_centre", &"airport"])
+		&"west_mifflin_centre", &"airport", &"route_28_north_end"])
 	for target in _built.data.targets:
 		assert_eq(target["from"], &"downtown_centre")
 		assert_true(is_finite(_built.roads.drive_time(target["from"], target["to"], target["kinds"])), "there is a way to %s" % target["to"])
 		if target["to"] != &"highland_park_entrance":
-			var is_far: bool = target["to"] in [&"monroeville_centre", &"mcknight_road_north_end", &"west_mifflin_centre", &"airport"]
+			var is_far: bool = target["to"] in [&"monroeville_centre", &"mcknight_road_north_end", &"west_mifflin_centre", &"airport", &"route_28_north_end"]
 			assert_eq([target["min_s"], target["max_s"]], [240.0, 360.0] if is_far else [60.0, 240.0], str(target["to"]))
 
 ## No drive of the list runs a stretch one way and comes back beside it, as a drive does when two roads
@@ -804,7 +817,7 @@ func test_the_drives_are_the_park_then_the_near_suburbs_then_the_far() -> void:
 func test_no_listed_drive_doubles_back() -> void:
 	if not _is_loaded():
 		return
-	assert_eq(_built.data.targets.size(), 12, "drives")
+	assert_eq(_built.data.targets.size(), 13, "drives: 12 until the owner's round 3 note 3")
 	for target in _built.data.targets:
 		var way := _built.roads.route(target["from"], target["to"], target["kinds"])
 		var places := PackedVector2Array()    # every 10 m along it
@@ -855,14 +868,16 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 	if not _is_loaded():
 		return
 	var listed: Array = _built.data.exceptions.map(func(e: Dictionary) -> String: return "%s: %s" % [e["check"], e["entry"]])
-	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance"])
+	# The five of distance are Route 28's, for the owner's round 3 note 3, and so is the third edit of the ground.
+	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance", "reach: road route_28",
+		"reach: anchor route_28_north_end", "reach: road west_ninth_ave", "reach: road east_st", "reach: road west_eighth_ave"])
 	for e in _built.data.exceptions:
 		assert_not_null(e["limit"], "%s has its limit" % e["entry"])
 		assert_gt(str(e["reason"]).length(), 60, "%s says why" % e["entry"])
 		if e["check"] == &"targets":
 			assert_string_contains(e["reason"], "room")
 			assert_lte(float(e["limit"]), 240.0)
-	assert_eq(_built.data.height_edits.size(), 2)
+	assert_eq(_built.data.height_edits.size(), 3)
 	for edit in _built.data.height_edits:
 		assert_gt(str(edit["reason"]).length(), 60, "an edit says why")
 		assert_lte(float(edit["by_m"]), 10.0, "metres the ground is changed by")

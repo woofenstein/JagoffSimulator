@@ -1063,11 +1063,12 @@ class TableTest(unittest.TestCase):
                 places += [(lat1 + (lat2 - lat1) * n / steps, lon1 + (lon2 - lon1) * n / steps) for n in range(steps)]
             places.append(tuple(road[-1]))
             if "brings_no_places" in entry:
-                # Held to the opposite: what it runs through is not in the table.
-                self.assertEqual(entry["through"], [], entry["slug"])
+                # What it runs through is not in the table, but for the places listed, which another road brings:
+                # Springdale township and Harmar, for the streets by Route 28 of the owner's round 3 note 3.
                 self.assertGreater(len(entry["brings_no_places"]), 40, entry["slug"])
                 for name, place in outlines.items():
-                    self.assertFalse(any(inside(spot, place["outline"]) for spot in places), f"{entry['slug']}, {name}")
+                    runs_through = any(inside(spot, place["outline"]) for spot in places)
+                    self.assertEqual(runs_through, name in entry["through"], f"{entry['slug']}, {name}")
                 continue
             self.assertTrue(entry["through"], entry["slug"])
             reached = []

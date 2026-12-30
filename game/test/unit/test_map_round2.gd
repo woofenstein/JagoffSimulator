@@ -794,7 +794,7 @@ const KNOWN_STEP_MOST_M := 10.0
 func test_no_listed_drive_steps_across_a_gap_on_a_road_it_drives_no_length_of() -> void:
 	if not _is_loaded():
 		return
-	assert_eq(_built.data.targets.size(), 12, "drives")
+	assert_eq(_built.data.targets.size(), 13, "drives: 12 until the owner's round 3 note 3")
 	for target in _built.data.targets:
 		var legs := _built.roads.legs(target["from"], target["to"], target["kinds"])
 		for i in range(1, legs.size() - 1):
@@ -1145,7 +1145,7 @@ func test_notes_6_and_7_no_listed_drive_changes_when_the_trails_are_taken_out() 
 	if not without.data.errors.is_empty():
 		return
 	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - _of_kind_trail().size(), "roads without the trails and the paths to them")
-	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	assert_eq(_built.data.targets.size(), 13, "listed drives: 12 until the owner's round 3 note 3")
 	for target in _built.data.targets:
 		var drive := "%s > %s" % [target["from"], target["to"]]
 		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),

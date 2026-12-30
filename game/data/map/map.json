@@ -154,7 +154,8 @@
 		{"id": "duquesne_incline_upper", "name": "Duquesne Incline", "kind": "station", "ref": "wd:Q1266663", "real": [40.438163, -80.018966], "height_real_m": 346.6, "source": "wd:Q1266663, 136 m from it: the upper station, the place on road:grandview-ave nearest the row's point"},
 		{"id": "monongahela_incline_lower", "name": "Monongahela Incline", "kind": "station", "ref": "wd:Q6901799", "real": [40.432685, -80.004827], "height_real_m": 225.2, "source": "wd:Q6901799, 103 m from it: the lower station, the place on road:carson-st nearest the row's point"},
 		{"id": "monongahela_incline_upper", "name": "Monongahela Incline", "kind": "station", "ref": "wd:Q6901799", "real": [40.431301, -80.006162], "height_real_m": 325.0, "source": "wd:Q6901799, 88 m from it: the upper station, the place on road:grandview-ave nearest the row's point"},
-		{"id": "mcknight_road_north_end", "name": "McKnight Road, north end", "kind": "landmark", "ref": "road:mcknight-rd", "real": [40.553885, -80.020885], "height_real_m": 351.4, "source": "road:mcknight-rd, 0 m from it and 3217 m from the centroid of mu:Ross on a bearing of 5.97 degrees: where the road's line crosses the outline of mu:Ross on the north, the far end of the road people mean by McKnight Road", "routable": true}
+		{"id": "mcknight_road_north_end", "name": "McKnight Road, north end", "kind": "landmark", "ref": "road:mcknight-rd", "real": [40.553885, -80.020885], "height_real_m": 351.4, "source": "road:mcknight-rd, 0 m from it and 3217 m from the centroid of mu:Ross on a bearing of 5.97 degrees: where the road's line crosses the outline of mu:Ross on the north, the far end of the road people mean by McKnight Road", "routable": true},
+		{"id": "route_28_north_end", "name": "Tarentum, Route 28's end", "kind": "landmark", "ref": "road:route-28", "real": [40.597196, -79.769780], "height_real_m": 280.9, "source": "road:route-28, 0 m from it and 1133 m from the centroid of mu:Tarentum on a bearing of 226.15 degrees: where West 9th Avenue comes nearest the road, 62 m from the avenue's west end, and Route 28 ends on this map: the owner's round 3 note 3", "routable": true}
 	],
 	"required_places": [
 		{"name": "Downtown", "level": "full"},
@@ -205,7 +206,8 @@
 		{"from": "downtown_centre", "to": "monroeville_centre", "min_s": 240.0, "max_s": 360.0},
 		{"from": "downtown_centre", "to": "mcknight_road_north_end", "min_s": 240.0, "max_s": 360.0},
 		{"from": "downtown_centre", "to": "west_mifflin_centre", "min_s": 240.0, "max_s": 360.0},
-		{"from": "downtown_centre", "to": "airport", "min_s": 240.0, "max_s": 360.0}
+		{"from": "downtown_centre", "to": "airport", "min_s": 240.0, "max_s": 360.0},
+		{"from": "downtown_centre", "to": "route_28_north_end", "min_s": 240.0, "max_s": 360.0}
 	],
 	"links": [
 		{"id": "fort_pitt_tunnel", "name": "Fort Pitt Tunnel", "kind": "tunnel", "road": "parkway_west"},
@@ -238,6 +240,11 @@
 	],
 	"exceptions": [
 		{"check": "room", "entry": "highland_park", "reason": "North Highland Avenue is the street a local means by Highland Park's main street, and the part of it inside the neighborhood, about three quarters of a mile in reality, comes out shorter than 400 m on this map; Stanton Avenue close by is longer but runs along the neighborhood's edge.", "limit": 325.9},
-		{"check": "targets", "entry": "downtown_centre > highland_park_entrance", "reason": "The East End is drawn large enough to give Shadyside and East Liberty room for their main streets, which makes the drive out to Highland Park longer than three minutes.", "limit": 231.6}
+		{"check": "targets", "entry": "downtown_centre > highland_park_entrance", "reason": "The East End is drawn large enough to give Shadyside and East Liberty room for their main streets, which makes the drive out to Highland Park longer than three minutes.", "limit": 231.6},
+		{"check": "reach", "entry": "road route_28", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. Only the last of it lies past 7 km, among wooded hills with nothing else on them.", "limit": 7288.0},
+		{"check": "reach", "entry": "anchor route_28_north_end", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. This is the place where it ends, and where a drive to its end stops.", "limit": 7288.0},
+		{"check": "reach", "entry": "road west_ninth_ave", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7525.4},
+		{"check": "reach", "entry": "road east_st", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7526.0},
+		{"check": "reach", "entry": "road west_eighth_ave", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7525.2}
 	]
 }

@@ -1,4 +1,5 @@
 [
 	{"kind": "lower", "centre_real": [40.509974, -80.003746], "radius_real_m": 150.0, "by_m": 9.0, "reason": "McKnight Road's line climbs over the shoulder of this hill and drops into a dip just north of it. The shoulder is taken down 9 m so that the road needs no cut or bank deeper than a boulevard may have."},
-	{"kind": "raise", "centre_real": [40.434401, -79.95021], "radius_real_m": 80.0, "by_m": 2.0, "reason": "The Boulevard of the Allies crosses this hollow by Schenley Park on a bridge that round 1 does not draw. The hollow's floor is raised 2 m so that the road's bank is no deeper than a boulevard may have."}
+	{"kind": "raise", "centre_real": [40.434401, -79.95021], "radius_real_m": 80.0, "by_m": 2.0, "reason": "The Boulevard of the Allies crosses this hollow by Schenley Park on a bridge that round 1 does not draw. The hollow's floor is raised 2 m so that the road's bank is no deeper than a boulevard may have."},
+	{"kind": "lower", "centre_real": [40.574212, -79.787274], "radius_real_m": 200.0, "by_m": 3.0, "reason": "Route 28 is cut through the shoulder of this hill on its way to Tarentum. The shoulder is taken down 3 m so that the road needs no cut deeper than a parkway may have."}
 ]

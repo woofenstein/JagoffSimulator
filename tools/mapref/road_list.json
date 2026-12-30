@@ -6,7 +6,7 @@
   "roads, 'forks' and 'left_out': any other line of the names that ends within 100 m of the kept one without running alongside it stops the run until it is settled here, with a reason. A point [lat, lon] in 'forks' is where one record runs through a fork of the road: the record is split there so that the way on can join. A point in 'left_out' is an end of a line that is not the road. The points are the ones the stopped run printed.",
   "roads, 'stretch': for a road that runs on into boroughs and townships the map does not hold. extract.py takes in every one a listed road passes through, so the whole of such a road would bring them all into the table. 'from' and 'to' are two points of the kept line, as the run prints them; only the line between them goes into the table, and the reason is given.",
   "roads, 'closed': for a road that is one record closing on itself, with the reason in 'why_closed'. Without it such a line stops the run. Every other line of the name within 100 m of it has to be in 'left_out'.",
-  "roads, 'brings_no_places': the reason why the boroughs and townships that the road runs through do not come into the table. Its 'through' is empty, and a test holds it to run through no outline of the table; its box is that of outlines on either side of it.",
+  "roads, 'brings_no_places': the reason why the boroughs and townships that the road runs through do not come into the table. Its 'through' holds only places that are in the table without it, most often none, and a test holds it to run through no other outline of the table; its box is that of outlines on either side of it.",
   "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road. 'over' is for a bridge that is not over one unbroken stretch of water: 'valley' for none, 'island' for two with an island between.",
   "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through (Mount Oliver borough, inside the city, comes in with Brownsville Rd and Arlington Ave) or that holds a listed landmark.",
   "landmarks: FULLNAME values of the Census area-landmark file. One whose id is not to be made from that name, as where the Census shortens it, gives 'name' and 'slug'.",
@@ -930,6 +930,40 @@
    "box_from": ["nb:Highland Park"],
    "box": [40.467, -79.9286, 40.4882, -79.9061],
    "through": ["nb:Highland Park"]
+  },
+  {
+   "slug": "pillow-ave",
+   "names": ["Pillow Ave"],
+   "kind": "local",
+   "box_from": ["mu:Harmar", "mu:Springdale township"],
+   "box": [40.5205, -79.869, 40.5665, -79.7637],
+   "through": ["mu:Springdale township"],
+   "brings_no_places": "A street to turn round by at Route 28's exit at Harmar. It runs through Cheswick borough too, which the map does not hold, and taking it in would add a suburb where the owner asked only for a longer highway."
+  },
+  {
+   "slug": "low-grade-rd",
+   "names": ["Low Grade Rd", "Cheswick Ave"],
+   "kind": "local",
+   "box_from": ["mu:Harmar", "mu:Springdale township"],
+   "box": [40.5205, -79.869, 40.5665, -79.7637],
+   "through": ["mu:Springdale township", "mu:Harmar"],
+   "brings_no_places": "A street to turn round by at Route 28's exit at Harmar. It runs through Cheswick borough too, which the map does not hold, and taking it in would add a suburb where the owner asked only for a longer highway."
+  },
+  {
+   "slug": "west-ninth-ave",
+   "names": ["W 9th Ave"],
+   "kind": "local",
+   "box_from": ["mu:Tarentum"],
+   "box": [40.5929, -79.7799, 40.6165, -79.7413],
+   "through": ["mu:Tarentum", "mu:East Deer"]
+  },
+  {
+   "slug": "west-eighth-ave",
+   "names": ["W 8th Ave"],
+   "kind": "local",
+   "box_from": ["mu:Tarentum"],
+   "box": [40.5929, -79.7799, 40.6165, -79.7413],
+   "through": ["mu:Tarentum", "mu:East Deer"]
   }
  ],
  "crossings": [

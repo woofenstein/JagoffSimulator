@@ -1775,9 +1775,10 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
 const SIDE_STREETS := 1319
-const SIDE_METRES := 267902.0
+const SIDE_METRES := 267893.3
 const SIDE_JOINS := 2724
-const SIDE_HASH := "3b4e6c7b359d2026df22af746f41b25d1e050a1419f0fe46039796c7a0d7e889"
+## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
+const SIDE_HASH := "12cf32c7baf939eeb90a44e9f37bcde9a34bcbd920bacf0abfc833529a153193"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -1805,7 +1806,7 @@ func test_the_roads_and_the_drive_times_are_built_from_files_that_never_name_the
 func test_every_listed_drive_takes_the_same_time_with_the_side_streets_as_without() -> void:
 	if not _has_layer():
 		return
-	assert_eq(_built.data.targets.size(), 12, "the list has its twelve drives")
+	assert_eq(_built.data.targets.size(), 13, "the list has its drives: twelve until the owner's round 3 note 3")
 	for target in _built.data.targets:
 		var kinds: Array[StringName] = []
 		kinds.assign(target.get("kinds", []))

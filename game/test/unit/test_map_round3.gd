@@ -177,7 +177,7 @@ func test_notes_1_and_2_no_listed_drive_changes_when_the_two_streets_are_taken_o
 	if not without.data.errors.is_empty():
 		return
 	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - NEW_STREETS.size(), "roads without the two")
-	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	assert_eq(_built.data.targets.size(), 13, "listed drives: 12 until note 3")
 	for target in _built.data.targets:
 		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),
 			without.roads.drive_time(target["from"], target["to"], target["kinds"]), 0.001, "%s > %s" % [target["from"], target["to"]])
@@ -526,7 +526,7 @@ func test_the_paths_move_no_other_road_and_change_no_drive() -> void:
 		assert_almost_eq(_built.roads.steepest_pct(road.id), without.roads.steepest_pct(road.id), MOVED_MOST, "%s: its steepest slope" % road.id)
 		assert_almost_eq(_built.roads.deepest_cut(road.id)["depth_m"], without.roads.deepest_cut(road.id)["depth_m"], MOVED_MOST,
 			"%s: its deepest cut or fill" % road.id)
-	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	assert_eq(_built.data.targets.size(), 13, "listed drives: 12 until note 3")
 	for target in _built.data.targets:
 		var drive := "%s > %s" % [target["from"], target["to"]]
 		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),

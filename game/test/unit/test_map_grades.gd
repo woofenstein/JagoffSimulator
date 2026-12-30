@@ -817,7 +817,7 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 			"fill" if deepest["is_fill"] else "cut", deepest["at"].x, deepest["at"].y,
 			"  PAST ITS LIMIT" if deepest["depth_m"] > MapRoads.CUT_LIMIT_M[road.kind] else ""])
 		assert_lt(_real.steepest_pct(road.id), MapRoads.CAP_PCT[road.kind] + 0.1, str(road.id))
-	assert_eq(depths.size(), 108, "every road of the table: 32 at first, 36 main streets added for the areas, 23 streets added for round 1's roads, 16 for round 2's, and Bunkerhill Street for round 3's")
+	assert_eq(depths.size(), 112, "every road of the table: 32 at first, 36 main streets added for the areas, 23 streets added for round 1's roads, 16 for round 2's, Bunkerhill Street for round 3's, and four by Route 28's exits for its note 3")
 	assert_eq(_real.uneven_junctions(), [] as Array[Dictionary])
 	# Worked out roughly by other means, which left out the water, the shore and the tunnels.
 	for figure: Array in [["i-376", 22.0], ["route-28", 12.0], ["mcknight-rd", 10.0]]:
@@ -832,8 +832,10 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 	# Ohio River Boulevard stands alone here too, on a bank by a hollow. It was 6 m or less until round 4 moved this
 	# test's grid, by less than a cell, to hang where the real map's does.
 	assert_almost_eq(depths["ohio-river-blvd"], 7.4, 0.5)
+	# Pillow Avenue, by Route 28's exit at Harmar for the owner's round 3 note 3, goes down to the river on a slope.
+	assert_almost_eq(depths["pillow-ave"], 6.1, 0.5)
 	for slug: String in depths:
-		if not slug in ["i-376", "route-28", "mcknight-rd", "liberty-tunnel", "blvd-of-the-allies", "hazelwood-ave", "great-allegheny-passage", "ohio-river-blvd"]:
+		if not slug in ["pillow-ave", "i-376", "route-28", "mcknight-rd", "liberty-tunnel", "blvd-of-the-allies", "hazelwood-ave", "great-allegheny-passage", "ohio-river-blvd"]:
 			assert_lte(depths[slug], 6.0, slug)
 
 func test_the_real_roads_stand_far_above_the_drawn_ground_by_the_rivers() -> void:

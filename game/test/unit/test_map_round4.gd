@@ -14,6 +14,16 @@ const KEPT_LEAST_M := 15.0
 ## The metres of paths that each park had at the end of round 3, and the share of them that it keeps.
 const PATHS_M: Dictionary = {&"riverview_park": 2746.0, &"frick_park": 4523.0, &"schenley_park": 1895.0, &"highland_park": 1438.0}
 const PATHS_KEPT := 0.9
+## Where Route 28 ended before note 3, 700 m past Aspinwall, as [latitude, longitude].
+const OLD_END: Array[float] = [40.492217, -79.895294]
+## Each exit that note 3 gives the longer road: the street that a car leaves it by, and the round it then drives, in
+## order, each road leading on into the next. The last leads into the first again, and there the car goes back the way
+## it came: down Route 28 to Downtown, or up to Route 28.
+const EXITS: Dictionary = {
+	"at Harmar": {"at": [40.556731, -79.807707], "by": &"pillow_ave", "round": [&"pillow_ave", &"pittsburgh_st", &"low_grade_rd"]},
+	"at the end": {"at": [40.597196, -79.76978], "by": &"west_ninth_ave", "round": [&"route_28", &"west_ninth_ave", &"east_st", &"west_eighth_ave"]}}
+## A parkway of round 4 bends no tighter than this: the car's tires hold 73 m at the parkway's speed.
+const PARKWAY_BEND_M := 80.0
 
 func before_all() -> void:
 	_build_both({}, true)
@@ -360,6 +370,127 @@ func test_note_3_a_larger_box_leaves_every_node_of_the_ground_as_it_was() -> voi
 				differ += int(old.grid()[row * old.cols + col] != larger.grid()[(row + more.y) * larger.cols + col + more.x])
 		assert_eq(differ, 0, "nodes of %d with another height, %s cells added" % [old.rows * old.cols, more])
 
+func test_note_3_route_28_runs_unbroken_from_downtown_to_its_north_end() -> void:
+	if not _is_loaded():
+		return
+	assert_true(_built.data.anchors.has(&"route_28_north_end"), "the anchor is there")
+	if not _built.data.anchors.has(&"route_28_north_end"):
+		return
+	var road := _built_road_of(_built, &"route_28")
+	assert_eq(_built.data.anchors[&"route_28_north_end"]["name"], "Tarentum, Route 28's end")
+	assert_lt(road.at(road.length()).distance_to(_built.anchors_game[&"route_28_north_end"]), 0.5, "metres from where the road ends to the anchor")
+	assert_gt(road.length() - MapStreets.metres_on(road.line, _game(OLD_END[0], OLD_END[1])), 4000.0, "metres it goes on past its old end")
+	# On its way out it is one line: a drive leaves Downtown, comes onto it, and stays on it to the end.
+	var legs := _built.roads.legs(&"downtown_centre", &"route_28_north_end")
+	assert_gt(legs.size(), 0, "there is a way")
+	if legs.is_empty():
+		return
+	var on_it := legs.map(func(leg: MapGraph.Leg) -> StringName: return leg.road.id)
+	assert_eq(on_it.count(&"route_28"), 1, "the drive goes onto it once: %s" % [on_it])
+	assert_eq(on_it[on_it.size() - 1], &"route_28", "and never leaves it")
+	assert_almost_eq(legs[legs.size() - 1].to_m, road.length(), 1.0, "metres along it where the drive ends")
+
+func test_note_3_the_drive_to_its_north_end_is_the_last_of_the_list_and_takes_4_to_6_minutes() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(_built.data.targets.size(), 13, "listed drives")
+	var last := _built.data.targets[_built.data.targets.size() - 1]
+	assert_eq([last["from"], last["to"], last["kinds"], last["min_s"], last["max_s"]], [&"downtown_centre", &"route_28_north_end", [] as Array[StringName], 240.0, 360.0])
+	assert_between(_built.roads.drive_time(&"downtown_centre", &"route_28_north_end"), 240.0, 360.0, "seconds")
+
+## Where two roads of the map meet, as metres along the first: every place.
+func _meetings_of(a: StringName, b: StringName) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for junction in _built.roads.junctions:
+		if junction.a.id == a and junction.b.id == b:
+			out.append({"m": junction.a_m, "at": junction.a.at(junction.a_m), "interchange": junction.interchange})
+		elif junction.b.id == a and junction.a.id == b:
+			out.append({"m": junction.b_m, "at": junction.b.at(junction.b_m), "interchange": junction.interchange})
+	return out
+
+## A car that leaves the road goes round and comes back to it, and nowhere has to turn in its own length.
+func test_note_3_at_harmar_and_at_the_end_a_street_leads_round_and_back() -> void:
+	if not _is_loaded():
+		return
+	for exit: String in EXITS:
+		var by: StringName = EXITS[exit]["by"]
+		var off := _meetings_of(&"route_28", by)
+		assert_eq(off.size(), 1, "%s: places where %s meets Route 28" % [exit, by])
+		if off.size() != 1:
+			continue
+		assert_true(off[0]["interchange"], "%s: an interchange" % exit)
+		assert_lt(_game(EXITS[exit]["at"][0], EXITS[exit]["at"][1]).distance_to(off[0]["at"]), 1.0, "%s: metres from where it should be" % exit)
+		var ring: Array = EXITS[exit]["round"]
+		for i in ring.size():
+			var road := _built_road_of(_built, ring[i])
+			var before := _meetings_of(ring[i], ring[i - 1])
+			var after := _meetings_of(ring[i], ring[(i + 1) % ring.size()])
+			assert_eq([before.size(), after.size()], [1, 1], "%s: %s meets the one before and the one after" % [exit, ring[i]])
+			if road == null or before.size() != 1 or after.size() != 1:
+				continue
+			assert_gt(absf(after[0]["m"] - before[0]["m"]), 15.0, "%s: metres of %s on the way round" % [exit, ring[i]])
+			# From this road into the next, over the 8 m to either side of where they meet.
+			var next := _built_road_of(_built, ring[(i + 1) % ring.size()])
+			var on := _meetings_of(next.id, ring[i])[0]["m"] as float
+			var out := _meetings_of(next.id, ring[(i + 2) % ring.size()])
+			if out.is_empty():
+				continue
+			var into := after[0]["at"] as Vector2 - road.at(after[0]["m"] - 8.0 * signf(after[0]["m"] - before[0]["m"]))
+			var goes := -1.0 if i == ring.size() - 1 else signf(out[0]["m"] - on)    # both first roads begin at the end that the car goes back to
+			var onward := next.at(on + 8.0 * goes) - next.at(on)
+			assert_lte(rad_to_deg(absf(into.angle_to(onward))), 105.0, "%s: degrees from %s into %s" % [exit, ring[i], next.id])
+
+func test_note_3_the_exits_are_streets_and_no_highway() -> void:
+	if not _is_loaded():
+		return
+	for exit: String in EXITS:
+		for id: StringName in EXITS[exit]["round"]:
+			if id != &"route_28":
+				assert_eq(_road(id)["kind"], &"local", str(id))
+				assert_string_contains(_road(id)["source"], "the owner's round 3 note 3")
+
+func test_note_3_no_bend_of_the_new_part_is_tighter_than_80_m() -> void:
+	if not _is_loaded():
+		return
+	var road := _built_road_of(_built, &"route_28")
+	var from := MapStreets.metres_on(road.line, _game(OLD_END[0], OLD_END[1]))
+	# From 25 places a metre apart, so that no bend hides between two of the steps it is measured by.
+	for shift in 25:
+		var points := MapGeo.resample(road.piece(from - shift, road.length()), MapRoads.BEND_STEP_M)
+		var least := INF
+		var at := Vector2.ZERO
+		for i in range(2, points.size() - 1):
+			var into := points[i - 1] - points[i - 2]
+			var out := points[i] - points[i - 1]
+			var radius := into.length() * out.length() * points[i].distance_to(points[i - 2]) / maxf(2.0 * absf(into.cross(out)), 0.001)
+			if radius < least:
+				least = radius
+				at = points[i - 1]
+		assert_gte(least, PARKWAY_BEND_M, "metres of the tightest bend, at %s" % at.round())
+
+## 7,000 m from the Point is as far as the map may go. What note 3 takes past it is listed, each thing with its own
+## distance and no more, and the rule itself stays.
+func test_note_3_what_lies_past_7_km_is_listed_and_the_rule_stays() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(MapPlaceChecks.FARTHEST_M, 7000.0)
+	var past := {}
+	for thing in MapPlaceChecks.farthest(_built):
+		if thing["past"] > 0:
+			past[thing["key"]] = thing["far_m"]
+	var keys := past.keys()
+	keys.sort()
+	assert_eq(keys, ["anchor route_28_north_end", "road east_st", "road route_28", "road west_eighth_ave", "road west_ninth_ave"])
+	var listed := {}
+	for entry in _built.data.exceptions:
+		if entry["check"] == &"reach":
+			listed[entry["entry"]] = entry["limit"]
+			assert_gt(str(entry["reason"]).length(), 60, "%s says why" % entry["entry"])
+	assert_eq(listed.size(), past.size(), "exceptions for distance")
+	for key: String in past:
+		assert_true(listed.has(key), "%s is listed" % key)
+		assert_almost_eq(float(listed.get(key, 0.0)), past[key], 0.1, "%s: its limit is its own distance" % key)
+
 # --- What the two notes leave as it was ---
 
 func test_no_listed_drive_changes_when_the_roads_of_notes_1_and_2_are_taken_out() -> void:
@@ -377,7 +508,7 @@ func test_no_listed_drive_changes_when_the_roads_of_notes_1_and_2_are_taken_out(
 	if not without.data.errors.is_empty():
 		return
 	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - PARK_ROADS.size(), "roads without the three")
-	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	assert_eq(_built.data.targets.size(), 13, "listed drives: 12 until note 3")
 	for target in _built.data.targets:
 		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),
 			without.roads.drive_time(target["from"], target["to"], target["kinds"]), 0.001, "%s > %s" % [target["from"], target["to"]])
