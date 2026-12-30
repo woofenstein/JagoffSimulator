@@ -15,7 +15,8 @@ extends RefCounted
 ##   - where two laid streets cross, both have a point there; where a street crosses a seed, the street has one;
 ##   - streets meet and cross nowhere else.
 ## And what keeps slivers out, among the streets and between them and the seeds:
-##   - no street runs beside another line, within MapStreetLaying.NEAR_M of it, for more than a few metres;
+##   - no street runs beside another line, within MapStreetLaying.NEAR_M of it, for more than a few metres. On ground
+##     that `slants` the distance is SLANT_BESIDE_M, and beside means the same way to within SLANT_BESIDE_DEG;
 ##   - junctions on one line are MapStreetLaying.JUNCTION_M apart or more;
 ##   - an end that meets nothing is MapStreetLaying.FREE_END_M or more from the street's last junction.
 
@@ -118,7 +119,11 @@ class Ground:
 	## No street is laid where the ground rises more steeply than this along it, in metres to the hundred, as the
 	## field measures the rise, over 40 m.
 	var most_pct: float = 25.0
-	## Where the ground is steeper than `most_pct`, streets do not stop: they climb it slantwise. For paths.
+	## For paths. Where the ground is steeper than `most_pct`, they do not stop: they climb it slantwise. On all of the
+	## ground, level or steep, the limits named SLANT_ in MapStreetLaying then stand in for those of streets. A path
+	## keeps 15 m from a line that goes its way to within 15 degrees, and 20 m from another part of itself; it may leave
+	## a line at 15 degrees to it, is bent to a junction by up to 60, and goes up to 40 m beyond the outlines. And where
+	## it can go no farther it is bent to a line no farther off than a block is deep, and ends free only when none will do.
 	var slants := false
 	## With a `within_m` above 0, streets are laid only where one of the lines `within_of` is no farther than that.
 	var within_of: Array[PackedVector2Array] = []

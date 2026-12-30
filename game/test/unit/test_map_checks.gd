@@ -1369,6 +1369,42 @@ func test_the_report_gives_the_city_steps_by_area_and_the_flights_left_out() -> 
 		"  1 of the table left out:",
 		"    Birch Street, The Hill: it would cross a side street"]))
 
+func test_the_report_gives_the_paths_and_drives_of_each_park_and_what_became_of_the_drives() -> void:
+	var built := _field()
+	var park := built.data.grounds[0]
+	park["paths_m"] = 60.0
+	built.data.grounds = [park, {"id": &"meadow", "name": "Meadow"}]
+	built.ref._pins.append({"id": &"pin:loop", "of": park["ref"], "name": "Loop Drive", "kind": &"drive"})
+	built.ref._lines_real[&"pin:loop"] = PackedVector2Array([Vector2.ZERO, Vector2(1.0, 0.0)])
+	var layer := built.streets
+	# A drive from west to east, two paths from it, a third that crosses one of those, and a fourth on its own.
+	for one: Array in [["pin:loop", &"local", Vector2(0, 0), Vector2(300, 0)], ["path:park:1", &"path", Vector2(50, 0), Vector2(50, 100)],
+			["path:park:2", &"path", Vector2(200, 0), Vector2(200, 80)], ["path:park:3", &"path", Vector2(50, 60), Vector2(200, 60)], ["path:park:4", &"path", Vector2(400, 0), Vector2(400, 40)]]:
+		var street := MapStreets.Street.new()
+		street.id = StringName(one[0])
+		street.kind = one[1]
+		street.area = park["id"]
+		street.line = PackedVector2Array([one[2], one[3]])
+		layer.streets.append(street)
+	for one: Array in [[0, 50.0, 1, 0.0], [0, 200.0, 2, 0.0], [1, 60.0, 3, 0.0], [2, 60.0, 3, 150.0]]:
+		var join := MapStreets.Join.new()
+		join.street = one[0]
+		join.street_m = one[1]
+		join.with_street = one[2]
+		join.with_m = one[3]
+		layer.joins.append(join)
+	layer.changed = [
+		{"id": &"pin:loop", "name": "Loop Drive", "area": &"some_park", "what": "20 m cut off where it runs beside a side street, 300 m of its 320 m laid", "is_part": true},
+		{"id": &"pin:hill", "name": "Hill Drive", "area": &"some_park", "what": "moved 5 m to the east, away from Main Street", "is_part": false},
+		{"id": &"pin:a", "name": "Ash Street", "area": &"the_hill", "what": "90 m of its 200 m laid", "is_part": true}]
+	layer.left_out = [{"id": &"pin:lost", "name": "Lost Drive", "area": &"some_park", "what": &"drive", "why": "it runs beside Loop Drive"},
+		{"id": &"pin:b", "name": "Birch Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street"}]
+	assert_eq(MapCli.park_lines(built), PackedStringArray(["", "Paths and drives of the parks:",
+		"  %s: 370 m of paths in 2 pieces, which meet roads, streets and drives in 2 places and end free 4 times; 300 m of drives" % park["name"],
+		"    Loop Drive: in part: 20 m cut off where it runs beside a side street, 300 m of its 320 m laid",
+		"    Hill Drive: moved 5 m to the east, away from Main Street",
+		"    Lost Drive: left out: it runs beside Loop Drive"]))
+
 func test_the_report_tells_two_pins_of_one_name_in_one_neighborhood_apart_by_the_part_they_lie_in() -> void:
 	var built := _built()
 	var layer := MapStreets.new()

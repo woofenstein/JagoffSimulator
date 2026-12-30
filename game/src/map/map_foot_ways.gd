@@ -12,7 +12,8 @@ extends MapStreetMaking
 const PATH_PCT := 15.0
 ## How hard the hillside pulls at a path: harder than at a street.
 const HILL_WEIGHT := 3.0
-## A path may end free in the woods so many times in one park, and only this far from every other line.
+## A path may end free in the woods so many times in one park, and only this far from every line that a walker could
+## step to: a road, a street, a drive, a path or a trail. A parkway is none.
 const FREE_ENDS := 2
 const FREE_FROM_LINES_M := 25.0
 ## A path from a road or a street back to the same one goes farther from it than this, or it only cuts a corner.
@@ -33,6 +34,8 @@ const MADE_IN_AREA := 3
 ## below it, they make up over so many metres from their end.
 const TREAD_M := 5.0
 const FADE_M := 15.0
+## What a note calls a street of the pattern, which has no name.
+const UNNAMED := "a side street"
 
 ## How many streets there were before: the lines of the net that are roads are those of the map, and after them these.
 var streets_before := 0
@@ -40,8 +43,12 @@ var streets_before := 0
 var held: Dictionary = {}
 ## The boxes of the parks with paths, with the ground about them that is looked at. Without any, all the map is.
 var near: Array[Rect2] = []
-## For each drive that was fitted, by its id: what was done to it, and why blocks of it were left out.
+## For each drive that was fitted, by its id: what was done to it, and why blocks of it were left out; and whether a
+## stretch or a block of it is gone.
 var drive_notes: Dictionary = {}
+var drive_is_cut: Dictionary = {}
+## The trails, where they are in no tunnel: a walker could step from the end of a path to one.
+var trails := Net.new()
 
 func _init(of: BuiltMap, into: MapStreets) -> void:
 	super(null, into)
@@ -77,7 +84,7 @@ func _take_all() -> void:
 			continue
 		var index := _add(out.streets[i].line, ROAD, &"")
 		road[index] = map.roads.roads.size() + i
-		pin_name[index] = out.streets[i].name if out.streets[i].name != "" else String(out.streets[i].id)
+		pin_name[index] = out.streets[i].name if out.streets[i].name != "" else UNNAMED
 		beside.add(out.streets[i].line)
 		beside_name.append(pin_name[index])
 	_take_grounds()
@@ -100,8 +107,11 @@ func _is_near(line: PackedVector2Array) -> bool:
 	return near.any(func(park: Rect2) -> bool: return park.intersects(its_box))
 
 func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool) -> void:
-	if near.is_empty() or _is_near(map.roads.roads[index].line):
+	var built := map.roads.roads[index]
+	if near.is_empty() or _is_near(built.line):
 		super(index, from_m, to_m, is_kept_out)
+		if built.kind == &"trail":
+			trails.add(built.piece(from_m, to_m))
 
 func _keep_out(line: PackedVector2Array) -> void:
 	if near.is_empty() or _is_near(line):
@@ -144,19 +154,15 @@ func _run_drives() -> void:
 	if order.is_empty():
 		return
 	var best := _tried(order)
-	var seen := {}    # the pairs that were tried in an order that is still the best
 	var i := 1
 	while i < order.size():
-		var pair := [order[i - 1]["id"], order[i]["id"], i]
-		if not seen.has(pair) and _box_of(order[i - 1]["line"]).grow(MapStreets.PIN_APART_M + MapStreets.PIN_MOVE_M).intersects(_box_of(order[i]["line"])):
-			seen[pair] = true
+		if _box_of(order[i - 1]["line"]).grow(MapStreets.PIN_APART_M + MapStreets.PIN_MOVE_M).intersects(_box_of(order[i]["line"])):
 			var other := order.duplicate()
 			other.insert(i - 1, other.pop_at(i))
 			var work := _tried(other)
 			if work._new_metres() > best._new_metres() + MapStreets.SAME_JOIN_M:
 				best = work
 				order = other
-				seen.clear()
 				i = 0
 		i += 1
 	var best_m := {}    # the id of a drive -> the metres of it that are laid
@@ -172,11 +178,12 @@ func _run_drives() -> void:
 			entry.merge({"what": &"drive", "why": ", ".join(notes)})
 			out.left_out.append(entry)
 			continue
-		var is_part: bool = best_m[pin["id"]] < table - MapStreets.PIN_SHORT_M
+		var is_cut: bool = best.drive_is_cut[pin["id"]]
+		var is_part: bool = is_cut or best_m[pin["id"]] < table - MapStreets.PIN_SHORT_M
 		if is_part:
-			if not ", ".join(notes).contains("cut ") and not ", ".join(notes).contains("left out"):
+			if not is_cut:
 				notes.append(SHORT_ENDS % TAIL_M)
-			notes.append(LAID_M % [best_m[pin["id"]], table])
+			notes.append(LAID_M % [minf(best_m[pin["id"]], table), table])
 		if not notes.is_empty():
 			entry.merge({"what": ", ".join(notes), "is_part": is_part})
 			out.changed.append(entry)
@@ -210,14 +217,17 @@ func _lay_drives(pins: Array[Dictionary]) -> void:
 		if not line.is_empty():
 			pin_id[net.lines.size() - 1] = pin["id"]
 		drive_notes[pin["id"]] = notes
+		drive_is_cut[pin["id"]] = is_last_in_part
 
 ## Fits a drive as a pin is fitted, with each end that would meet nothing carried on to the nearest line within
-## REACH_M where that can be: the way with the most ends on a line, and of those the longest.
+## REACH_M where that can be: the way with the most ends on a line, and of those the longest. `is_last_in_part` then
+## says whether a part was cut off it.
 func _drive(line: PackedVector2Array, its_name: String, where: StringName, notes: PackedStringArray) -> PackedVector2Array:
 	own_name = its_name
 	var best := PackedVector2Array()
 	var best_notes := PackedStringArray()
 	var best_ends := -1
+	var best_in_part := false
 	var beyond: Array[Dictionary] = [net.nearest(line[0], REACH_M), net.nearest(line[line.size() - 1], REACH_M)]
 	for place in beyond:
 		if not place.is_empty() and place["m"] <= MapStreets.TOUCH_M:
@@ -231,6 +241,7 @@ func _drive(line: PackedVector2Array, its_name: String, where: StringName, notes
 		if carried & 2:
 			tried.append(beyond[1]["at"])
 		var its_notes := PackedStringArray()
+		is_last_in_part = false
 		tried = _fitted(tried, its_notes)
 		if tried.is_empty():
 			best_notes = its_notes if best.is_empty() else best_notes
@@ -242,6 +253,8 @@ func _drive(line: PackedVector2Array, its_name: String, where: StringName, notes
 			best = tried
 			best_ends = ends
 			best_notes = its_notes
+			best_in_part = is_last_in_part
+	is_last_in_part = best_in_part
 	notes.append_array(best_notes)
 	if best.is_empty():
 		return best
@@ -323,6 +336,7 @@ func _leave_out(block: int, reason: String, _pct: float = -1.0) -> void:
 	for k in range(block_from[block], block_to[block]):
 		alive[line][k] = 0
 	if kind[line] == PIN:
+		drive_is_cut[pin_id[line]] = true
 		drive_notes[pin_id[line]].append("%.0f m of it left out: %s" % [_length(block), reason])
 
 ## Leaves out the paths that leave a road or a street, stay by it and come back to it. Says whether it left out any.
@@ -379,9 +393,12 @@ func _drop_free_ends() -> bool:
 			dropped = true
 	return dropped
 
-## Whether another line, or another part of its own, is within FREE_FROM_LINES_M of the free end of a block.
+## Whether another line that a walker could step to, or another part of its own, is within FREE_FROM_LINES_M of the free
+## end of a block.
 func _is_by_a_line(node: int, block: int) -> bool:
 	var at := node_at[node]
+	if not trails.nearest(at, FREE_FROM_LINES_M).is_empty():
+		return true
 	for stretch in net.near(Rect2(at, Vector2.ZERO).grow(FREE_FROM_LINES_M)):
 		var line := net.line_of[stretch]
 		var on := Geometry2D.get_closest_point_to_segment(at, net.from[stretch], net.to[stretch])
@@ -503,21 +520,33 @@ func _reaching(line: PackedVector2Array) -> PackedVector2Array:
 		return both
 	var best := PackedVector2Array()
 	var least := INF
+	var others := Others.NONE_NEAR
 	for at_start: bool in [true, false]:
 		var other := _with_end(line, not at_start)
 		if other.is_empty():
 			continue
 		var moved := _with_end(other, at_start, _ways_at(other[other.size() - 1] if at_start else other[0]))
+		others = maxi(others, not_reached) as Others
 		var added := MapGeo.polyline_length(moved) - MapGeo.polyline_length(other)
 		if not moved.is_empty() and added < least:
 			best = moved
 			least = added
 	if best.is_empty():
-		why = "both its ends come to %s, and no other street or road that a straight way leads to is within %.0f m of either" % [
-			_way_name(shared[0]).replace("a side street", "one side street"), REACH_M]
+		var its_name := _way_name(shared[0]).replace(UNNAMED, "one side street")
+		if others == Others.NONE_NEAR:
+			why = "both its ends come to %s, and no other street or road is within %.0f m of either" % [its_name, REACH_M]
+		elif others == Others.AT_ITS_JUNCTIONS:
+			why = "both its ends come to %s, and any other street or road within %.0f m of either is nearest where it meets that one" % [its_name, REACH_M]
+		else:
+			why = "both its ends come to %s, and no straight way that crosses nothing leads to another street or road within %.0f m of either" % [its_name, REACH_M]
 	return best
 
-## A flight with one end on a street or a road that is none of `but_not`, or empty with `why` set.
+## Why an end of a flight reached no street or road when _with_end() last failed: none is near but those it may not
+## take, or each that is near is nearest where it meets one of those, or something lies between.
+enum Others { NONE_NEAR, AT_ITS_JUNCTIONS, BARRED }
+var not_reached := Others.NONE_NEAR
+
+## A flight with one end on a street or a road that is none of `but_not`, or empty with `why` and `not_reached` set.
 func _with_end(line: PackedVector2Array, at_start: bool, but_not: Array[int] = []) -> PackedVector2Array:
 	line = line.duplicate()
 	var tip := line[0] if at_start else line[line.size() - 1]
@@ -530,23 +559,34 @@ func _with_end(line: PackedVector2Array, at_start: bool, but_not: Array[int] = [
 			nearest[way] = on
 	var places: Array = nearest.values()
 	places.sort_custom(func(a: Vector2, b: Vector2) -> bool: return tip.distance_to(a) < tip.distance_to(b))
+	not_reached = Others.NONE_NEAR
 	for on: Vector2 in places:
 		if not but_not.is_empty() and _ways_at(on).any(func(way: int) -> bool: return but_not.has(way)):
-			continue    # it is where the other comes to one of those
+			not_reached = maxi(not_reached, Others.AT_ITS_JUNCTIONS) as Others
+			continue
 		if tip.distance_to(on) <= MapStreets.TOUCH_M:
 			return line
 		var link := PackedVector2Array([tip, on])
-		if not _keeps_out(link, false) or _meets_itself(PackedVector2Array([on]) + line if at_start else line + PackedVector2Array([on])).x >= 0.0 \
+		if not _keeps_out(link, false) or _crosses_itself(PackedVector2Array([on]) + line if at_start else line + PackedVector2Array([on])) \
 				or _crossed(PackedVector2Array([tip, on.move_toward(tip, MapStreets.TOUCH_M)])).size() > 0:
+			not_reached = Others.BARRED
 			continue
 		if at_start:
 			line.insert(0, on)
 		else:
 			line.append(on)
 		return line
-	why = "%s is within %.0f m of its %s end" % ["no street or road" if places.is_empty() else "no street or road that a straight way leads to, clear of the flight itself and of other lines,",
+	why = "%s is within %.0f m of its %s end" % ["no street or road" if places.is_empty() else "no street or road that a straight way leads to and crosses nothing",
 		REACH_M, _wind(tip - (line[line.size() - 1] if at_start else line[0]))]
 	return PackedVector2Array()
+
+## Whether a line crosses itself. Unlike a street, steps may come back beside themselves, however near.
+static func _crosses_itself(line: PackedVector2Array) -> bool:
+	for i in range(1, line.size()):
+		for k in range(i + 2, line.size()):
+			if MapGeo.segment_crossing(line[i - 1], line[i], line[k - 1], line[k]) != null:
+				return true
+	return false
 
 ## Whether steps may lie on a line whose two ends are on streets or roads: it crosses nothing between them, enters
 ## nothing to keep out of, and is not beside a street or a road for long. Sets `why` when not.
@@ -559,7 +599,7 @@ func _may_lie(line: PackedVector2Array) -> bool:
 		if crossing["m"] > MapStreets.SAME_JOIN_M and crossing["m"] < length - MapStreets.SAME_JOIN_M:
 			why = "joined at both ends, it would cross %s" % _way_name(crossing["way"])
 			return false
-	if _meets_itself(line).x >= 0.0:
+	if _crosses_itself(line):
 		why = "joined at both ends, it would cross itself"
 		return false
 	var run := {}    # each line it is beside -> for how many metres on end by now
@@ -579,7 +619,7 @@ func _way_name(way: int) -> String:
 	if way_road[way] != NONE:
 		return _name(way)
 	var street := out.streets[way_street[way]]
-	return street.name if street.name != "" else {&"local": "a side street", &"steps": "other steps", &"path": "a path"}[street.kind]
+	return street.name if street.name != "" else {&"local": UNNAMED, &"steps": "other steps", &"path": "a path"}[street.kind]
 
 ## The streets and roads, those that a car may use, that are at a place.
 func _ways_at(at: Vector2) -> Array[int]:

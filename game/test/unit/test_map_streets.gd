@@ -1392,6 +1392,30 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 		assert_true(_built.data.areas.any(func(area: Dictionary) -> bool: return area["id"] == street.area), "%s is in an area of the map" % street.id)
 	assert_eq(ids.size(), _side.streets.size(), "no two streets have one id")
 
+## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
+## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
+## figures from the test's own output, and says so.
+const SIDE_STREETS := 1321
+const SIDE_METRES := 269421.9
+const SIDE_JOINS := 2731
+const SIDE_HASH := "01409a8e76d13fccb1d9fd70a7da9d322e159bfa3d667cfb504a619d657c5c38"
+
+func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
+	if not _has_layer():
+		return
+	var all := []
+	for street in _side.streets:
+		all.append([String(street.id), street.name, String(street.area), street.line, street.heights])
+	for join in _side.joins:
+		all.append([join.street, join.street_m, String(join.with_road), join.with_street, join.with_m])
+	var hashed := HashingContext.new()
+	hashed.start(HashingContext.HASH_SHA256)
+	hashed.update(var_to_bytes(all))
+	assert_eq(_side.streets.size(), SIDE_STREETS, "streets")
+	assert_almost_eq(_length(_lines_of(_side.streets)), SIDE_METRES, 0.1, "metres")
+	assert_eq(_side.joins.size(), SIDE_JOINS, "joins")
+	assert_eq(hashed.finish().hex_encode(), SIDE_HASH, "every line, height and join")
+
 func test_the_roads_and_the_drive_times_are_built_from_files_that_never_name_the_side_streets() -> void:
 	for file: String in ["map_roads", "map_graph", "map_grades"]:
 		var source := FileAccess.get_file_as_string("res://src/map/%s.gd" % file)
@@ -2163,6 +2187,18 @@ func test_every_drive_and_every_flight_of_the_table_is_laid_or_left_out_with_a_r
 			assert_true(what.contains("cut ") or what.contains("left out") or what.contains("stops at that line"), "%s says why the rest is not laid: %s" % [id, what])
 			assert_string_contains(what, "%.0f m of its %.0f m laid" % [laid_m[id], table])
 	assert_eq(_later(&"local").size(), 6, "all six drives are laid")
+	# A drive that lost a stretch is laid in part, though carrying its ends on may make up for the metres.
+	var in_part := PackedStringArray()
+	for id: StringName in changed:
+		if laid_m.has(id):
+			var what := String(changed[id]["what"])
+			assert_false(what.contains("st:"), "%s names no street by its id: %s" % [id, what])
+			if changed[id]["is_part"]:
+				in_part.append(changed[id]["name"])
+			else:
+				assert_false(what.contains("cut "), "%s is not laid in part, and nothing is cut off: %s" % [id, what])
+	in_part.sort()
+	assert_eq(in_part, PackedStringArray(["East Circuit Road", "Greenfield Road", "Overlook Drive", "West Circuit Road"]))
 
 func test_the_drives_keep_the_rules_of_the_streets_with_all_that_is_round_them() -> void:
 	if not _has_layer():
@@ -2228,9 +2264,14 @@ func test_drives_paths_and_steps_cross_a_road_a_street_or_each_other_only_at_a_j
 		return
 	assert_gt(_meetings_have_joins(_side.streets.size(), _built.streets.streets.size()), 100, "they meet")
 
-func test_a_path_ends_free_only_well_clear_of_every_line_and_twice_in_a_park_at_the_most() -> void:
+func test_a_path_ends_free_only_25_m_from_every_line_a_walker_could_step_to_and_twice_in_a_park_at_the_most() -> void:
 	if not _has_layer():
 		return
+	var trails: Array[PackedVector2Array] = []
+	for k in _barred.size():
+		if _barred_kind[k] == &"trail":
+			trails.append(_barred[k])
+	assert_gt(trails.size(), 0, "there are trails")
 	var free := {}
 	for i in _later(&"path"):
 		var street := _built.streets.streets[i]
@@ -2240,13 +2281,64 @@ func test_a_path_ends_free_only_well_clear_of_every_line_and_twice_in_a_park_at_
 				continue
 			free[street.area] = free.get(street.area, 0) + 1
 			var tip := MapStreets.place_on(street.line, metres)
-			for line in _on_ground:
-				assert_gte(MapGeo.distance_to_polyline(tip, line), 24.9, "%s ends free, clear of the roads" % street.id)
+			for line in _on_ground + trails:    # a parkway is no line to step to, and does not count
+				assert_gte(MapGeo.distance_to_polyline(tip, line), 24.9, "%s ends free, clear of the roads and the trails" % street.id)
 			for k in _built.streets.streets.size():
 				if k != i and _box_of(_built.streets.streets[k].line).grow(25.0).has_point(tip):
 					assert_gte(MapGeo.distance_to_polyline(tip, _built.streets.streets[k].line), 24.9, "%s ends free, clear of %s" % [street.id, _built.streets.streets[k].id])
 	for park: StringName in free:
 		assert_lte(free[park], 2, "free ends in %s" % park)
+
+func test_a_free_end_by_a_trail_is_by_a_line_and_one_by_a_parkway_is_not() -> void:
+	var ways := MapFootWays.new(null, MapStreets.new())
+	var roads: Array[MapRoads.Road] = []
+	var data := MapData.new()
+	for kind: StringName in [&"parkway", &"trail"]:
+		var road := MapRoads.Road.new()
+		road.kind = kind
+		road.line = PackedVector2Array([Vector2(0.0, 200.0 * roads.size()), Vector2(100.0, 200.0 * roads.size())])
+		road.along = PackedFloat64Array([0.0, 100.0])
+		roads.append(road)
+		data.roads.append({"id": kind, "name": "", "spans": []})
+	ways.map = BuiltMap.new()
+	ways.map.roads = MapRoads.new()
+	ways.map.roads.roads = roads
+	ways.map.data = data
+	ways._take_roads()
+	for south: float in [20.0, 220.0, 230.0]:
+		ways.node_at.append(Vector2(50.0, south))
+	assert_false(ways._is_by_a_line(0, 0), "20 m from a parkway")
+	assert_true(ways._is_by_a_line(1, 0), "20 m from a trail")
+	assert_false(ways._is_by_a_line(2, 0), "30 m from a trail")
+
+func test_a_path_that_leaves_a_line_and_comes_back_to_it_goes_20_m_from_it() -> void:
+	if not _has_layer():
+		return
+	var back := 0
+	for i in _later(&"path"):
+		var line := _built.streets.streets[i].line
+		# What it meets that was there before it, road or street, by the metres along it.
+		var stops: Array[Array] = []
+		for entry: Array in _all_joins_of[i]:
+			var join: MapStreets.Join = entry[1]
+			var other := join.with_street if join.street == i else join.street
+			stops.append([entry[0], join.with_road if join.with_road != &"" else _built.streets.streets[other].id, other])
+		stops.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for k in range(1, stops.size()):
+			if stops[k][1] != stops[k - 1][1] or (stops[k][2] >= 0 and _built.streets.streets[stops[k][2]].kind != &"local"):
+				continue
+			var its := PackedVector2Array()
+			if stops[k][2] >= 0:
+				its = _built.streets.streets[stops[k][2]].line
+			else:
+				for road in _built.roads.roads:
+					its = road.line if road.id == stops[k][1] else its
+			var farthest := 0.0
+			for p in MapGeo.resample(MapStreets.piece_of(line, stops[k - 1][0], stops[k][0]), 1.0):
+				farthest = maxf(farthest, MapGeo.distance_to_polyline(p, its))
+			assert_gte(farthest, 20.0, "metres that %s goes from %s before it comes back to it" % [_built.streets.streets[i].id, stops[k][1]])
+			back += 1
+	assert_gt(back, 0, "some paths come back to the line that they left")
 
 ## The pieces that the paths of a park are in, each as its paths, by the joins they have with each other alone.
 func _pieces(park: StringName) -> Array[Dictionary]:
@@ -2357,7 +2449,41 @@ func test_a_flight_left_out_says_when_both_its_ends_come_to_one_street_and_when_
 		assert_eq(String(why[id]).begins_with("no street or road is within 40 m"), maxf(least[0], least[1]) > 40.0, "%s: its ends are %.0f m and %.0f m from the nearest line, and it says: %s" % [id, least[0], least[1], why[id]])
 		none_near += int(maxf(least[0], least[1]) > 40.0)
 	assert_gt(none_near, 0)
-	assert_string_starts_with(why.get(&"pin:polish-hill-jewel-street-steps", ""), "both its ends come to Herron Avenue, and no other")
+	assert_eq(why.size(), WHY_NO_STEPS.size(), "flights left out")
+	for id: StringName in WHY_NO_STEPS:
+		assert_eq(why.get(id, ""), WHY_NO_STEPS[id], id)
+
+## Why each flight of the table that is not laid is not. Each was looked at line by line: all that is within 40 m of its
+## ends, and what a straight way there meets. When the side streets move, look again before a reason is changed.
+const WHY_NO_STEPS: Dictionary = {
+	&"pin:garfield-north-winebiddle-street-steps": BESIDE_A_STREET,
+	&"pin:marshall-shadeland-dickson-street-steps": BESIDE_A_STREET,
+	&"pin:perry-south-hawkins-street-steps": BESIDE_A_STREET,
+	&"pin:carrick-highnote-way-steps": BESIDE_A_STREET,
+	&"pin:greenfield-anthony-street-steps": BESIDE_A_STREET,
+	&"pin:stanton-heights-57th-street-steps": "no street or road is within 40 m of its north-west end",
+	&"pin:upper-lawrenceville-56th-street-steps": "no street or road is within 40 m of its north-west end",
+	&"pin:bloomfield-ella-street-steps": "no street or road is within 40 m of its north end",
+	&"pin:homewood-north-sterrett-street-steps": "no street or road is within 40 m of its south end",
+	&"pin:troy-hill-basin-street-steps": "both its ends come to Troy Hill Road, and no other street or road is within 40 m of either",
+	&"pin:polish-hill-jewel-street-steps": "both its ends come to Herron Avenue, and no other street or road is within 40 m of either",
+	&"pin:perry-south-hawkins-street-steps-2": "both its ends come to Perrysville Avenue, and any other street or road within 40 m of either is nearest where it meets that one",
+	&"pin:troy-hill-basin-street-steps-2": "on this map it rises 5 in a hundred from end to end, which is no flight of steps",
+	&"pin:banksville-anise-street-steps": "on this map it rises 1 in a hundred from end to end, which is no flight of steps",
+	&"pin:spring-hill-city-view-lappe-lane-steps": "on this map it rises 7 in a hundred from end to end, which is no flight of steps",
+	&"pin:california-kirkbride-hyena-way-steps": "on this map it rises 8 in a hundred from end to end, which is no flight of steps",
+}
+const BESIDE_A_STREET := "it would lie within 12 m of a side street for more than 20 m"
+
+func test_a_link_of_a_flight_may_come_back_beside_the_flight_but_not_across_it() -> void:
+	# From its last point a flight is joined to a line that lies beside its first stretch, 20 m from it, or beyond it.
+	var flight := PackedVector2Array([Vector2(0, 0), Vector2(80, 0), Vector2(80, 20), Vector2(40, 20)])
+	assert_false(MapFootWays._crosses_itself(flight))
+	assert_false(MapFootWays._crosses_itself(flight + PackedVector2Array([Vector2(5, 20)])), "beside it")
+	assert_true(MapFootWays._crosses_itself(flight + PackedVector2Array([Vector2(40, -20)])), "across it")
+	var ways := MapFootWays.new(null, MapStreets.new())
+	ways._add_way(PackedVector2Array([Vector2(5, 10), Vector2(5, 60)]), 0, MapFootWays.NONE, 0.0)
+	assert_eq(ways._with_end(flight, false), flight + PackedVector2Array([Vector2(5, 20)]))
 
 func test_where_both_ends_of_a_flight_come_to_one_line_the_end_with_the_shorter_way_to_another_goes_there() -> void:
 	var main := PackedVector2Array([Vector2(0, -100), Vector2(0, 100)])
@@ -2418,6 +2544,33 @@ func test_a_flight_of_the_table_joins_two_lines_and_its_end_with_the_shorter_way
 	var moves := 0 if to_another[0] < to_another[1] else 1
 	gut.p("Mary Street: %s m to Josephine Street, %s m to another line" % [to_josephine, to_another])
 	assert_almost_eq(MapGeo.polyline_length(laid[mary].line), MapGeo.polyline_length(line) + to_josephine[1 - moves] + to_another[moves], 0.5, "the end with the shorter way to another line goes there")
+
+func test_of_more_blocks_than_three_in_an_area_the_three_steepest_are_made_into_steps() -> void:
+	var layer := MapStreets.new()
+	# Two streets 50 m apart: the one level, the other rises from 10 m above it to 40 m, which is 20 to 80 in a hundred.
+	for one: Array in [[0.0, 0.0, 0.0], [50.0, 10.0, 40.0]]:
+		var street := MapStreets.Street.new()
+		street.kind = &"local"
+		street.line = PackedVector2Array([Vector2(0, one[0]), Vector2(600, one[0])])
+		street.heights = PackedFloat32Array([one[1], one[2]])
+		layer.streets.append(street)
+	# Blocks from the one to the other, where they rise 30, 60, 20, 40, 70 and 50 in a hundred; and one of another area.
+	for one: Array in [[100.0, &"hill"], [400.0, &"hill"], [0.0, &"hill"], [200.0, &"hill"], [500.0, &"hill"], [300.0, &"hill"], [150.0, &"flats"]]:
+		layer.left_out.append({"id": StringName("out:%.0f" % one[0]), "name": "", "area": one[1], "what": &"block", "why": "", "pct": 30.0, "is_joined": true,
+			"length_m": 50.0, "line": PackedVector2Array([Vector2(one[0], 0), Vector2(one[0], 50)])})
+	var ways := MapFootWays.new(null, layer)
+	ways.map = BuiltMap.new()
+	ways.map.heights = _hillside(0.0, 0.0)
+	for i in 2:
+		ways._add_way(layer.streets[i].line, MapFootWays.NONE, i, 0.0)
+	ways._make_steps()
+	var made := {}
+	for entry in layer.left_out:
+		if entry.has("steps"):
+			made[entry["id"]] = entry["steps"]
+	assert_eq(made, {&"out:500": &"steps:hill:0", &"out:400": &"steps:hill:1", &"out:300": &"steps:hill:2", &"out:150": &"steps:flats:0"})
+	assert_eq(layer.streets.slice(2).map(func(street: MapStreets.Street) -> StringName: return street.id),
+		[&"steps:hill:0", &"steps:hill:1", &"steps:hill:2", &"steps:flats:0"])
 
 func test_the_steepest_blocks_left_out_are_steps_and_no_more_than_three_in_an_area() -> void:
 	if not _has_layer():
