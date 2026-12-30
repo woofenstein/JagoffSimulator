@@ -29,12 +29,12 @@ Drawing: [docs/map/round-02/map.html](map/round-02/map.html). What changed and w
 
 | # | The owner's words | What was changed |
 |---|---|---|
-| 1 | Square V14, near The Yinzoo: Lake drive can connect with North Negley Ave | |
-| 2 | Square V14, near Highland Park: Add bunker hill street connecting north negley to the end of highland ave adjacent to the park | |
-| 3 | Square U17, near Schenley Park: Make sure schenley park is a green area with a mix of forest and open fields | |
-| 4 | Square V17, near Frick Park: Make sure schenley park is a green wooded area with many paths | |
-| 5 | Square Q16, near Sixth Street Bridge: PNC Park goes around here | |
-| 6 | Square P16, near Allegheny West: Steelers stadium goes here | |
+| 1 | Square V14, near The Yinzoo: Lake drive can connect with North Negley Ave | Round 3: Lake Drive goes on behind the zoo to North Negley Avenue, that link drawn by hand |
+| 2 | Square V14, near Highland Park: Add bunker hill street connecting north negley to the end of highland ave adjacent to the park | Round 3: Bunkerhill Street, from North Negley Avenue to its crossing with Highland Avenue just short of the park; its west end by hand |
+| 3 | Square U17, near Schenley Park: Make sure schenley park is a green area with a mix of forest and open fields | Round 3: Schenley Park in woods and open fields, with paths and six drives |
+| 4 | Square V17, near Frick Park: Make sure schenley park is a green wooded area with many paths | Round 3: read as Frick Park: nearly all woods, 4.5 km of paths in one network with 11 ways in |
+| 5 | Square Q16, near Sixth Street Bridge: PNC Park goes around here | Round 3: a ballpark there, shown as Pay-N-See Park; size and exact spot by hand |
+| 6 | Square P16, near Allegheny West: Steelers stadium goes here | Round 3: a football stadium there, shown as Accursed Stadium, the owner's name for it; size and exact spot by hand |
 
 Note 4 was dropped at Frick Park and is read as Frick Park; note 3 is Schenley Park's.
 
@@ -42,3 +42,12 @@ With the notes, on 2026-12-29, the owner said: "This looks good.  A few notes: S
 pun theme, you can call it the GASP trail (Great Allegheny Scenic Passage).  Bike trails should be accessible on foot or
 via bike going off the streets.  When they are adjacent to or intersect a road, you may take liberties and add a couple
 trail heads with parking lots."
+
+For it, round 3 has: the trail ends where it did and is the GASP Trail; four trailheads with parking (31st Street, 11th
+Street, South Side, Homestead) and four more ways on; side streets in every neighborhood, city steps and park paths. On
+2026-12-29 the owner also said: ""Accursed Stadium" for the football stadium."
+
+## Round 3
+
+Drawing: [docs/map/round-03/map.html](map/round-03/map.html). What changed and what is asked:
+[changes.md](map/round-03/changes.md).
