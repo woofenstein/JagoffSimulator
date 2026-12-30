@@ -10,10 +10,10 @@ streets, or the city steps and park paths.
 
 | # | Your words | What the map shows now |
 |---|---|---|
-| 1 | Lake drive can connect with North Negley Ave | Done. Lake Drive goes on behind the zoo and comes out at North Negley Avenue. I drew that link by hand, so check its line. |
-| 2 | Add bunker hill street connecting north negley to the end of highland ave adjacent to the park | Done, as Bunkerhill Street. It meets Highland Avenue a few steps short of the avenue's end at the park. I drew its west end, to North Negley, by hand. |
+| 1 | Lake drive can connect with North Negley Ave | Done. Lake Drive now runs on between the zoo and the reservoir, and comes out at the north end of North Negley Avenue. I drew that link by hand, so check its line. |
+| 2 | Add bunker hill street connecting north negley to the end of highland ave adjacent to the park | Done, as Bunkerhill Street, along the south edge of the park; zoom well in to read its name. It meets Highland Avenue a few steps short of the avenue's end at the park. I drew its west end, to North Negley, by hand. |
 | 3 | Make sure schenley park is a green area with a mix of forest and open fields | Done. Woods are the deeper green, open fields the lighter. It also has paths, and six drives open to cars: Overlook, Panther Hollow, East and West Circuit, Schenley Drive and Greenfield Road. |
-| 4 | Make sure schenley park is a green wooded area with many paths | I read this as **Frick Park**, because that is where you dropped it. It is nearly all woods, with 4.5 km (2.8 miles) of paths in one connected network and 11 ways in. |
+| 4 | Make sure schenley park is a green wooded area with many paths | I read this as **Frick Park**, because that is where you dropped it. It is nearly all woods, with 4.5 km (2.8 miles) of paths in one connected network and 11 ways in. The paths are made up and lie close together; say if that looks wrong. |
 | 5 | PNC Park goes around here | Done, by the Sixth Street Bridge, as "Pay-N-See Park". Its size and exact spot are a guess. |
 | 6 | Steelers stadium goes here | Done, as "Accursed Stadium". Its size and exact spot are a guess. |
 
@@ -101,6 +101,7 @@ No need to note these.
 
 **For round 4**
 
+- Fort Duquesne Boulevard still runs close under the Strip Bike Trail for about a block, east of Sixth Street.
 - A landmark for every neighborhood.
 - Main roads that stop short: South Negley Avenue, Bates Street and Beechwood Boulevard.
 - Roads on top of each other: Ohio River Boulevard and California Avenue, Beechwood Boulevard and the Parkway East, Second

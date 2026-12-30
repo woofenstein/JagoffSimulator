@@ -29,7 +29,7 @@ Drawing: [docs/map/round-02/map.html](map/round-02/map.html). What changed and w
 
 | # | The owner's words | What was changed |
 |---|---|---|
-| 1 | Square V14, near The Yinzoo: Lake drive can connect with North Negley Ave | Round 3: Lake Drive goes on behind the zoo to North Negley Avenue, that link drawn by hand |
+| 1 | Square V14, near The Yinzoo: Lake drive can connect with North Negley Ave | Round 3: Lake Drive goes on between the zoo and the reservoir to the north end of North Negley Avenue, that link drawn by hand |
 | 2 | Square V14, near Highland Park: Add bunker hill street connecting north negley to the end of highland ave adjacent to the park | Round 3: Bunkerhill Street, from North Negley Avenue to its crossing with Highland Avenue just short of the park; its west end by hand |
 | 3 | Square U17, near Schenley Park: Make sure schenley park is a green area with a mix of forest and open fields | Round 3: Schenley Park in woods and open fields, with paths and six drives |
 | 4 | Square V17, near Frick Park: Make sure schenley park is a green wooded area with many paths | Round 3: read as Frick Park: nearly all woods, 4.5 km of paths in one network with 11 ways in |

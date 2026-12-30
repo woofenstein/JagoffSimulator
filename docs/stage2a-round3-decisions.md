@@ -95,6 +95,7 @@ The rest of this page is in engineers' language.
 65. (fix wave concerns): 36th Street's jog, Fort Duquesne Boulevard at 21.5 m for 85 m, the tidy at filing, and free ends under 100 degrees stand, subject to the re-review — each is measured, and doing more broke a fill or park gate — if wrong, single streets to touch up in round 4.
 66. (re-review residuals): no second fix wave; the understated "lies up to N m" (10 of 16 eased streets, by 1 to 3.4 m, and two that say nothing), Fort Duquesne Boulevard's "22 m" for 21.5, the 27 degree comment, naming the accepted jogs in the test, a misplaced comment: round 4 — only `tools/map.sh report` prints them, not the page or changes.md — if wrong, one line of code.
 67. (T11 panning): 36 ms at the 95th of a hundred, 3 over the aim, stands — the pane was hidden and the owner sees no hitch at that — if wrong, a drawing step to make faster.
+68. (final review, declined to judge): people's names in `tools/mapref/road_list.json` from Wikidata and a railroad company in a road's source stay — older than this round, no page or game shows them — if wrong, a few lines of reference data. The look of Frick Park's paths and which streets are missed are the owner's, and asked.
 
 ## Small findings left by each task
 
@@ -103,6 +104,7 @@ The rest of this page is in engineers' language.
 - Task 3 no made-up test of a touched square that crosses the park's edge (map_cover.gd _flattest). Riverview's lower bound dropped too: accepted, same reason as Frick.
 - Task 4 second_ave_access's pass is not a pass (2b carry, with T2's two); no test holds deepest_by_water of a path to 6 m; _built_road_of / TRAILS repeated in rounds 2 and 3 (move to real_map_test.gd; ride-along for T7); thirty_first_st_access's source: Railroad St's line stops 15 m (real) short of 31st.
 - Task 5 road_list.json about names the neighborhood of the street left out (not the street or brand): stands; Python tests take 22 s.
+- Task 6: kept_out() missed a street through a ring up to 8 m deep (fixed at the end); guards of _on_keep_out and :817 untested; test :736 names the seed only; _carried_to on steps ending in a meeting. Three more were fixed in Task 7.
 - Task 7: free ends after a left-out block not rechecked (carry the rule in T8's local_streets check); second fitting works on first-pass lines, joins_on not updated; even spacing of slope changes only (25 blocks lost to 6 m); no made-up tests for the leave-out loop, join heights, points on earlier lines, merged pins' bookkeeping; Grimes/Mooney two points <0.5 m apart differ 0.11 m; file sizes 1154/1214 lines, test 1784 lines 72 s.
 - Task 7: free ends of two pins within 27 m are joined by a stretch that turns 68 to 86 degrees (Fairland/Parkfield, Sylvania/Beltzhoover, Tabor/Stafford), no made-up test; Steuben Street ends in a 12 m stretch turning back 120 degrees; layer moves up to 2 km by area between commits, north_shore -0.8 km unexplained.
 - Task 7: _off_its_pin allows 60.5 m in the last 45 m of every end (streets <= 90 m not held to 15.5), its comment "or ends before" and unused `held`; SHORT_ENDS reason given by elimination, not where _with_ends cuts.
