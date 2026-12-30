@@ -19,6 +19,9 @@ const BEYOND := "%.0f m of it lie in or beyond the water, a ground, a parkway or
 ## The note of a pin of which a part was cut off for lying nearer a parkway or a ramp than a street may: the metres
 ## cut, how far it has to keep, and from what.
 const BY_PARKWAY := "%.0f m of it lie within %.0f m of %s and are not laid"
+## What is said of a pin that still runs nearer a bike trail than a street may, moved as far from it as a pin may
+## be: for how many metres, how near it comes, and to which trail.
+const BY_TRAIL := "for %.0f m it keeps %.0f m from %s, not %.0f m"
 ## What is said of a pin whose street had a hook taken out of it when it was filed.
 const HOOK_CUT := "a hook of %.0f m is cut off its end, which meets nothing"
 const EASED := "eased where it turned too sharply for a street, it lies up to %.0f m from where it was laid"
@@ -51,6 +54,9 @@ var parkways := Net.new()
 var parkway_clear := PackedFloat32Array()
 var parkway_name := PackedStringArray()
 var parkway_reach := 0.0
+## The bike trails that no pin runs beside (see MapStreets.BIKE_TRAILS), and the name of each.
+var bike_trails := Net.new()
+var bike_trail_name := PackedStringArray()
 ## The lines of the net of which an end was cut off for a parkway: 1 for its start, 2 for its end, 3 for both.
 var cut_ends: Dictionary = {}
 ## The lines that streets grow from and join: the roads in the pieces of them that are on the ground, then the
@@ -161,6 +167,8 @@ func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool, is_on
 	var line := built.piece(from_m, to_m)
 	if is_on_ground and MapStreets.KEPT_CLEAR_OF.has(built.kind):
 		keep_clear_of(line, MapStreets.clear_of(entry["lanes_each_way"]), entry["name"] if entry["name"] != "" else String(entry["id"]))
+	if MapStreets.BIKE_TRAILS.has(built.id):
+		keep_from_trail(line, entry["name"] if entry["name"] != "" else String(entry["id"]))
 	if built.kind != &"trail":
 		beside.add(line)
 		beside_name.append(entry["name"] if entry["name"] != "" else String(entry["id"]))
@@ -318,6 +326,81 @@ func keep_clear_of(line: PackedVector2Array, clear: float, its_name: String) -> 
 	parkway_name.append(its_name)
 	parkway_reach = maxf(parkway_reach, clear)
 
+## A bike trail that no pin runs beside.
+func keep_from_trail(line: PackedVector2Array, its_name: String) -> void:
+	bike_trails.add(line)
+	bike_trail_name.append(its_name)
+
+## How a line runs beside the bike trails, as {m, gap, name}: the longest stretch of it that lies nearer one than
+## MapStreets.TRAIL_APART_M, how near it comes in that stretch, and the name of the trail it is.
+func _by_a_trail(line: PackedVector2Array) -> Dictionary:
+	var best := {"m": 0.0, "gap": INF, "name": ""}
+	var places := MapGeo.resample(line, 1.0)
+	var run := 0.0
+	var gap := INF
+	for i in range(1, places.size()):
+		var here := INF
+		var its := NONE
+		for stretch in bike_trails.near(Rect2(places[i], Vector2.ZERO).grow(MapStreets.TRAIL_APART_M)):
+			var apart := places[i].distance_to(Geometry2D.get_closest_point_to_segment(places[i], bike_trails.from[stretch], bike_trails.to[stretch]))
+			if apart < here:
+				here = apart
+				its = bike_trails.line_of[stretch]
+		if here >= MapStreets.TRAIL_APART_M:
+			run = 0.0
+			gap = INF
+			continue
+		run += places[i].distance_to(places[i - 1])
+		gap = minf(gap, here)
+		if run > best["m"]:
+			best = {"m": run, "gap": gap, "name": bike_trail_name[its]}
+	return best
+
+## A pin that runs beside a bike trail for more than MapStreets.TRAIL_FOR_M, moved to the side away from it: as
+## little as keeps it MapStreets.TRAIL_APART_M from the trail, tried MapStreets.PIN_MOVE_STEP_M at a time, and
+## else as far as a pin may be moved, MapStreets.PIN_MOVE_M. It is not moved where that would take more than
+## TAIL_M of it into what it must keep out of. `notes` gets what was done, and how near the trail it then still is.
+func _off_the_trails(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector2Array:
+	var by := _by_a_trail(line)
+	if by["m"] <= MapStreets.TRAIL_FOR_M:
+		return line
+	var best := line
+	var best_by := by
+	var note := ""
+	for step in range(1, roundi(MapStreets.PIN_MOVE_M / MapStreets.PIN_MOVE_STEP_M) + 1):
+		for side: float in [1.0, -1.0]:
+			var tried := _clear_part(MapStreets.moved(line, side * step * MapStreets.PIN_MOVE_STEP_M))
+			if tried.size() < 2 or MapGeo.polyline_length(tried) < MapGeo.polyline_length(line) - TAIL_M:
+				continue
+			var its := _by_a_trail(tried)
+			# Beside the trail no more; or else farther from it; or else as far, with less of it beside the trail.
+			if best_by["m"] > MapStreets.TRAIL_FOR_M and (its["m"] <= MapStreets.TRAIL_FOR_M or its["gap"] > best_by["gap"] + 0.5 \
+					or (its["gap"] > best_by["gap"] - 0.5 and its["m"] < best_by["m"] - 1.0)):
+				best = tried
+				best_by = its
+				note = "moved %.0f m to the %s, away from %s" % [step * MapStreets.PIN_MOVE_STEP_M, _wind(MapStreets.moved(line, side)[0] - line[0]), by["name"]]
+		if best_by["m"] <= MapStreets.TRAIL_FOR_M:
+			break
+	if note != "":
+		notes.append(note)
+	if best_by["m"] > MapStreets.TRAIL_FOR_M:
+		notes.append(BY_TRAIL % [best_by["m"], best_by["gap"], best_by["name"], MapStreets.TRAIL_APART_M])
+	return best
+
+## Says of a pin's street that it runs beside a bike trail as it is filed, when that was not said of its line before:
+## the carrying on of an end to a join can bring more of it near the trail than its line had.
+func _tell_by_a_trail(street: MapStreets.Street) -> void:
+	if street.name == "" or street.kind != &"local" or bike_trails.lines.is_empty():
+		return
+	var by := _by_a_trail(street.line)
+	if by["m"] <= MapStreets.TRAIL_FOR_M:
+		return
+	var id := StringName(String(street.id).get_slice(":", 0) + ":" + String(street.id).get_slice(":", 1))
+	for entry in out.changed:
+		if entry["id"] == id and String(entry["what"]).contains("from %s, not %.0f m" % [by["name"], MapStreets.TRAIL_APART_M]):
+			return
+	_tell_cut(id, street.name, street.area, BY_TRAIL % [by["m"], by["gap"], by["name"], MapStreets.TRAIL_APART_M])
+
 ## The parkway or ramp that a place is nearer to than a street may be, as its place among `parkways`: NONE when it
 ## is near none.
 func _parkway_by(p: Vector2) -> int:
@@ -414,6 +497,7 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 	if clear < whole - 1.0:
 		notes.append(BEYOND % (whole - clear))
 		is_last_in_part = clear < whole - TAIL_M
+	line = _off_the_trails(line, notes)
 	cut_notes.clear()
 	var base := _sound(line, NONE, MapStreets.PIN_LEAST_M)
 	if base.is_empty():
@@ -1362,6 +1446,7 @@ func _file() -> void:
 	var metres_of: Array[Dictionary] = []    # for each street made here: each of those points -> how far along it lies
 	for k in ends_of.size():
 		metres_of.append(_tidy(out.streets[first_street + k], ends_of[k], stubs_of[k], cap_of[k]))
+		_tell_by_a_trail(out.streets[first_street + k])
 	for node in node_at.size():
 		for here: Array in at_node[node]:
 			here[1] = metres_of[here[0] - first_street][here[1]]

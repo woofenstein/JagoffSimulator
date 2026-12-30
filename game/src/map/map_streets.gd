@@ -120,6 +120,13 @@ const LANE_M := 3.0
 ## as a lane. Less, and a street's kerb would be the parkway's; more takes streets from the neighborhoods that lie
 ## against a parkway, Downtown and the North Shore first.
 const VERGE_M := 3.0
+## The bike trails, which no side street runs beside: nearer than TRAIL_APART_M for more than TRAIL_FOR_M. A street
+## so near a trail is the trail drawn twice, and of the two the trail is the one that is there. 25 m is a street's
+## half width, a trail's, and a row of lots between them; 40 m is what a pin may run beside a road. The short ways
+## that lead to a trail from a street are not among them: a street comes to those.
+const BIKE_TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"]
+const TRAIL_APART_M := 25.0
+const TRAIL_FOR_M := 40.0
 ## The roads whose centre line a street keeps clear_of() from, where they are on the ground.
 const KEPT_CLEAR_OF: Array[StringName] = [&"parkway", &"ramp"]
 ## A block is measured against the ground this often along its length: every metre, so that it is CUT_M from

@@ -1357,6 +1357,43 @@ func test_a_pinned_street_comes_to_its_end_at_a_slant_and_not_by_a_stub_across()
 		if curved[2][k] != MapStreets.NO_POINT:
 			assert_eq(curved[0][k], corner[curved[2][k]])
 
+func test_a_pin_that_runs_beside_a_bike_trail_is_moved_25_m_from_it_or_as_far_as_a_pin_may_be() -> void:
+	var trail := _line([Vector2(-200, 0), Vector2(900, 0)])
+	var roads := [[_line([Vector2(0, -300), Vector2(0, 300)]), "West Cross"], [_line([Vector2(600, -300), Vector2(600, 300)]), "East Cross"]]
+	# 12 m from the trail: moved 15 m it is 27 m from it.
+	var making := _among(roads)
+	making.keep_from_trail(trail, "River Trail")
+	var notes := PackedStringArray()
+	var laid := making.fit(_dense([Vector2(0, -12), Vector2(600, -12)]), "Water Street", notes)
+	assert_gt(laid.size(), 1, "it is laid: %s" % ", ".join(notes))
+	if laid.size() > 1:
+		assert_gt(_least_gap(laid.slice(1, laid.size() - 1), trail), 25.0, "it keeps 25 m from the trail")
+		assert_almost_eq(MapGeo.polyline_length(laid), 600.0, 1.0, "all of it")
+		assert_eq(", ".join(notes), "moved 15 m to the north, away from River Trail")
+	# 22 m from it: moved 5 m, and no farther than it must be.
+	making = _among(roads)
+	making.keep_from_trail(trail, "River Trail")
+	notes.clear()
+	laid = making.fit(_dense([Vector2(0, -22), Vector2(600, -22)]), "Water Street", notes)
+	assert_eq(", ".join(notes), "moved 5 m to the north, away from River Trail")
+	# 6 m from it: moved as far as a pin may be, it is laid 21 m from the trail and says so.
+	making = _among(roads)
+	making.keep_from_trail(trail, "River Trail")
+	notes.clear()
+	laid = making.fit(_dense([Vector2(0, -6), Vector2(600, -6)]), "Water Street", notes)
+	assert_gt(laid.size(), 1, "it is laid, not lost: %s" % ", ".join(notes))
+	if laid.size() > 1:
+		assert_almost_eq(_least_gap(laid.slice(1, laid.size() - 1), trail), 21.0, 0.5)
+		assert_eq(", ".join(notes), "moved 15 m to the north, away from River Trail, for 600 m it keeps 21 m from River Trail, not 25 m")
+	# One that only comes to the trail, one 30 m from it, and one that is near it for 37 m, are left where they are.
+	for line: PackedVector2Array in [_dense([Vector2(0, -200), Vector2(300, -200), Vector2(300, -8)]), _dense([Vector2(0, -30), Vector2(600, -30)]),
+			_dense([Vector2(0, -200), Vector2(300, -200), Vector2(300, -12), Vector2(600, -200)])]:
+		making = _among(roads)
+		making.keep_from_trail(trail, "River Trail")
+		notes.clear()
+		laid = making.fit(line, "Water Street", notes)
+		assert_false(", ".join(notes).contains("River Trail"), ", ".join(notes))
+
 func test_pins_of_one_name_whose_ends_meet_overlap_or_lie_within_60_m_are_one_line() -> void:
 	var first := _line([Vector2(0, 0), Vector2(500, 0)])
 	var gap := MapStreets.as_one(first, _line([Vector2(540, 0), Vector2(900, 0)]), 60.0)
@@ -1679,9 +1716,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
 const SIDE_STREETS := 1320
-const SIDE_METRES := 267966.0
+const SIDE_METRES := 267930.6
 const SIDE_JOINS := 2724
-const SIDE_HASH := "7f30acca7535f6d5a9966925ad75719ab88c6cc25377d41ed587710c810e0f98"
+const SIDE_HASH := "3cb36a0d49a18b1427188fafbdc3fe23aa7b4cf3c0301efe2d813e9633146dd3"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -2107,6 +2144,48 @@ func test_no_street_drive_or_path_has_a_hook_a_fold_or_a_hairpin_and_nothing_has
 			for stub in rules.stubs_of(i):
 				stubs.append("%s (%s): %s" % [street.id, street.name, stub])
 	assert_eq(stubs.size(), 0, "%d stubs: %s" % [stubs.size(), "; ".join(stubs)])
+
+## The side streets that run beside a bike trail nearer than 25 m for more than 40 m, and for how many metres each
+## does. One: Fort Duquesne Boulevard lay 6.3 m from the Strip Bike Trail at its nearest and within 25 m of it for
+## 236 m. Moved the 15 m that a pin may be moved, it keeps 21.5 m from the trail, and 85 m of it are nearer than
+## 25 m. That is the most it can have and be there.
+const BESIDE_A_TRAIL := {"pin:central-business-district-fort-duquesne-boulevard": 85.0}
+
+func test_no_side_street_runs_beside_a_bike_trail_nearer_than_25_m_for_more_than_40_m() -> void:
+	if not _has_layer():
+		return
+	var trails: Array[PackedVector2Array] = []
+	for road in _built.roads.roads:
+		if [&"strip_trail", &"great_allegheny_passage", &"great_allegheny_passage_south"].has(road.id):
+			trails.append(road.line)
+	assert_eq(trails.size(), 3, "the three bike trails; the eight ways to them are not counted")
+	var found := {}
+	var seen := 0
+	for street in _side.streets:
+		var longest := 0.0
+		var nearest := INF
+		for trail in trails:
+			if not _box_of(trail).grow(25.0).intersects(_box_of(street.line)):
+				continue
+			seen += 1
+			var run := 0.0
+			var places := MapGeo.resample(street.line, 1.0)
+			for k in range(1, places.size()):
+				var gap := MapGeo.distance_to_polyline(places[k], trail)
+				run = run + places[k].distance_to(places[k - 1]) if gap < 25.0 else 0.0
+				longest = maxf(longest, run)
+				nearest = minf(nearest, gap)
+		if longest > 40.0:
+			found[String(street.id)] = "%s (%s) runs within 25 m of a bike trail for %.0f m, and comes within %.1f m of it" % [street.id, street.name, longest, nearest]
+			assert_true(BESIDE_A_TRAIL.has(String(street.id)), found[String(street.id)])
+			assert_almost_eq(longest, float(BESIDE_A_TRAIL.get(String(street.id), 0.0)), 1.0, found[String(street.id)])
+			assert_gt(nearest, 21.0, found[String(street.id)])
+	assert_eq(found.size(), BESIDE_A_TRAIL.size(), "each street that is excepted still runs beside one")
+	assert_gt(seen, 20, "streets near the trails were looked at")
+	var boulevard := 0.0
+	for street in _side.streets:
+		boulevard += MapGeo.polyline_length(street.line) if street.name == "Fort Duquesne Boulevard" else 0.0
+	assert_gt(boulevard, 550.0, "Fort Duquesne Boulevard is moved, not lost")
 
 func test_every_street_drive_path_and_flight_can_be_reached_from_a_hand_drawn_road_by_way_of_joins() -> void:
 	if not _has_layer():
