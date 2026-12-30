@@ -1,0 +1,255 @@
+extends "res://test/helpers/real_map_test.gd"
+## The owner's notes on the round 3 drawing (docs/stage2a-markup.md), as the real map answers them, its side streets
+## among it. One test or more for each note, named for it.
+
+const Ways := preload("res://test/helpers/street_ways.gd")
+const JACKSON := &"pin:highland-park-jackson-street"
+const HEBERTON := &"pin:highland-park-heberton-street"
+## The roads drawn for notes 1 and 2. Bunkerhill Street, which goes on for note 2, was there before.
+const PARK_ROADS: Array[StringName] = [&"jackson_st", &"connecting_rd", &"heberton_st"]
+## A street that is kept beside another line comes no nearer to it than this.
+const KEPT_LEAST_M := 15.0
+## The metres of paths that each park had at the end of round 3, and the share of them that it keeps.
+const PATHS_M: Dictionary = {&"riverview_park": 2746.0, &"frick_park": 4523.0, &"schenley_park": 1895.0, &"highland_park": 1438.0}
+const PATHS_KEPT := 0.9
+
+func before_all() -> void:
+	_build_both({}, true)
+
+func _game(lat: float, lon: float) -> Vector2:
+	return _built.warp.to_game(MapGeo.to_real(lat, lon, _built.data.origin_lat, _built.data.origin_lon))
+
+## The streets of a pin: one, unless something was taken out of its middle.
+func _streets_of(pin: StringName) -> Array[MapStreets.Street]:
+	var out: Array[MapStreets.Street] = []
+	for street in _built.streets.streets:
+		if street.id == pin or String(street.id).begins_with(String(pin) + ":"):
+			out.append(street)
+	return out
+
+## The one street of a pin, or null with the test failed.
+func _street_of(pin: StringName) -> MapStreets.Street:
+	var streets := _streets_of(pin)
+	assert_eq(streets.size(), 1, "streets that %s is laid as" % pin)
+	return streets[0] if streets.size() == 1 else null
+
+func _pin_line(pin: StringName) -> PackedVector2Array:
+	for entry in _built.ref.pins():
+		if entry["id"] == pin:
+			return _built.warp.line_to_game(entry["line"])
+	fail_test("the reference has no %s" % pin)
+	return PackedVector2Array()
+
+## The place on a road or a street where it is nearest to another.
+func _where_they_meet(line: PackedVector2Array, other: PackedVector2Array) -> Vector2:
+	var best := line[0]
+	for p in MapGeo.resample(line, 1.0):
+		if MapGeo.distance_to_polyline(p, other) < MapGeo.distance_to_polyline(best, other):
+			best = p
+	return best
+
+func test_the_map_file_loads_with_no_errors() -> void:
+	assert_eq(_built.data.errors, PackedStringArray())
+
+# --- Note 1: "Jackson street bends here and runs parallel behind Stanton Avenue to the park" ---
+
+func test_note_1_jackson_street_is_one_street_from_its_west_end_round_the_bend_to_the_park() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(JACKSON)
+	var row := _pin_line(JACKSON)
+	if street == null or row.is_empty():
+		return
+	assert_eq(street.name, "Jackson Street")
+	assert_gte(MapGeo.polyline_length(street.line), 0.95 * MapGeo.polyline_length(row), "metres laid, of the %.0f that its line has" % MapGeo.polyline_length(row))
+	assert_lt(street.line[0].distance_to(row[0]), MapStreets.PIN_SHORT_M, "metres from its line's west end to where it starts")
+	var park: PackedVector2Array = _built.grounds_game[&"highland_park"]
+	assert_lt(MapGeo.distance_to_polyline(street.line[street.line.size() - 1], park), 2.0, "metres from the park's edge to where it ends")
+	assert_true(street.line[street.line.size() - 1].is_equal_approx(_built.roads.line(&"jackson_st")[0]), "it ends where the road of its name begins")
+
+## Behind Stanton Avenue: it runs up the hill's side of the avenue, all the way from the bend to the park, nearer than
+## the 30 m that every other street keeps, and never nearer than a street that is kept there may.
+func test_note_1_jackson_street_runs_behind_stanton_avenue_from_its_bend_to_the_park() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(JACKSON)
+	if street == null:
+		return
+	var stanton := _built.roads.line(&"stanton_ave")
+	var bend := MapStreets.metres_on(street.line, _game(40.470442, -79.912711))
+	var behind := MapStreets.piece_of(street.line, bend, INF)
+	assert_gt(MapGeo.polyline_length(behind), 120.0, "metres from the bend to the park")
+	for p in MapGeo.resample(behind, 5.0):
+		var apart := MapGeo.distance_to_polyline(p, stanton)
+		assert_between(apart, KEPT_LEAST_M, MapStreets.PIN_APART_M, "metres from Stanton Avenue at %s" % p.round())
+		assert_lt(p.x, MapStreets.place_on(stanton, MapStreets.metres_on(stanton, p)).x, "it is west of the avenue at %s" % p.round())
+
+func test_note_1_a_car_drives_jackson_street_from_beyond_negley_avenue_into_the_park() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(JACKSON)
+	if street == null:
+		return
+	var park_road := _built_road_of(_built, &"jackson_st")
+	var west := MapStreets.place_on(street.line, 5.0)
+	assert_lt(west.x, _where_they_meet(street.line, _built.roads.line(&"north_negley_ave")).x - 40.0, "its west end is beyond Negley Avenue")
+	# By way of its bend: the shortest way of all cuts that corner by the streets behind it.
+	var bend := _game(40.470013, -79.913186)
+	assert_eq(Ways.street_way(_built, west, bend), PackedStringArray([JACKSON]))
+	assert_eq(Ways.street_way(_built, bend, park_road.at(30.0)), PackedStringArray([JACKSON, "jackson_st"]))
+	assert_eq(Ways.street_way(_built, park_road.at(30.0), bend), PackedStringArray(["jackson_st", JACKSON]), "and back")
+	assert_eq(Ways.street_way(_built, bend, west), PackedStringArray([JACKSON]), "and back")
+
+func test_note_1_jackson_street_goes_on_through_the_park_and_by_connecting_road_to_lake_drive() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(JACKSON)
+	if street == null:
+		return
+	assert_eq(_road(&"jackson_st")["name"], "Jackson Street", "it keeps its name in the park")
+	assert_eq(_road(&"connecting_rd")["name"], "Connecting Road")
+	# As the real way goes: from the end of the pin's line past the place where the drives meet, and by the line that
+	# the Census has for Connecting Rd.
+	var through := [[&"jackson_st", 40.475145, -79.911947], [&"jackson_st", 40.4771, -79.9136], [&"connecting_rd", 40.477492, -79.913339], [&"connecting_rd", 40.47863, -79.91165]]
+	for place: Array in through:
+		assert_lt(MapGeo.distance_to_polyline(_game(place[1], place[2]), _built.roads.line(place[0])), 0.5, "metres from %s to [%s, %s]" % place)
+	for id in PARK_ROADS:
+		assert_eq(_road(id)["kind"], &"local", str(id))
+		assert_string_starts_with(_road(id)["source"], "hand: the owner's round 3 note ")
+	var lake := _built_road_of(_built, &"lake_dr")
+	var meets := MapStreets.metres_on(lake.line, _game(40.47863, -79.91165))
+	for beyond: float in [-40.0, 40.0]:
+		assert_eq(Ways.street_way(_built, MapStreets.place_on(street.line, MapGeo.polyline_length(street.line) - 5.0), lake.at(meets + beyond)),
+			PackedStringArray([JACKSON, "jackson_st", "connecting_rd", "lake_dr"]), "to %.0f m along Lake Drive from where they meet" % beyond)
+
+func test_note_1_what_is_said_of_jackson_street_is_that_it_is_kept_near_the_avenue_by_hand() -> void:
+	if not _is_loaded():
+		return
+	var said := PackedStringArray()
+	for entry in _built.streets.changed:
+		if entry["id"] == JACKSON:
+			said.append(entry["what"])
+	assert_eq(said.size(), 1, "entries for it")
+	var all := ", ".join(said)
+	assert_string_contains(all, "kept by hand beside Stanton Avenue")
+	assert_false(all.contains("cut off"), "nothing is cut off it: %s" % all)
+	assert_false(all.contains("keeps 30 m from Stanton Avenue"), "it is nearer than that: %s" % all)
+
+## keep_beside names a street of the reference that lies in the area, and says why.
+func test_note_1_a_street_to_keep_beside_another_that_is_unknown_or_gives_no_reason_is_an_error() -> void:
+	if not _is_loaded():
+		return
+	var faults := {
+		"pin:highland-park-sheridan-avenue": ["The owner asked for it.", "is no street of the reference in this area"],    # it is in the reference no more
+		"pin:highland-park-no-such-street": ["The owner asked for it.", "is no street of the reference in this area"],
+		"pin:troy-hill-basin-street-steps": ["The owner asked for it.", "is no street of the reference in this area"],
+		"pin:highland-park-heberton-street": ["", "needs a reason"],
+		"pin:highland-park-hampton-street": ["  ", "needs a reason"],
+		String(JACKSON): [7, "needs a reason"],
+	}
+	for pin: String in faults:
+		var tables := _tables()
+		for area: Dictionary in tables["areas"]:
+			if area["id"] == "highland_park":
+				area["streets"] = {"keep_beside": {pin: faults[pin][0]}}
+		var errors := MapData.from_tables(tables, _built.ref).errors
+		assert_eq(errors.size(), 1, "errors for %s: %s" % [pin, ", ".join(errors)])
+		if errors.size() == 1:
+			assert_string_contains(errors[0], "areas.json: area highland_park: streets: keep_beside")
+			assert_string_contains(errors[0], pin)
+			assert_string_contains(errors[0], faults[pin][1])
+	var other := _tables()
+	for area: Dictionary in other["areas"]:
+		if area["id"] == "esplen":
+			area["streets"] = {"keep_beside": {String(JACKSON): "The owner asked for it."}}
+	assert_eq(MapData.from_tables(other, _built.ref).errors.size(), 1, "a street of another area")
+
+# --- Note 2: "Use Heberton instead of Sheridan as this road going into the park. Note it has a large steep grade" ---
+
+func test_note_2_there_is_a_heberton_street_and_no_sheridan_avenue() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(HEBERTON)
+	if street != null:
+		assert_eq(street.name, "Heberton Street")
+	assert_eq(_road(&"heberton_st")["name"], "Heberton Street", "its last part, in the park")
+	for entry in _built.ref.pins():
+		assert_false(String(entry["name"]).contains("Sheridan"), "%s is in the reference" % entry["id"])
+	for other in _built.streets.streets:
+		assert_false(other.name.contains("Sheridan"), "%s is laid" % other.id)
+
+## The climb is what the condensed ground gives it: nothing makes it steeper by hand.
+func test_note_2_heberton_street_climbs_steeply_from_stanton_avenue() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(HEBERTON)
+	if street == null:
+		return
+	var heights := PackedFloat32Array()
+	for metres in ceili(MapGeo.polyline_length(street.line)):
+		heights.append(MapFootWays.height_on(street, metres))
+	assert_lt(MapGeo.distance_to_polyline(street.line[0], _built.roads.line(&"stanton_ave")), 0.1, "metres from Stanton Avenue to its south end")
+	var top := heights[0]
+	for height in heights:
+		top = maxf(top, height)
+	assert_gte(top - heights[0], 20.0, "metres it climbs from Stanton Avenue to its top")
+	var steepest := 0.0
+	for metres in heights.size() - 40:
+		steepest = maxf(steepest, absf(heights[metres + 40] - heights[metres]) / 40.0 * 100.0)
+	assert_gte(steepest, 14.0, "percent, over its steepest 40 m")
+	assert_lt(steepest, 25.0, "percent, over its steepest 40 m")
+
+func test_note_2_a_car_drives_from_stanton_avenue_by_heberton_and_bunkerhill_street_to_north_highland_avenue() -> void:
+	if not _is_loaded():
+		return
+	var street := _street_of(HEBERTON)
+	if street == null:
+		return
+	var stanton := _built_road_of(_built, &"stanton_ave")
+	var highland := _built_road_of(_built, &"north_highland_ave")
+	var from := stanton.at(MapStreets.metres_on(stanton.line, street.line[0]) + 40.0)
+	var to := highland.at(highland.length() - 4.0)
+	var expected := PackedStringArray(["stanton_ave", HEBERTON, "heberton_st", "bunkerhill_st", "north_highland_ave"])
+	assert_eq(Ways.street_way(_built, from, to), expected)
+	expected.reverse()
+	assert_eq(Ways.street_way(_built, to, from), expected, "and back")
+
+func test_note_2_heberton_street_meets_the_way_jackson_street_takes_through_the_park() -> void:
+	if not _is_loaded():
+		return
+	var heberton := _built_road_of(_built, &"heberton_st")
+	var lake := _built_road_of(_built, &"lake_dr")
+	assert_eq(Ways.street_way(_built, heberton.at(10.0), lake.at(MapStreets.metres_on(lake.line, _game(40.47863, -79.91165)) - 40.0)),
+		PackedStringArray(["heberton_st", "connecting_rd", "lake_dr"]))
+
+# --- What the two notes leave as it was ---
+
+func test_no_listed_drive_changes_when_the_roads_of_notes_1_and_2_are_taken_out() -> void:
+	if not _is_loaded():
+		return
+	var tables := _tables()
+	tables["roads"] = tables["roads"].filter(func(road: Dictionary) -> bool: return not StringName(road["id"]) in PARK_ROADS)
+	for road: Dictionary in tables["roads"]:
+		if road["id"] == "bunkerhill_st":    # up to North Highland Avenue, as it was before note 2
+			road["points_real"] = road["points_real"].slice(0, 3)
+		for field: String in ["joins", "passes"]:
+			road[field] = road.get(field, []).filter(func(entry: Dictionary) -> bool: return not StringName(entry["with"]) in PARK_ROADS)
+	var without := MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref, false)
+	assert_eq(without.data.errors, PackedStringArray())
+	if not without.data.errors.is_empty():
+		return
+	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - PARK_ROADS.size(), "roads without the three")
+	assert_eq(_built.data.targets.size(), 12, "listed drives")
+	for target in _built.data.targets:
+		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),
+			without.roads.drive_time(target["from"], target["to"], target["kinds"]), 0.001, "%s > %s" % [target["from"], target["to"]])
+
+func test_every_park_keeps_nine_tenths_of_its_paths() -> void:
+	if not _is_loaded():
+		return
+	for park: StringName in PATHS_M:
+		var metres := 0.0
+		for street in _built.streets.streets:
+			if street.ground == park and street.kind == &"path":
+				metres += MapGeo.polyline_length(street.line)
+		assert_gte(metres, PATHS_KEPT * PATHS_M[park], "metres of paths in %s" % park)

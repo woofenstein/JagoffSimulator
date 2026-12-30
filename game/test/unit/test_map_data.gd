@@ -487,7 +487,8 @@ func test_a_bearing_or_a_block_size_set_by_hand_says_why_in_one_plain_sentence()
 func test_every_bearing_and_block_size_set_by_hand_on_the_real_map_says_why() -> void:
 	var by_hand := 0
 	for area: Dictionary in JSON.parse_string(FileAccess.get_file_as_string("res://data/map/areas.json")):
-		if area.get("streets", {}).is_empty():
+		var streets: Dictionary = area.get("streets", {})
+		if not streets.has("bearing_deg") and not streets.has("block_m"):    # keep_beside gives a reason for each street
 			continue
 		by_hand += 1
 		var why: String = area["streets"].get("why", "")

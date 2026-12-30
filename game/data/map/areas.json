@@ -12,7 +12,7 @@
 	{"id": "mount_washington", "name": "Mount Washington", "level": "full", "members": ["nb:Mount Washington"], "centre": "mount_washington_centre", "main_street": "grandview_ave"},
 	{"id": "mexican_war_streets", "name": "Mexican War Streets", "level": "full", "members": ["nb:Central Northside"], "centre": "mexican_war_streets_centre", "main_street": "north_ave"},
 	{"id": "deutschtown", "name": "Deutschtown", "level": "full", "members": ["nb:East Allegheny"], "centre": "deutschtown_centre", "main_street": "east_ohio_st"},
-	{"id": "highland_park", "name": "Highland Park", "level": "full", "members": ["nb:Highland Park"], "centre": "highland_park_centre", "main_street": "north_highland_ave"},
+	{"id": "highland_park", "name": "Highland Park", "level": "full", "members": ["nb:Highland Park"], "centre": "highland_park_centre", "main_street": "north_highland_ave", "streets": {"keep_beside": {"pin:highland-park-jackson-street": "The owner's round 3 note 1: Jackson Street bends and runs behind Stanton Avenue to the park, and there it lies 24 to 29 m from the avenue."}}},
 	{"id": "hill_district", "name": "The Hill District", "level": "recognizable", "members": ["nb:Middle Hill", "nb:Crawford-Roberts", "nb:Bedford Dwellings", "nb:Terrace Village", "nb:Upper Hill"], "centre": "hill_district_centre", "main_street": "centre_ave"},
 	{"id": "uptown", "name": "Uptown", "level": "recognizable", "members": ["nb:Bluff"], "centre": "uptown_centre", "main_street": "fifth_ave"},
 	{"id": "station_square", "name": "Station Square", "level": "recognizable", "members": ["nb:South Shore"], "centre": "station_square_centre", "main_street": "carson_st"},

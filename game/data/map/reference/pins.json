@@ -55,7 +55,7 @@
 {"id":"pin:south-side-flats-mary-street","of":"nb:South Side Flats","name":"Mary Street","kind":"street","line":[[40.426157,-79.982307],[40.425555,-79.971909],[40.424989,-79.969543],[40.424442,-79.968341]]},
 {"id":"pin:highland-park-north-euclid-avenue","of":"nb:Highland Park","name":"North Euclid Avenue","kind":"street","line":[[40.470309,-79.92312],[40.47909,-79.917778]]},
 {"id":"pin:highland-park-jackson-street","of":"nb:Highland Park","name":"Jackson Street","kind":"street","line":[[40.473386,-79.928484],[40.47247,-79.925856],[40.472813,-79.925703],[40.471078,-79.920264],[40.470931,-79.918646],[40.470013,-79.913186],[40.470151,-79.91287],[40.470442,-79.912711],[40.475145,-79.911947]]},
-{"id":"pin:highland-park-sheridan-avenue","of":"nb:Highland Park","name":"Sheridan Avenue","kind":"street","line":[[40.468958,-79.918791],[40.473524,-79.916671],[40.475575,-79.915375],[40.475593,-79.915675],[40.47782,-79.914542]]},
+{"id":"pin:highland-park-heberton-street","of":"nb:Highland Park","name":"Heberton Street","kind":"street","line":[[40.468581,-79.916948],[40.474648,-79.914456],[40.477472,-79.913868],[40.477648,-79.913638]]},
 {"id":"pin:highland-park-hampton-street","of":"nb:Highland Park","name":"Hampton Street","kind":"street","line":[[40.476647,-79.928263],[40.473667,-79.919192],[40.47342,-79.919305],[40.473017,-79.914213]]},
 {"id":"pin:middle-hill-webster-avenue","of":"nb:Middle Hill","name":"Webster Avenue","kind":"street","line":[[40.445633,-79.981973],[40.45296,-79.96481]]},
 {"id":"pin:middle-hill-wylie-avenue","of":"nb:Middle Hill","name":"Wylie Avenue","kind":"street","line":[[40.444178,-79.980923],[40.450955,-79.964947]]},

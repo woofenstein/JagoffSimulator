@@ -918,12 +918,19 @@ class SideStreetsTest(unittest.TestCase):
 
     def test_no_pin_lies_on_a_road_of_the_map_or_on_another_pin(self):
         with open(MAP_ROADS, encoding="utf-8") as f:
-            drawn = [road["points_real"] for road in json.load(f) if road["kind"] != "trail"]
+            roads = [road for road in json.load(f) if road["kind"] != "trail"]
         streets = [pin for pin in self.pins if pin["kind"] == "street"]
+        carried_on = 0
         for n, pin in enumerate(streets):
+            # A road drawn by hand along the end of the pin says so in its source, and has the pin's name: Heberton
+            # Street's last part, which goes into the park for the owner's round 3 note 2. The game lays the pin up to it.
+            own = [road for road in roads if road["name"] == pin["name"] and f"along the last of {pin['id']}," in road["source"]]
+            carried_on += len(own)
+            drawn = [road["points_real"] for road in roads if road not in own]
             for others, what in ((drawn, "a road of the map"), ([other["line"] for other in streets[:n]], "another pin")):
                 # A crossing puts 30 m of a pin on the other line.
                 self.assertLess(share_on(pin["line"], others), 0.3, f"{pin['id']} lies on {what}")
+        self.assertEqual(carried_on, 1)
 
     def test_every_listed_street_is_a_pin_in_the_order_of_the_list(self):
         listed = [(entry["of"], street) for entry in self.listed["pins"] for street in entry["streets"]]

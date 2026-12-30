@@ -6,6 +6,7 @@ extends "res://test/helpers/real_map_test.gd"
 const PROBES: Dictionary = {
 	"stanton_ave_east_end": [40.475216, -79.910809],
 	"north_negley_ave_north_end": [40.479663, -79.922263],
+	"lake_dr_north_end": [40.48463, -79.920069],
 	"on_north_negley_ave": [40.4785, -79.92297],
 	"bunkerhill_st_east_end": [40.478487, -79.916162],
 	"on_the_strip_trail_at_thirty_first_st": [40.462507, -79.974743],
@@ -69,13 +70,14 @@ func test_note_1_lake_drive_goes_on_by_hand_to_the_north_end_of_north_negley_ave
 	assert_lt(points[points.size() - 1].distance_to(avenue[avenue.size() - 1]), 0.5, "metres from the avenue's north end to where it ends")
 
 ## The quickest way from Stanton Avenue to North Negley Avenue is not this one, so the drive is held to local streets
-## from where Stanton Avenue ends.
+## from where Stanton Avenue ends, and stops where Lake Drive's two lines meet: the streets drawn for the owner's round 3
+## notes 1 and 2, by Connecting Road and Bunkerhill Street, are a shorter way from end to end.
 func test_note_1_a_car_drives_from_stanton_avenue_by_lake_drive_to_north_negley_avenue_without_turning_back() -> void:
 	if not _has_new_streets():
 		return
 	for ends: Array in [[&"stanton_ave_east_end", &"north_negley_ave_north_end", [&"lake_dr", &"lake_dr_west"]],
 			[&"north_negley_ave_north_end", &"stanton_ave_east_end", [&"lake_dr_west", &"lake_dr"]]]:
-		var legs := _legs(ends[0], ends[1], LOCAL)
+		var legs := _legs(ends[0], &"lake_dr_north_end", LOCAL) + _legs(&"lake_dr_north_end", ends[1], LOCAL)
 		assert_eq(_ids_of(legs), ends[2], "from %s to %s" % [ends[0], ends[1]])
 		for leg in legs:
 			assert_almost_eq(absf(leg.to_m - leg.from_m), leg.road.length(), 0.5, "%s is driven from end to end" % leg.road.id)
@@ -117,7 +119,8 @@ func test_note_1_the_link_keeps_clear_of_the_zoo_and_to_highland_park() -> void:
 
 # --- Note 2: Bunkerhill Street connects North Negley Avenue to the end of Highland Avenue by the park ---
 
-func test_note_2_bunkerhill_street_is_its_census_line_from_the_west_to_north_highland_avenue() -> void:
+## The owner's round 3 note 2 carries it on east past the avenue, by the rest of its line, to Heberton Street in the park.
+func test_note_2_bunkerhill_street_is_its_census_line_from_the_west_past_north_highland_avenue() -> void:
 	if not _has_new_streets():
 		return
 	var street := _road(&"bunkerhill_st")
@@ -128,24 +131,28 @@ func test_note_2_bunkerhill_street_is_its_census_line_from_the_west_to_north_hig
 	var points: PackedVector2Array = street["points_real"]
 	var row := _built.ref.line_real(&"road:bunkerhill-st")
 	assert_lt(points[1].distance_to(row[0]), 0.5, "metres from the row's west end to where the hand-drawn piece ends")
-	for i in range(1, points.size()):
+	for i in range(1, points.size() - 1):
 		assert_lt(MapGeo.distance_to_polyline(points[i], row), 0.5, "metres from its point %d to its row" % i)
-	assert_lt(MapGeo.distance_to_polyline(points[points.size() - 1], _road(&"north_highland_ave")["points_real"]), 0.5, "metres from the avenue to where it ends")
+	assert_lt(points[points.size() - 2].distance_to(row[row.size() - 1]), 0.5, "metres from the row's east end to where the last piece drawn by hand begins")
+	assert_lt(MapGeo.distance_to_polyline(points[2], _road(&"north_highland_ave")["points_real"]), 0.5, "metres from the avenue to where it crosses it")
+	assert_lt(MapGeo.distance_to_polyline(points[points.size() - 1], _road(&"heberton_st")["points_real"]), 0.5, "metres from Heberton Street to where it ends")
 
 func test_note_2_a_car_drives_from_north_negley_avenue_onto_north_highland_avenue_by_bunkerhill_street_alone() -> void:
 	if not _has_new_streets():
 		return
 	var there := _legs(&"north_negley_ave_north_end", &"bunkerhill_st_east_end")
 	assert_eq(_ids_of(there), [&"bunkerhill_st"])
-	if there.size() == 1:
-		assert_almost_eq(absf(there[0].to_m - there[0].from_m), there[0].road.length(), 0.5, "the whole of the street is driven")
+	var joins := _joins_of(&"north_highland_ave", &"bunkerhill_st")
+	if there.size() == 1 and joins.size() == 1:    # it goes on past the avenue for the owner's round 3 note 2
+		assert_almost_eq(absf(there[0].to_m - there[0].from_m), joins[0].y, 0.5, "the whole of the street up to the avenue is driven")
 	assert_eq(_ids_of(_legs(&"on_north_negley_ave", &"highland_park_entrance")), [&"north_negley_ave", &"bunkerhill_st", &"north_highland_ave"])
 	assert_eq(_ids_of(_legs(&"highland_park_entrance", &"on_north_negley_ave")), [&"north_highland_ave", &"bunkerhill_st", &"north_negley_ave"])
-	var joins := _joins_of(&"north_highland_ave", &"bunkerhill_st")
 	assert_eq(joins.size(), 1, "places where the two join: the street does not lie along the avenue")
 	if joins.size() == 1:
 		assert_between(_length_of(&"north_highland_ave") - joins[0].x, 0.0, 15.0, "metres in the game from the join to the avenue's north end")
-		assert_almost_eq(joins[0].y, _length_of(&"bunkerhill_st"), 0.5, "metres along the street to the join, which is its east end")
+		var street: PackedVector2Array = _built.roads.line(&"bunkerhill_st")
+		var crossing := _built.warp.to_game(_road(&"bunkerhill_st")["points_real"][2])
+		assert_lt(MapStreets.place_on(street, joins[0].y).distance_to(crossing), 0.5, "metres from the join to where the street crosses the avenue")
 
 func test_notes_1_and_2_three_streets_share_the_north_end_of_north_negley_avenue() -> void:
 	if not _has_new_streets():
@@ -163,6 +170,8 @@ func test_notes_1_and_2_no_listed_drive_changes_when_the_two_streets_are_taken_o
 		return
 	var tables := _tables()
 	tables["roads"] = tables["roads"].filter(func(road: Dictionary) -> bool: return not StringName(road["id"]) in NEW_STREETS)
+	for road: Dictionary in tables["roads"]:    # one that round 4 joins to them
+		road["joins"] = road.get("joins", []).filter(func(join: Dictionary) -> bool: return not StringName(join["with"]) in NEW_STREETS)
 	var without := MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref, false)
 	assert_eq(without.data.errors, PackedStringArray())
 	if not without.data.errors.is_empty():

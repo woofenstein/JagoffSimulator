@@ -56,6 +56,9 @@ const PIN_LEAST_M := 60.0
 ## from what it runs beside for more than PIN_NEAR_FOR_M: the rule allows 40 m, and this leaves room for measuring.
 const PIN_NEAR_M := MapStreetLaying.NEAR_M + MapStreetLaying.SPARE_M
 const PIN_NEAR_FOR_M := 35.0
+## A pin that the map file keeps beside another line (`keep_beside` of its area) is neither moved nor cut for that,
+## unless it would lie nearer to the line than this, for more than PIN_NEAR_FOR_M.
+const KEPT_NEAR_M := 15.0
 ## What of a pin still runs beside another line is cut off, and the longest piece left is laid when it has this.
 const PIN_PIECE_M := 100.0
 ## Pins of one name are one street where their ends meet, overlap or lie this near each other, in real metres.

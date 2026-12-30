@@ -13,9 +13,10 @@ const TRAILS: Array[StringName] = [&"strip_trail", &"great_allegheny_passage", &
 var _built: BuiltMap
 var _probed: BuiltMap    # the same map with the script's probes among its anchors, and no heights
 
-## `probes` maps the id of each place to drive between to its [latitude, longitude].
-func _build_both(probes: Dictionary) -> void:
-	_built = MapBuild.build(DIR)
+## `probes` maps the id of each place to drive between to its [latitude, longitude]. The side streets are laid only
+## when asked for, and on the first of the two maps alone: they take longer than all the rest.
+func _build_both(probes: Dictionary, with_streets: bool = false) -> void:
+	_built = MapBuild.build(DIR, true, with_streets)
 	var tables := _tables()
 	for id: String in probes:
 		tables["map"]["anchors"].append({"id": id, "name": id, "kind": "landmark", "ref": "hand", "real": probes[id], "height_real_m": 0.0,

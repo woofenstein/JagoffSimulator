@@ -1149,7 +1149,7 @@
    {"names": ["Sidney St"], "longest": true, "why": "In its area it is two pieces 136 m apart: 1485 m, which is kept, and 629 m, which is not."},
    "S 18th St", "Mary St"
   ]},
-  {"of": ["nb:Highland Park"], "streets": ["N Euclid Ave", "Jackson St", "Sheridan Ave", "Hampton St"]},
+  {"of": ["nb:Highland Park"], "streets": ["N Euclid Ave", "Jackson St", "Heberton St", "Hampton St"]},
   {"of": ["nb:Middle Hill"], "streets": ["Webster Ave", "Wylie Ave"]},
   {"of": ["nb:Crawford-Roberts"], "streets": ["Bedford Ave", "Colwell St"]},
   {"of": ["nb:Bedford Dwellings"], "streets": ["Bedford Ave", "Memory Ln"]},

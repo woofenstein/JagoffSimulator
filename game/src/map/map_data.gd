@@ -66,7 +66,7 @@ const LINK_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "road": [ID
 const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT, "limit": [NUMBER, null]}
 const AREA_FIELDS: Dictionary = {"id": ID, "name": TEXT, "level": ID, "members": [IDS, []],
 	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID, "streets": [OBJECT, {}]}
-const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null], "why": [TEXT, null]}
+const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null], "why": [TEXT, null], "keep_beside": [OBJECT, null]}
 const ROAD_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "source": TEXT,
 	"lanes_each_way": COUNT, "points_real": LINE, "joins": [LIST, []], "passes": [LIST, []], "spans": [LIST, []], "y_overrides": [OBJECT, {}]}
 const JOIN_FIELDS: Dictionary = {"with": ID, "interchange": [FLAG, false]}
@@ -93,7 +93,9 @@ var required_places: Array[Dictionary] = []
 ## `streets` holds what the file gives of an area's side streets, and wins over what is measured: `bearing_deg`, the
 ## bearing its streets run along or across on the real ground, and `block_m`, a Vector2 of a block's length and depth
 ## in metres of the game. It has neither unless the file gives it, and where it gives one it gives `why`, one plain
-## sentence that says what the value is for.
+## sentence that says what the value is for. `keep_beside` names streets of the reference that lie in the area and are
+## laid whole however near they run beside a road or another street, down to MapStreets.KEPT_NEAR_M: the id of each
+## pin -> why it is kept.
 var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []
@@ -310,7 +312,25 @@ func _check_area(e: Dictionary, where: String) -> void:
 				errors.append("%s: streets: why must be one plain sentence that ends with a full stop" % where)
 		elif (given.has("bearing_deg") or given.has("block_m")) and not raw.has("why"):
 			errors.append("%s: streets: a bearing_deg or a block_m set by hand needs why, one plain sentence that says what it is for" % where)
+		if given.has("keep_beside"):
+			given["keep_beside"] = _kept_beside(given["keep_beside"], e.get("members", []), where + ": streets: keep_beside")
 		e["streets"] = given
+
+## The streets to keep beside another line as {pin id: why}, each a street of the reference in one of `members`.
+func _kept_beside(raw: Dictionary, members: Array, where: String) -> Dictionary:
+	var streets := {}
+	for pin in _ref.pins():
+		if pin["kind"] == &"street" and members.has(pin["of"]):
+			streets[String(pin["id"])] = true
+	var out := {}
+	for id: String in raw:
+		if not streets.has(id):
+			errors.append("%s: %s is no street of the reference in this area" % [where, id])
+		elif not raw[id] is String or raw[id].strip_edges() == "":
+			errors.append("%s: %s needs a reason, in words" % [where, id])
+		else:
+			out[StringName(id)] = raw[id]
+	return out
 
 ## Turns an outline drawn by hand into a closed ring in real metres. One that is no ring is reported: it has fewer
 ## than three different points, it crosses itself, or it goes out and back along one line and has no area.

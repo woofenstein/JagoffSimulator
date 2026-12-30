@@ -111,8 +111,9 @@ func _most_off(lines: Array[PackedVector2Array], bearing_deg: float) -> float:
 	return most
 
 func _assert_no_faults(streets: Array[PackedVector2Array], seeds: Array[PackedVector2Array], what: String, keep_out: Array[PackedVector2Array] = [],
-		clear_of: PackedFloat32Array = PackedFloat32Array()) -> Rules:
+		clear_of: PackedFloat32Array = PackedFloat32Array(), kept: Dictionary = {}) -> Rules:
 	var rules := Rules.new(streets, seeds, keep_out, clear_of)
+	rules.kept = kept
 	var faults := rules.faults()
 	assert_eq(faults.size(), 0, "%s: %s" % [what, ", ".join(faults.slice(0, 6))])
 	return rules
@@ -718,6 +719,13 @@ func test_no_street_code_asks_the_engine_whether_a_point_is_in_a_ring() -> void:
 			"res://test/helpers/street_rules.gd", "res://test/unit/test_map_streets.gd"]:
 		assert_false(FileAccess.get_file_as_string(path).contains(name), "%s uses %s" % [path, name])
 
+func test_the_rules_let_a_kept_street_run_beside_a_line_down_to_the_distance_it_has() -> void:
+	var road := _one([Vector2(0, 0), Vector2(500, 0)])
+	for case: Array in [[20.0, {}, 1], [20.0, {0: 15.0}, 0], [12.0, {0: 15.0}, 1]]:
+		var rules := Rules.new(_one([Vector2(50, case[0]), Vector2(450, case[0])]), road)
+		rules.kept = case[1]
+		assert_eq(rules.beside().size(), case[2], "%.0f m from the road, kept %s" % [case[0], case[1]])
+
 func test_the_rules_find_a_free_end_that_stops_just_short_of_a_line_ahead() -> void:
 	var road := _straight(Vector2.ZERO, 90.0)
 	var other := _straight(Vector2(0.0, -200.0), 90.0)
@@ -1122,6 +1130,28 @@ func test_a_pin_that_cannot_keep_40_m_from_the_roads_beside_it_is_laid_where_it_
 		[_line([Vector2(100, -200), Vector2(100, 300)]), "West Cross"], [_line([Vector2(600, -200), Vector2(600, 300)]), "East Cross"]]) \
 		.fit(_line([Vector2(100, 25), Vector2(600, 25)]), "Middle Street", notes).size(), 0, "25 m from both is too near")
 	assert_gt(notes.size(), 0, "and it says why")
+
+## As the map file's `keep_beside` has it, for a street that the owner asked for.
+func test_a_pin_that_is_kept_beside_a_road_is_laid_whole_where_it_is_down_to_15_m_from_it() -> void:
+	var north := _line([Vector2(-200, 0), Vector2(900, 0)])
+	var roads := [[north, "North Road"], [_line([Vector2(100, -200), Vector2(100, 300)]), "West Cross"], [_line([Vector2(600, -200), Vector2(600, 300)]), "East Cross"]]
+	# With both ends free: at a cross road it would be bent to the junction there, as every street is within 25 m of one.
+	for apart: float in [28.0, 18.0]:
+		var notes := PackedStringArray()
+		var line := _line([Vector2(100, apart), Vector2(600, apart)])
+		var making := _among([roads[0]])
+		var laid := making.fit(line, "Kept Street", notes, &"", true)
+		assert_eq(laid, line, "%.0f m from the road, not moved and not cut: %s" % [apart, ", ".join(notes)])
+		assert_false(making.is_last_in_part)
+		# The next pin is measured against it like any other line, and is not kept because this one was.
+		notes.clear()
+		var beside := making.fit(_line([Vector2(100, apart + 20.0), Vector2(600, apart + 20.0)]), "Next Street", notes)
+		assert_true(beside.is_empty() or MapGeo.distance_to_polyline(beside[0].lerp(beside[beside.size() - 1], 0.5), laid) >= MapStreets.PIN_NEAR_M, "the next one keeps its distance: %s" % ", ".join(notes))
+	var notes := PackedStringArray()
+	assert_eq(_among(roads).fit(_line([Vector2(100, 13), Vector2(600, 13)]), "Kept Street", notes, &"", true).size(), 0, "13 m is too near for a kept one too")
+	assert_string_contains(notes[notes.size() - 1] if notes.size() > 0 else "", "runs beside North Road")
+	notes.clear()
+	assert_ne(_among(roads).fit(_line([Vector2(100, 28), Vector2(600, 28)]), "Other Street", notes), _line([Vector2(100, 28), Vector2(600, 28)]), "and one that is not kept is moved")
 
 func test_the_part_of_a_pin_that_runs_beside_a_road_is_cut_off_and_the_rest_is_laid() -> void:
 	var road := _line([Vector2(-200, 0), Vector2(900, 0)])
@@ -1716,10 +1746,10 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1320
-const SIDE_METRES := 267930.6
+const SIDE_STREETS := 1319
+const SIDE_METRES := 267902.0
 const SIDE_JOINS := 2724
-const SIDE_HASH := "3cb36a0d49a18b1427188fafbdc3fe23aa7b4cf3c0301efe2d813e9633146dd3"
+const SIDE_HASH := "3b4e6c7b359d2026df22af746f41b25d1e050a1419f0fe46039796c7a0d7e889"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -1790,10 +1820,23 @@ func test_no_place_of_the_map_is_put_on_a_side_street() -> void:
 		for kinds: Array[StringName] in [[&"main"] as Array[StringName], [&"local"] as Array[StringName]]:
 			assert_almost_eq(_built.roads.route_length(id, id, kinds), _probed.roads.route_length(id, id, kinds), 0.001, "%s is put where it was" % id)
 
+## The streets that the map file keeps beside another line, which come nearer to one than the rest may, but no nearer
+## than MapStreets.KEPT_NEAR_M: the place of each among `streets` -> that distance. Jackson Street is one, for the
+## owner's round 3 note 1.
+func _kept_among(streets: Array[MapStreets.Street]) -> Dictionary:
+	var out := {}
+	for i in streets.size():
+		if _is_kept(streets[i].id):
+			out[i] = MapStreets.KEPT_NEAR_M
+	return out
+
+func _is_kept(id: StringName) -> bool:
+	return _built.data.areas.any(func(area: Dictionary) -> bool: return area["streets"].get("keep_beside", {}).has(_pin_id(id)))
+
 func test_the_side_streets_of_the_whole_city_keep_the_rules_of_the_laying_among_themselves_and_with_the_roads() -> void:
 	if not _has_layer():
 		return
-	_assert_no_faults(_lines_of(_side.streets), _on_ground, "the city as one", _barred + _no_go, _barred_clear)
+	_assert_no_faults(_lines_of(_side.streets), _on_ground, "the city as one", _barred + _no_go, _barred_clear, _kept_among(_side.streets))
 
 func test_the_side_streets_of_each_area_keep_the_rules_of_the_laying_with_all_that_is_round_them() -> void:
 	if not _has_layer():
@@ -1808,10 +1851,12 @@ func test_the_side_streets_of_each_area_keep_the_rules_of_the_laying_with_all_th
 	var with_streets := 0
 	for area in _built.data.areas:
 		var own: Array[PackedVector2Array] = []
+		var own_streets: Array[MapStreets.Street] = []
 		var reach := Rect2()
 		for i in boxes.size():
 			if _side.streets[i].area == area["id"]:
 				own.append(_side.streets[i].line)
+				own_streets.append(_side.streets[i])
 				reach = boxes[i] if reach == Rect2() else reach.merge(boxes[i])
 		if own.is_empty():
 			continue
@@ -1832,6 +1877,7 @@ func test_the_side_streets_of_each_area_keep_the_rules_of_the_laying_with_all_th
 				near_clear.append(_barred_clear[k] if k < _barred_clear.size() else 0.0)
 		# A street of another area may hang by a road that lies beyond the reach: whether it is loose is asked of the city as one.
 		var rules := Rules.new(own, round_it, near_bars, near_clear)
+		rules.kept = _kept_among(own_streets)
 		var faults := rules.beside() + rules.close_junctions() + rules.short_ends() + rules.stopped_short() + rules.kept_out() + rules.itself()
 		assert_eq(faults.size(), 0, "%s: %s" % [area["id"], ", ".join(faults.slice(0, 4))])
 	assert_gt(with_streets, 60, "most areas have side streets")
@@ -1980,6 +2026,15 @@ func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_tha
 		if at >= 0:
 			tight[String(entry["id"])] = String(entry["what"]).substr(at + 19).get_slice(", not 40 m", 0).split(" and ")
 	assert_gt(tight.size(), 3, "some pins keep 30 m")
+	# And those that the map file keeps nearer to a line than that, for a note of the owner's, with the lines.
+	var kept := {}
+	for entry in _side.changed:
+		var at := String(entry["what"]).find("it is kept by hand beside ")
+		if at >= 0:
+			assert_true(_is_kept(entry["id"]), "%s is kept by the map file" % entry["id"])
+			kept[String(entry["id"])] = String(entry["what"]).substr(at + 26).get_slice(", nearer than 30 m", 0).split(" and ")
+	assert_eq(kept, {"pin:highland-park-jackson-street": PackedStringArray(["Stanton Avenue"])})
+	var kept_beside := 0
 	var is_near_named := {}
 	var same_way := cos(deg_to_rad(MapStreets.PIN_BESIDE_DEG))
 	var beside := PackedStringArray()
@@ -2021,6 +2076,10 @@ func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_tha
 				run = Vector3(run.x + step if least < MapStreetLaying.NEAR_M else 0.0, run.y + step if least < MapStreets.PIN_APART_M else 0.0,
 					run.z + step if least_at_all < MapStreets.PIN_APART_M + MapStreetLaying.SPARE_M else 0.0)
 				longest = longest.max(run)
+			if kept.get(pin, PackedStringArray()).has(other_name[k]) or kept.get(other_pin[k], PackedStringArray()).has(street.name):
+				kept_beside += 1
+				assert_gt(longest.x, MapStreets.PIN_BESIDE_FOR_M, "%s says that it is kept beside %s, and is" % [street.id, other_name[k]])
+				continue    # how near it may be is asked with the other rules of the laying
 			if longest.x > MapStreets.PIN_BESIDE_FOR_M:
 				beside.append("%s (%s) beside %s for %.0f m" % [street.id, street.name, other_name[k], longest.x])
 			# The room for measuring is here and not in the note: the making gives the note for more than 40 m as
@@ -2035,6 +2094,7 @@ func test_a_pinned_street_keeps_40_m_from_every_road_and_pin_of_another_name_tha
 			if longest.z > MapStreets.PIN_BESIDE_FOR_M - 5.0:
 				is_near_named["%s|%s" % [pin, other_name[k]]] = true
 				is_near_named["%s|%s" % [other_pin[k], street.name]] = true
+	assert_eq(kept_beside, 1, "a street that is kept beside another line")
 	assert_eq(beside.size(), 0, "pins that run beside: %s" % ", ".join(beside.slice(0, 6)))
 	assert_eq(too_near.size(), 0, "pins that keep 30 m and do not say so: %s" % ", ".join(too_near.slice(0, 6)))
 	var untrue := PackedStringArray()
