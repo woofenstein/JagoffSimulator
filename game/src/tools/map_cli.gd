@@ -141,7 +141,7 @@ func _report(dir: String) -> void:
 			var slope := roads.steepest(road.id)
 			if slope["pct"] > steepest["pct"]:
 				steepest = slope.merged({"road": road.id})
-			var curve := roads.tightest_curve(road.id)
+			var curve := roads.tightest_bend(road.id)
 			if curve["radius_m"] < tightest["radius_m"]:
 				tightest = curve.merged({"road": road.id})
 		print("  %-10s %6.2f km, steepest %.1f %% (%s %s), tightest curve %s" % [kind, lengths[kind] / 1000.0, steepest["pct"],

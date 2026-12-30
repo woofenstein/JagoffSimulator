@@ -1854,8 +1854,8 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1318
-const SIDE_METRES := 267670.9
+const SIDE_STREETS := 1319
+const SIDE_METRES := 267694.2
 const SIDE_JOINS := 2725
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
@@ -1863,7 +1863,10 @@ const SIDE_JOINS := 2725
 ## Renewed for round 4's dead ends: South Bouquet Street and Aylesboro Avenue from South Negley to Shady Avenue are
 ## roads, and Beechwood Boulevard goes on 109 m to Greenfield Avenue, so the streets of Oakland, Squirrel Hill and
 ## Greenfield are laid around them, and those of the areas laid after them (the Hill District, Hazelwood, Glen Hazel) follow.
-const SIDE_HASH := "1486c2b18ab95adfe8a327292a10d4c12a428a26f3c27ab21d60c247a2a4d4eb"
+## Renewed for round 4's roads that lay on each other: Second Avenue, the Parkway East beside it and Ohio River Boulevard
+## were moved up to 14 m, and the streets that start from them in Downtown, Uptown, Oakland, Hazelwood, Manchester and
+## Marshall-Shadeland start from where they are now (22 streets of 1,319; none of those areas loses 1 % of its metres).
+const SIDE_HASH := "7d31deab11f3965d9ae13a7a473b74186803c54d48b3deb28b0c245ccd9cdc5f"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -3328,7 +3331,8 @@ func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception
 		states[result["id"]] = result["state"]
 		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
 	assert_has(states, &"local_streets")
-	assert_does_not_have(states.values(), "later", "round 3 leaves no check for later")
+	var later := states.keys().filter(func(id: StringName) -> bool: return states[id] == "later")
+	assert_eq(later, [&"roads_apart", &"bends"], "round 3 leaves no check for later but the two that round 4 brought")
 
 func test_the_side_streets_add_no_more_than_thirty_seconds_to_the_building_of_the_map() -> void:
 	if not _has_layer():

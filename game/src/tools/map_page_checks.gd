@@ -27,7 +27,7 @@ const PLAINLY_WITH_FIGURES: Dictionary = {
 	"\\bwhere (\\d+(?:\\.\\d+)?) is the limit": "and may be at most $1 degrees",
 }
 ## What the ids are of in the keys of a check.
-const LISTS: Dictionary = {&"slopes": "road", &"crossings": "road", &"dry": "road", &"links_present": "link", &"reachable": "area",
+const LISTS: Dictionary = {&"slopes": "road", &"crossings": "road", &"roads_apart": "road", &"dry": "road", &"links_present": "link", &"reachable": "area",
 	&"room": "area", &"touching": "area", &"local_streets": "area", &"targets": "anchor", &"bearings": "anchor", &"river_floor": "anchor", &"no_folds": "anchor"}
 
 ## {wrong, accepted: Array of {title, entries}, notes: Array of entries, passed, later: Array of titles}. An

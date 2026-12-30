@@ -248,6 +248,7 @@
 		{"check": "reach", "entry": "anchor route_28_north_end", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. This is the place where it ends, and where a drive to its end stops.", "limit": 7288.0},
 		{"check": "reach", "entry": "road west_ninth_ave", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7525.4},
 		{"check": "reach", "entry": "road east_st", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7526.0},
-		{"check": "reach", "entry": "road west_eighth_ave", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7525.2}
+		{"check": "reach", "entry": "road west_eighth_ave", "reason": "The owner asked for Route 28 to go on to Tarentum, so that the highway can be driven for longer. At its end a car turns round by this street, and it lies where the real one does.", "limit": 7525.2},
+		{"check": "roads_apart", "entry": "blvd_of_the_allies x forbes_ave", "reason": "By the Birmingham Bridge the Boulevard of the Allies crosses Forbes Avenue and crosses back 100 m on, and between the two crossings it runs in the 25 m between Forbes Avenue and Fifth Avenue. There is no room to move it off the one without laying it on the other, and Forbes Avenue gives way to no road.", "limit": 70.0}
 	]
 }

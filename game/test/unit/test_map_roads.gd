@@ -149,6 +149,65 @@ func test_a_short_last_stretch_does_not_make_a_bend_tighter() -> void:
 	for degrees: float in [37.0, 40.0, 45.0, 52.0, 55.0]:
 		assert_almost_eq(_roads([_road("a", "main", _arc(80.0, degrees, 0.5))]).tightest_radius(&"a"), 80.0, 4.0, str(degrees))
 
+## One corner of 30 degrees, 40 m along: the row of points that tightest_curve() looks at has it between two of them,
+## and reads it as a bend of about 90 m. Measured from every start it is one of 48 m, as wide as a corner reads when a
+## point falls on it: 25 / (2 sin 15).
+func test_a_corner_between_two_points_is_as_tight_from_every_start_as_one_on_a_point() -> void:
+	var turn := deg_to_rad(30.0)
+	var corner := func(at_m: float) -> MapRoads:
+		return _roads([_road("a", "parkway", [0, 0, at_m, 0, at_m + 300.0 * cos(turn), 300.0 * sin(turn)])])
+	var on_a_point: MapRoads = corner.call(50.0)
+	var between: MapRoads = corner.call(40.0)
+	assert_almost_eq(on_a_point.tightest_radius(&"a"), 25.0 / (2.0 * sin(turn / 2.0)), 1.0)
+	assert_gt(between.tightest_radius(&"a"), 75.0, "the corner falls between two points")
+	for roads: MapRoads in [on_a_point, between]:
+		assert_almost_eq(roads.tightest_bend(&"a")["radius_m"], 25.0 / (2.0 * sin(turn / 2.0)), 1.0)
+		var bends := roads.bends(&"a", 80.0)
+		assert_eq(bends.size(), 1, "one corner is one bend")
+	assert_lt(between.bends(&"a", 80.0)[0]["at"].distance_to(Vector2(40, 0)), 2.0, "where the corner is")
+
+func test_the_bends_of_a_road_are_listed_in_order_each_once_and_only_those_under_the_radius() -> void:
+	# 200 m straight, a quarter circle of 60 m, 300 m straight, and a quarter circle of 100 m the other way.
+	var at := Vector2.ZERO
+	var heading := 0.0
+	var points := [0.0, 0.0]
+	for part: Array in [[200.0, 0.0], [60.0, 90.0], [300.0, 0.0], [100.0, -90.0], [200.0, 0.0]]:
+		for i in 1 if part[1] == 0.0 else 18:
+			if part[1] == 0.0:
+				at += Vector2.from_angle(heading) * part[0]
+			else:
+				var turn := deg_to_rad(5.0) * signf(part[1])
+				at += Vector2.from_angle(heading + turn / 2.0) * 2.0 * part[0] * sin(deg_to_rad(2.5))
+				heading += turn
+			points.append_array([at.x, at.y])
+	var roads := _roads([_road("a", "parkway", points)])
+	var tight := roads.bends(&"a", 80.0)
+	assert_eq(tight.size(), 1, str(tight))
+	if tight.size() == 1:
+		assert_almost_eq(tight[0]["radius_m"], 60.0, 4.0)
+		assert_between(tight[0]["metres"], 200.0, 200.0 + 60.0 * PI / 2.0)
+		assert_lt(MapGeo.distance_to_polyline(tight[0]["at"], roads.line(&"a")), 0.01)
+	var both := roads.bends(&"a", 110.0)
+	assert_eq(both.size(), 2, str(both))
+	if both.size() == 2:
+		assert_lt(both[0]["metres"], both[1]["metres"])
+		assert_almost_eq(both[1]["radius_m"], 100.0, 5.0)
+	assert_eq(roads.bends(&"a", 50.0), [] as Array[Dictionary])
+	assert_almost_eq(roads.tightest_bend(&"a")["radius_m"], 60.0, 4.0)
+	assert_eq(_roads([_road("b", "main", [-300, 40, 900, 700])]).tightest_bend(&"b")["radius_m"], INF, "a straight road")
+	assert_eq(_roads([_road("b", "main", [0, 0, 15, 0, 15, 15])]).tightest_bend(&"b")["radius_m"], INF, "one too short to measure")
+
+func test_the_places_where_two_roads_meet_are_their_joins_and_their_declared_passes() -> void:
+	var roads := _roads([_road("a", "main", [0, 0, 400, 0]), _road("b", "main", [100, -100, 100, 100], _join("a")),
+		_road("c", "main", [300, -100, 300, 100], _passing("a")), _road("d", "main", [0, 300, 400, 300])])
+	for case: Array in [[&"a", &"b", 100.0], [&"b", &"a", 100.0], [&"a", &"c", 300.0], [&"c", &"a", 100.0]]:
+		var places := roads.meetings(case[0], case[1])
+		assert_eq(places.size(), 1, str(case))
+		if places.size() == 1:
+			assert_almost_eq(places[0], case[2], 0.1, str(case))
+	assert_eq(roads.meetings(&"a", &"d"), PackedFloat64Array())
+	assert_eq(roads.meetings(&"b", &"c"), PackedFloat64Array())
+
 func test_a_straight_road_and_one_too_short_to_measure_have_no_tightest_radius() -> void:
 	assert_eq(_roads([_road("a", "main", [-300, 40, 900, 700])]).tightest_radius(&"a"), INF)
 	assert_eq(_roads([_road("a", "main", [0, 0, 15, 0, 15, 15])]).tightest_radius(&"a"), INF)

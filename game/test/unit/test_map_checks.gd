@@ -5,8 +5,8 @@ const MapCli := preload("res://src/tools/map_cli.gd")
 const SMALL := "res://test/fixtures/map_small"
 const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
 	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry", &"landmarks_dry"]
-## Live from round 3.
-const LATER: Array[StringName] = [&"local_streets"]
+## Live from round 3, and the last two from round 4.
+const LATER: Array[StringName] = [&"local_streets", &"roads_apart", &"bends"]
 
 var _small: BuiltMap    # as it is, with heights
 var _files: Dictionary    # the map file, to be changed
@@ -117,6 +117,22 @@ func test_rounds_1_and_2_report_local_streets_as_later() -> void:
 		assert_eq(result["state"], "later")
 		assert_string_ends_with(result["message"], "from round 3")
 
+func test_the_rounds_before_4_report_roads_apart_and_bends_as_later() -> void:
+	for round_number: int in [1, 2, 3]:
+		for check: StringName in [&"roads_apart", &"bends"]:
+			var result := _result(_small, check, round_number)
+			assert_eq(result["state"], "later")
+			assert_string_ends_with(result["message"], "from round 4")
+	_assert_passes(_result(_small, &"roads_apart", 4))
+	# The small map is older than the rule, and its one parkway has two corners.
+	_assert_fails(_result(_small, &"bends", 4), [["north_parkway, downtown_centre", "radius of 68.4 m"], ["north_parkway, highland_park_entrance", "radius of 47.8 m"]])
+
+func test_an_exception_for_a_check_of_a_later_round_is_not_blamed_before_it() -> void:
+	var built := _built()
+	built.data.exceptions = [{"check": &"bends", "entry": "main_st, downtown_centre", "reason": "made up for the test", "limit": 70.0}]
+	assert_eq(_result(built, &"well_formed", 3)["entries"], PackedStringArray())
+	_assert_fails(_result(built, &"well_formed", 4), [["exception bends / main_st, downtown_centre", "it matches nothing that is wrong now"]])
+
 func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 	_files["roads"] = []
 	_files["map"]["links"] = []
@@ -130,7 +146,7 @@ func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 				_assert_fails(result, [["downtown_centre", "no road is within 150 m"]])
 			&"targets":
 				_assert_fails(result, [[HIGHLAND, "no such road is within 150 m"]])
-			&"local_streets":
+			&"local_streets", &"roads_apart", &"bends":
 				assert_eq(result["state"], "later")
 			_:
 				_assert_passes(result)
@@ -1294,8 +1310,8 @@ func test_a_map_built_without_its_side_streets_fails_in_plain_words_and_blames_n
 	_except("local_streets", "the_hill", "made up", 0.5)
 	var built := _built()
 	var results := MapChecks.run(built, 3)
-	assert_eq(results[-1]["id"], &"local_streets")
-	_assert_fails(results[-1], [["side streets", "the map was built without its side streets"]])
+	assert_eq(results[-3]["id"], &"local_streets")
+	_assert_fails(results[-3], [["side streets", "the map was built without its side streets"]])
 	_assert_passes(results[0])
 
 func test_an_exception_for_thin_streets_is_not_blamed_before_round_3() -> void:
@@ -1443,3 +1459,142 @@ func test_the_report_tells_two_pins_of_one_name_in_one_neighborhood_apart_by_the
 		PackedStringArray(["Elm Street, The Hill (Lower Hill): laid as one street with its other part there"]),
 		PackedStringArray(["Elm Street, Downtown: it runs beside Main Street"]),
 	])
+
+# --- roads_apart and bends ---
+
+## A road laid in the game as it stands, far from the rest of the small map. `points` are metres east and south of
+## FIELD_AT, and `spans` holds [metres to its one end, metres to its other end].
+func _lay(built: BuiltMap, id: StringName, kind: StringName, points: Array, spans: Array = []) -> MapRoads.Road:
+	var road := MapRoads.Road.new()
+	road.index = built.roads.roads.size()
+	road.id = id
+	road.kind = kind
+	road.along = PackedFloat64Array([0.0])
+	for i in points.size():
+		road.line.append(FIELD_AT + points[i])
+		if i > 0:
+			road.along.append(road.along[i - 1] + points[i - 1].distance_to(points[i]))
+	road.vertex_m = road.along.duplicate()
+	for span: Array in spans:
+		road.spans.append(PackedFloat64Array(span))
+	built.roads.roads.append(road)
+	built.roads._index[id] = road.index
+	return road
+
+func _join_at(built: BuiltMap, a: MapRoads.Road, b: MapRoads.Road, a_m: float, b_m: float) -> void:
+	var junction := MapRoads.Junction.new()
+	junction.a = a
+	junction.b = b
+	junction.a_m = a_m
+	junction.b_m = b_m
+	built.roads.junctions.append(junction)
+
+## Points along a quarter of a circle, a step apart, that starts eastward at (0, 0) and turns south.
+func _quarter(radius: float, step: float = 5.0) -> Array:
+	var points := []
+	for i in ceili(radius * PI / 2.0 / step) + 1:
+		var angle := minf(i * step / radius, PI / 2.0)
+		points.append(Vector2(radius * sin(angle), radius * (1.0 - cos(angle))))
+	return points
+
+## What `bends` finds on the roads laid for the test. The small map's own parkway has corners: it is older than the rule.
+func _bends(built: BuiltMap) -> Dictionary:
+	for road in built.roads.roads:
+		if road.id == &"north_parkway":
+			road.kind = &"boulevard"
+	return _result(built, &"bends", 4)
+
+func _apart(built: BuiltMap) -> Dictionary:
+	return _result(built, &"roads_apart", 4)
+
+func test_two_roads_side_by_side_for_more_than_60_m_are_named_with_how_long_and_how_near() -> void:
+	var built := _built()
+	_lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+	_lay(built, &"high_rd", &"parkway", [Vector2(100, 8), Vector2(300, 8), Vector2(300, 200)])
+	var result := _apart(built)
+	_assert_fails(result, [["low_rd x high_rd", "low_rd and high_rd run within 12 m of each other for 21", " m at (6200, 6000)", "come as near as 8.0 m",
+		"allowed for 60 m at most"]])
+	assert_almost_eq(result["figures"][0]["figure"], 217.0, 3.0, "200 m side by side, and 9 m more at each end where they are still within 12 m")
+	assert_eq(result["figures"][0]["unit"], "m")
+	assert_true(result["figures"][0]["is_high"])
+
+func test_roads_13_m_apart_or_side_by_side_for_60_m_are_far_enough() -> void:
+	for case: Array in [[13.0, 400.0, "pass"], [8.0, 136.0, "pass"], [8.0, 146.0, "fail"]]:
+		var built := _built()
+		_lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+		# It comes straight down to its line and leaves it straight, so that it is near only where it runs along.
+		_lay(built, &"high_rd", &"main", [Vector2(100, 200), Vector2(100, case[0]), Vector2(case[1], case[0]), Vector2(case[1], 200)])
+		assert_eq(_apart(built)["state"], case[2], str(case))
+
+func test_only_roads_for_cars_are_held_apart() -> void:
+	var built := _built()
+	_lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+	_lay(built, &"bank_trail", &"trail", [Vector2(0, 8), Vector2(400, 8)])
+	_assert_passes(_apart(built))
+
+func test_a_road_on_a_bridge_or_in_a_tunnel_is_not_beside_the_one_under_it() -> void:
+	for case: Array in [[[], "fail"], [[[50.0, 350.0]], "pass"], [[[50.0, 200.0]], "fail"], [[[50.0, 345.0]], "pass"]]:
+		var built := _built()
+		_lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+		_lay(built, &"high_rd", &"main", [Vector2(0, 8), Vector2(400, 8)], case[0])
+		assert_eq(_apart(built)["state"], case[1], str(case))
+	var under := _built()
+	_lay(under, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)], [[20.0, 380.0]])
+	_lay(under, &"high_rd", &"main", [Vector2(0, 8), Vector2(400, 8)])
+	_assert_passes(_apart(under))
+
+func test_where_two_roads_meet_the_15_m_on_either_side_do_not_count() -> void:
+	# The second leaves the first at (200, 0) so gently that it is within 12 m of it for so many metres.
+	for case: Array in [[false, 70.0, "fail"], [true, 70.0, "pass"], [true, 100.0, "fail"]]:
+		var built := _built()
+		var low := _lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(200, 0)])
+		var side := _lay(built, &"side_rd", &"main", [Vector2(200, 0), Vector2(200.0 - sqrt(case[1] * case[1] - 144.0), 12.0), Vector2(0, 150)])
+		if case[0]:
+			_join_at(built, low, side, 200.0, 0.0)
+		var result := _apart(built)
+		assert_eq(result["state"], case[2], str(case))
+		if case == [true, 100.0, "fail"]:
+			assert_almost_eq(result["figures"][0]["figure"], 100.0 - 15.0, 4.0, "the 15 m by the junction are left out")
+		elif case[2] == "fail":
+			assert_almost_eq(result["figures"][0]["figure"], 70.0, 4.0, "all of it counts where they do not join")
+
+func test_an_exception_for_roads_side_by_side_holds_to_its_metres() -> void:
+	for case: Array in [[220.0, "excepted"], [150.0, "fail"]]:
+		var built := _built()
+		_lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+		_lay(built, &"high_rd", &"main", [Vector2(100, 8), Vector2(300, 8), Vector2(300, 200)])
+		built.data.exceptions = [{"check": &"roads_apart", "entry": "low_rd x high_rd", "reason": "made up for the test", "limit": case[0]}]
+		var result := _apart(built)
+		assert_eq(result["state"], case[1], str(case))
+		assert_eq(result["entries"][0].contains("Listed as an exception: made up for the test"), case[1] == "excepted")
+
+func test_a_parkway_that_bends_tighter_than_80_m_is_named_with_the_speed_it_can_be_taken_at() -> void:
+	var built := _built()
+	_lay(built, &"fast_rd", &"parkway", [Vector2(-300, 0)] + _quarter(60.0) + [Vector2(60, 400)])
+	var result := _bends(built)
+	assert_eq(result["state"], "fail", str(result))
+	assert_eq(result["entries"].size(), 1, str(result["entries"]))
+	assert_string_starts_with(result["entries"][0], "fast_rd, %s: fast_rd bends with a radius of " % MapFindings.new(built).key_at(FIELD_AT))
+	assert_string_contains(result["entries"][0], "where a parkway's bends must have 80 m: a car holds this one at 5")
+	assert_string_contains(result["entries"][0], " mph, and a parkway is driven at 60")
+	assert_almost_eq(result["figures"][0]["figure"], 60.0, 3.0)
+	assert_false(result["figures"][0]["is_high"], "a tighter bend is a worse one")
+
+func test_a_parkway_that_bends_at_90_m_and_a_street_that_bends_at_30_m_are_no_fault() -> void:
+	var built := _built()
+	_lay(built, &"fast_rd", &"parkway", [Vector2(-300, 0)] + _quarter(90.0) + [Vector2(90, 400)])
+	_lay(built, &"slow_rd", &"main", ([Vector2(-300, 0)] + _quarter(30.0) + [Vector2(30, 400)]).map(func(p: Vector2) -> Vector2: return p + Vector2(0, 1000)))
+	_lay(built, &"on_ramp", &"ramp", ([Vector2(-300, 0)] + _quarter(30.0) + [Vector2(30, 400)]).map(func(p: Vector2) -> Vector2: return p + Vector2(0, 2000)))
+	_assert_passes(_bends(built))
+
+func test_the_speed_a_bend_is_held_at_is_that_of_the_stage_1_car() -> void:
+	var tunables: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tunables.json"))
+	var grip := NAN
+	for group: String in tunables:
+		if tunables[group] is Dictionary and tunables[group].has("tire_grip") and is_nan(grip):
+			grip = tunables[group]["tire_grip"]["value"]
+	assert_eq(MapRoadChecks.TIRE_GRIP, grip, "the grip of the first car in tunables.json")
+	# 26.8 m/s is held on 73 m, and the limit leaves a tenth to spare.
+	assert_almost_eq(MapRoadChecks.holds_mph(26.8 * 26.8 / 9.81), 26.8 * MapRoadChecks.MPH, 0.01)
+	assert_almost_eq(MapRoadChecks.holds_mph(80.0), 62.6, 0.1)
+	assert_gt(MapRoadChecks.BEND_LEAST_M, 1.09 * 26.8 * 26.8 / 9.81)

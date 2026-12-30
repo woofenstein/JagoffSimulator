@@ -229,19 +229,84 @@ func tightest_curve(road_id: StringName) -> Dictionary:
 	var least := INF
 	var at := Vector2.ZERO
 	for i in range(2, points.size()):
-		var into := points[i - 1] - points[i - 2]
-		var out := points[i] - points[i - 1]
-		var turn := absf(into.cross(out))
-		var product := into.length() * out.length() * points[i].distance_to(points[i - 2])
-		var radius := INF
-		if product < 2.0 * turn * STRAIGHT_M:
-			radius = product / (2.0 * turn)
-		elif into.dot(out) < 0.0:
-			radius = into.length() / 2.0    # straight back: the tightest circle through such steps
+		var radius := radius_through(points[i - 2], points[i - 1], points[i])
 		if radius < least:
 			least = radius
 			at = points[i - 1]
 	return {"radius_m": least, "at": at}
+
+## The road's bends that are tighter than `under_m`, in order along it, as {radius_m: float, at: Vector2, metres:
+## float}: of each bend, the place where it is tightest. tightest_curve() looks at one row of points, counted from the
+## road's start, and a corner that falls between two of them reads as wider than it is: so a road reads otherwise when
+## a point is moved far before the bend. Here the bend is measured from every start a metre apart, as far as
+## BEND_STEP_M, and the least counts. Places less than two steps apart are one bend.
+func bends(road_id: StringName, under_m: float) -> Array[Dictionary]:
+	var road := roads[_index[road_id]]
+	var tight: Array[Dictionary] = []
+	for start in ceili(BEND_STEP_M):
+		if road.length() - start < 2.0 * BEND_STEP_M:
+			break
+		var points := MapGeo.resample(road.piece(float(start), road.length()), BEND_STEP_M)
+		# As in tightest_curve(): the step left over at the end is a short one.
+		if points.size() > floori((road.length() - start) / BEND_STEP_M + 0.001) + 1:
+			points.remove_at(points.size() - 1)
+		for i in range(2, points.size()):
+			var radius := radius_through(points[i - 2], points[i - 1], points[i])
+			if radius < under_m:
+				tight.append({"radius_m": radius, "at": points[i - 1], "metres": start + (i - 1) * BEND_STEP_M})
+	tight.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["metres"] < b["metres"])
+	var out: Array[Dictionary] = []
+	var last_m := -INF
+	for found in tight:
+		if found["metres"] - last_m >= 2.0 * BEND_STEP_M:
+			out.append(found)
+		elif found["radius_m"] < out[out.size() - 1]["radius_m"]:
+			out[out.size() - 1] = found
+		last_m = found["metres"]
+	return out
+
+## The tightest of them: {radius_m: float, at: Vector2}, as tightest_curve() gives it.
+func tightest_bend(road_id: StringName) -> Dictionary:
+	var tightest := {"radius_m": INF, "at": Vector2.ZERO}
+	for bend in bends(road_id, STRAIGHT_M):
+		if bend["radius_m"] < tightest["radius_m"]:
+			tightest = {"radius_m": bend["radius_m"], "at": bend["at"]}
+	return tightest
+
+## The radius of the circle through three points in a row, each a step from the last. INF where they lie straight
+## enough: on a circle wider than STRAIGHT_M.
+static func radius_through(before: Vector2, at: Vector2, after: Vector2) -> float:
+	var into := at - before
+	var out := after - at
+	var turn := absf(into.cross(out))
+	var product := into.length() * out.length() * after.distance_to(before)
+	if product < 2.0 * turn * STRAIGHT_M:
+		return product / (2.0 * turn)
+	if into.dot(out) < 0.0:
+		return into.length() / 2.0    # straight back: the tightest circle through such steps
+	return INF
+
+## The places where two roads meet, by a join or by a pass that the map file declares, as metres along the first.
+func meetings(road_id: StringName, other_id: StringName) -> PackedFloat64Array:
+	var road := roads[_index[road_id]]
+	var other := roads[_index[other_id]]
+	var out := PackedFloat64Array()
+	for junction in junctions:
+		if junction.a == road and junction.b == other:
+			out.append(junction.a_m)
+		elif junction.b == road and junction.a == other:
+			out.append(junction.b_m)
+	for declared in _passes:
+		for place: Vector2 in declared["places"]:
+			var along := -1.0
+			if declared["over"] == road and declared["under"] == other:
+				along = place.x
+			elif declared["under"] == road and declared["over"] == other:
+				along = place.y
+			# One crossing is found once for each piece of line that ends in it.
+			if along >= 0.0 and not Array(out).any(func(m: float) -> bool: return absf(m - along) < 1.0):
+				out.append(along)
+	return out
 
 ## Metres of road of every kind. A stretch that two roads share counts for both.
 func length_by_kind() -> Dictionary:

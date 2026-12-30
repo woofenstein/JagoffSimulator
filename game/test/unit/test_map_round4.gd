@@ -865,3 +865,89 @@ func test_carson_street_has_a_way_onto_the_trail_where_the_two_are_level() -> vo
 	assert_lt(_built.roads.steepest_pct(&"carson_st_access"), MapRoads.CAP_PCT[&"trail"], "the path's steepest slope")
 	for landmark in _built.data.landmarks:
 		assert_false(String(landmark["id"]).begins_with("carson_st"), "%s: the path has no trailhead and no parking" % landmark["id"])
+
+# --- Task 4: roads keep apart ---
+
+## The pairs of roads that lay on each other at the end of round 3, each as [the road that gave way, the other], and
+## the road that was moved first. Second Avenue has the river in its way for 107 m, and there the parkway was moved.
+## Wherever California Avenue is moved, the side streets of Brighton Heights are laid anew and Riverview Park loses
+## its paths, so the boulevard was moved. Forbes Avenue gives way to no road, and the Boulevard of the Allies has Fifth
+## Avenue on its other side there, 25 m from Forbes: that pair is the one listed exception.
+const MOVED_APART: Array[Array] = [
+	[&"second_ave", &"blvd_of_the_allies"], [&"second_ave", &"parkway_east"], [&"parkway_east", &"second_ave"],
+	[&"ohio_river_blvd", &"california_ave"]]
+const NO_ROOM: Array[String] = ["blvd_of_the_allies x forbes_ave"]
+## A road moved by hand lies this near the row it names at most, in metres of the map.
+const MOVED_MOST_M := 40.0
+
+var _round_4: Array[Dictionary] = []
+
+func _check_of_round_4(id: StringName) -> Dictionary:
+	if _round_4.is_empty():
+		_round_4 = MapChecks.run(_built, 4)
+	for result in _round_4:
+		if result["id"] == id:
+			return result
+	fail_test("there is no check %s" % id)
+	return {}
+
+func test_no_two_roads_lie_on_each_other_but_the_one_pair_that_has_no_room() -> void:
+	if not _is_loaded():
+		return
+	var check := _check_of_round_4(&"roads_apart")
+	if check.is_empty():
+		return
+	assert_eq(check["state"], "excepted", ", ".join(check["entries"].slice(0, 4)))
+	var listed: Array[String] = []
+	for entry in _built.data.exceptions:
+		if entry["check"] == &"roads_apart":
+			listed.append(entry["entry"])
+			assert_gt(str(entry["reason"]).length(), 60, "%s says why" % entry["entry"])
+			assert_lte(float(entry["limit"]), 70.0, "%s: metres that it may run beside the other" % entry["entry"])
+	assert_eq(listed, NO_ROOM)
+
+func test_a_road_moved_off_another_stays_within_40_m_of_its_row_and_out_of_the_river() -> void:
+	if not _is_loaded():
+		return
+	var moved := {}
+	for pair: Array in MOVED_APART:
+		moved[pair[0]] = true
+	for id: StringName in moved:
+		var entry := _road(id)
+		var road := _built_road_of(_built, id)
+		if entry.is_empty() or road == null:
+			continue
+		assert_string_contains(entry["source"], "by hand: round 4 moved it")
+		var row := _built.warp.line_to_game(_built.ref.line_real(StringName(String(entry["source"]).get_slice(",", 0).get_slice(".", 0))))
+		var farthest := 0.0
+		var wettest := 0.0
+		for at in MapGeo.resample(road.line, 5.0):
+			farthest = maxf(farthest, MapGeo.distance_to_polyline(at, row))
+			if not road.in_span(MapStreets.metres_on(road.line, at)):
+				wettest = maxf(wettest, MapRoadChecks.out_from_shore(_built, at))
+		assert_gt(farthest, 3.0, "%s: metres that it was moved off its row" % id)
+		assert_lte(farthest, MOVED_MOST_M, "%s: metres that it lies off its row at most" % id)
+		assert_eq(wettest, 0.0, "%s: metres that it lies out in a river" % id)
+
+## Second Avenue keeps the river's side of the parkway east of where the two meet, and Ohio River Boulevard the
+## river's side of California Avenue: a road moved aside is moved on its own side.
+func test_a_road_moved_off_another_keeps_its_own_side_of_it() -> void:
+	if not _is_loaded():
+		return
+	var sides := {
+		"second_ave east of the parkway's ramp": [&"second_ave", &"parkway_east", 780.0, 1000.0, 1.0],
+		"second_ave by the boulevard": [&"second_ave", &"blvd_of_the_allies", 60.0, 250.0, -1.0],
+		"ohio_river_blvd": [&"ohio_river_blvd", &"california_ave", 560.0, 760.0, -1.0]}
+	for name: String in sides:
+		var road := _built_road_of(_built, sides[name][0])
+		var other := _built_road_of(_built, sides[name][1])
+		if road == null or other == null:
+			continue
+		var along: float = sides[name][2]
+		while along <= sides[name][3]:
+			var at := road.at(along)
+			var other_m := other.nearest_m(at, 0.0, other.length())
+			var heading := other.at(minf(other_m + 1.0, other.length())) - other.at(maxf(other_m - 1.0, 0.0))
+			assert_eq(signf(heading.cross(at - other.at(other_m))), sides[name][4], "%s at %.0f m: the side of the other road that it is on" % [name, along])
+			assert_gte(at.distance_to(other.at(other_m)), MapRoadChecks.APART_M - 2.5, "%s at %.0f m: metres from the other road" % [name, along])
+			along += 20.0

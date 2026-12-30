@@ -684,6 +684,9 @@ const BY_HAND_OVER: Dictionary = {
 	&"great_allegheny_passage_south": 7076.0,    # by the Youghiogheny, before the trail's row begins: the owner's round 1 note 7
 	&"bunkerhill_st": 320.0,    # from the end of North Negley Avenue to where its row begins, 219 m: the owner's round 2 note 2; and 101 m on to where Heberton Street ends in the park: round 3's
 	&"beechwood_blvd": 110.0,    # down Ronald St of the Census to Greenfield Avenue, so that it does not end in the air short of the Greenfield Bridge, which is left for 2b: round 4
+	&"second_ave": 1637.0,    # moved off the Boulevard of the Allies and off the Parkway East, which it lay on: round 4's rule that roads keep apart
+	&"ohio_river_blvd": 916.0,    # three points moved off California Avenue, which cannot give way without Riverview Park losing its paths: round 4
+	&"parkway_east": 490.0,    # moved off Second Avenue where the avenue has the river in its way: round 4
 	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and a corner in Harmar and one in Springdale township, so that a car can hold them: the owner's round 3 note 3
 }
 
@@ -886,9 +889,11 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 	if not _is_loaded():
 		return
 	var listed: Array = _built.data.exceptions.map(func(e: Dictionary) -> String: return "%s: %s" % [e["check"], e["entry"]])
-	# The five of distance are Route 28's, for the owner's round 3 note 3, and so is the third edit of the ground.
+	# The five of distance are Route 28's, for the owner's round 3 note 3, and so is the third edit of the ground. The
+	# last is round 4's: the one pair of roads that lie on each other and have no room to be moved apart.
 	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance", "reach: road route_28",
-		"reach: anchor route_28_north_end", "reach: road west_ninth_ave", "reach: road east_st", "reach: road west_eighth_ave"])
+		"reach: anchor route_28_north_end", "reach: road west_ninth_ave", "reach: road east_st", "reach: road west_eighth_ave",
+		"roads_apart: blvd_of_the_allies x forbes_ave"])
 	for e in _built.data.exceptions:
 		assert_not_null(e["limit"], "%s has its limit" % e["entry"])
 		assert_gt(str(e["reason"]).length(), 60, "%s says why" % e["entry"])

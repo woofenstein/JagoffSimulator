@@ -14,6 +14,19 @@ const DRY_STEP_M := 10.0
 ## but where it crosses it. This is for the ends of bridges, which stand on the shore itself and come out some
 ## centimetres to either side of it.
 const DRY_SLACK_M := 1.0
+## Two roads for cars lie too near each other where their lines are within APART_M for more than APART_FOR_M on end,
+## away from where they meet.
+const APART_M := 12.0
+const APART_FOR_M := 60.0
+const APART_MEET_M := 15.0
+const APART_STEP_M := 2.0
+## A parkway's bends are no tighter than this. The car of Stage 1 has a tire grip of 1.0 (`car.tire_grip` in
+## tunables.json), which holds a bend of 26.8 * 26.8 / 9.81 = 73 m at a parkway's speed: this leaves a tenth to spare.
+const BEND_LEAST_M := 80.0
+const TIRE_GRIP := 1.0
+const GRAVITY := 9.81
+## Miles an hour in a metre a second.
+const MPH := 2.236936
 const KIND_NAMES: Dictionary = {&"parkway": "parkways", &"ramp": "ramps", &"boulevard": "boulevards", &"main": "main streets",
 	&"local": "local streets", &"steep": "steep streets"}
 
@@ -204,6 +217,100 @@ static func crossings(found: MapFindings) -> void:
 				found.road_name(pair[0]), found.road_name(pair[1]), MapRoads.JOIN_REACH_M])
 	for key: String in open:
 		found.add(key, open[key][0] + MapFindings.of_several("one", open[key].size()))
+
+## Keys: "<a> x <b>", the ids of two roads for cars in the order of the map file. A road is walked in steps of
+## APART_STEP_M, and a step is near the other road when it is within APART_M of its line, off the bridges and tunnels
+## of both. What is within APART_MEET_M of a place where the two join, or where the file has one pass over the other,
+## is not counted, along either: there they have to come together. Two roads that share a stretch join all along it.
+static func roads_apart(found: MapFindings) -> void:
+	var roads := found.built.roads
+	var cars: Array[MapRoads.Road] = []
+	var steps: Array[PackedVector2Array] = []
+	var squares := {}    # Vector2i -> Array of Vector2i(place in `cars`, step)
+	for road in roads.roads:
+		if not MapRoads.CAR_KINDS.has(road.kind):
+			continue
+		var walked := MapGeo.resample(road.line, APART_STEP_M)
+		for k in walked.size():
+			squares.get_or_add(Vector2i((walked[k] / APART_M).floor()), []).append(Vector2i(cars.size(), k))
+		cars.append(road)
+		steps.append(walked)
+	var near := {}    # Vector2i(a, b), a before b -> Array of [step of a, metres along b, metres apart], in order along a
+	for a in cars.size():
+		for k in steps[a].size():
+			var at := steps[a][k]
+			if cars[a].in_span(_metres_of_step(cars[a], k)):
+				continue
+			var nearest := {}    # b -> [metres apart, step of b]
+			var square := Vector2i((at / APART_M).floor())
+			for dx: int in [-1, 0, 1]:
+				for dy: int in [-1, 0, 1]:
+					for other: Vector2i in squares.get(square + Vector2i(dx, dy), []):
+						if other.x <= a:
+							continue
+						var line := steps[other.x]
+						var apart := minf(
+							at.distance_to(Geometry2D.get_closest_point_to_segment(at, line[maxi(other.y - 1, 0)], line[other.y])),
+							at.distance_to(Geometry2D.get_closest_point_to_segment(at, line[other.y], line[mini(other.y + 1, line.size() - 1)])))
+						if apart < APART_M and (not nearest.has(other.x) or apart < nearest[other.x][0]):
+							nearest[other.x] = [apart, other.y]
+			for b: int in nearest:
+				var b_m := _metres_of_step(cars[b], nearest[b][1])
+				if not cars[b].in_span(b_m):
+					near.get_or_add(Vector2i(a, b), []).append([k, b_m, nearest[b][0]])
+	for pair: Vector2i in near:
+		var a := cars[pair.x]
+		var b := cars[pair.y]
+		var meets_a := roads.meetings(a.id, b.id)
+		var meets_b := roads.meetings(b.id, a.id)
+		var runs: Array[Dictionary] = []    # {from, to: steps of a, least: metres apart}
+		var last := -2
+		for place: Array in near[pair]:
+			var a_m := _metres_of_step(a, place[0])
+			var is_meeting := false
+			for m in meets_a:
+				is_meeting = is_meeting or absf(a_m - m) <= APART_MEET_M
+			for m in meets_b:
+				is_meeting = is_meeting or absf(place[1] - m) <= APART_MEET_M
+			if is_meeting:
+				continue
+			if place[0] != last + 1:
+				runs.append({"from": place[0], "to": place[0], "least": place[2]})
+			runs[runs.size() - 1]["to"] = place[0]
+			runs[runs.size() - 1]["least"] = minf(runs[runs.size() - 1]["least"], place[2])
+			last = place[0]
+		var long_ones := runs.filter(func(run: Dictionary) -> bool: return (run["to"] - run["from"]) * APART_STEP_M > APART_FOR_M)
+		if long_ones.is_empty():
+			continue
+		var longest: Dictionary = long_ones[0]
+		for run: Dictionary in long_ones:
+			if run["to"] - run["from"] > longest["to"] - longest["from"]:
+				longest = run
+		var metres: float = (longest["to"] - longest["from"]) * APART_STEP_M
+		found.add_measured("%s x %s" % [a.id, b.id], "%s and %s run within %.0f m of each other for %.0f m %s, and come as near as %.1f m there: away from where two roads meet that is allowed for %.0f m at most%s" % [
+			found.road_name(a.id), found.road_name(b.id), APART_M, metres, found.where(steps[pair.x][(longest["from"] + longest["to"]) / 2]),
+			longest["least"], APART_FOR_M, MapFindings.of_several("the longest", long_ones.size())], metres, "m")
+
+## Metres along a road to one of the steps it is walked in: the last step ends at the road's end.
+static func _metres_of_step(road: MapRoads.Road, step: int) -> float:
+	return minf(step * APART_STEP_M, road.length())
+
+## Keys: "<road>, <anchor>": a parkway's id, and the anchor nearest the bend.
+static func bends(found: MapFindings) -> void:
+	var cases := {}
+	for road in found.built.roads.roads:
+		if road.kind != &"parkway":
+			continue
+		for bend in found.built.roads.bends(road.id, BEND_LEAST_M):
+			cases.get_or_add("%s, %s" % [road.id, found.key_at(bend["at"])], []).append({"figure": bend["radius_m"],
+				"text": "%s bends with a radius of %.1f m %s, where a parkway's bends must have %.0f m: a car holds this one at %.0f mph, and a parkway is driven at %.0f" % [
+					found.road_name(road.id), bend["radius_m"], found.where(bend["at"]), BEND_LEAST_M, holds_mph(bend["radius_m"]),
+					MapRoads.SPEED[&"parkway"] * MPH]})
+	found.add_worst(cases, "m", MapFindings.Worse.LOWER)
+
+## How fast the car of Stage 1 takes a bend of this radius before its tires let go, in miles an hour.
+static func holds_mph(radius_m: float) -> float:
+	return sqrt(TIRE_GRIP * GRAVITY * radius_m) * MPH
 
 ## Keys: a road's id.
 static func dry(found: MapFindings) -> void:

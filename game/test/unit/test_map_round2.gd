@@ -714,7 +714,8 @@ func test_ohio_river_boulevard_runs_from_the_west_end_bridge_out_towards_the_edg
 	assert_lt(points[points.size() - 1].distance_to(bridge[0]), 0.5, "metres from the north end of the West End Bridge to its end")
 	assert_lt(MapGeo.distance_to_polyline(points[0], row), 1.0, "metres from its row to its far end")
 	# The row ends at the edge of the city. Its last 200 m drop into a ravine, and are left out.
-	assert_almost_eq(MapGeo.polyline_length(row) - MapGeo.polyline_length(points), 200.0, 2.0, "real metres of the row left out at the edge of the city")
+	# Round 4 moved three of its points off California Avenue, which makes its line 2 m longer than the row's part.
+	assert_almost_eq(MapGeo.polyline_length(row) - MapGeo.polyline_length(points), 198.0, 2.0, "real metres of the row left out at the edge of the city")
 	assert_almost_eq(points[0].distance_to(row[0]), 200.0, 2.0, "real metres from the row's far end to its far end")
 	assert_true(is_finite(_probed.roads.drive_time(&"downtown_centre", &"ohio_river_blvd_far_end")), "a car reaches its far end from Downtown")
 	assert_eq(_way(&"on_carson_st_by_the_west_end_bridge", &"ohio_river_blvd_far_end"),

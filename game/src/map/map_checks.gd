@@ -24,9 +24,13 @@ const TITLES: Dictionary = {
 	&"dry": "No road runs in a river, but for its bridges and tunnels",
 	&"landmarks_dry": "No landmark is in a river, no park or other ground runs into one, and no road runs too near a stadium",
 	&"local_streets": "Every neighborhood and suburb is filled with streets where its ground can take them",
+	&"roads_apart": "No two roads for cars lie on each other or run too near side by side",
+	&"bends": "No parkway bends more sharply than a car can hold at its speed",
 }
 ## These look at the side streets, which the map has from round 3.
 const FROM_ROUND_3: Array[StringName] = [&"local_streets"]
+## These came with round 4, for the roads the owner found lying on each other and the bends he could not hold.
+const FROM_ROUND_4: Array[StringName] = [&"roads_apart", &"bends"]
 
 ## Said of an exception in `well_formed`.
 const LIMIT_FOR_NOTHING := "it has a limit, and what is wrong there has no figure to hold to it, so take the limit out or correct its entry"
@@ -60,11 +64,17 @@ static func makers() -> Dictionary:
 		&"dry": MapRoadChecks.dry,
 		&"landmarks_dry": MapGroundChecks.landmarks_dry,
 		&"local_streets": MapStreetChecks.local_streets,
+		&"roads_apart": MapRoadChecks.roads_apart,
+		&"bends": MapRoadChecks.bends,
 	}
 
 ## Whether the checks of a round look at the side streets, so that the map has to be built with them.
 static func needs_streets(round_number: int) -> bool:
 	return round_number >= 3
+
+## The round from which a check is made: 1, but for those of FROM_ROUND_3 and FROM_ROUND_4.
+static func first_round(id: StringName) -> int:
+	return 4 if FROM_ROUND_4.has(id) else 3 if FROM_ROUND_3.has(id) else 1
 
 ## One result for each check: {id: StringName, state: "pass" | "fail" | "excepted" | "later", entries, notes:
 ## PackedStringArray, message: String}. An entry is "<key>: <what is wrong>", and an exception in the map file
@@ -80,7 +90,7 @@ static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 	var faults := Faults.new()
 	OS.add_logger(faults)
 	for id: StringName in looks:
-		if FROM_ROUND_3.has(id) and not needs_streets(round_number):
+		if round_number < first_round(id):
 			continue
 		found[id] = MapFindings.new(built)
 		if is_loaded:
@@ -96,7 +106,7 @@ static func run(built: BuiltMap, round_number: int) -> Array[Dictionary]:
 	for id: StringName in TITLES:
 		if found.has(id):
 			results.append(_settle(id, found[id], used))
-		elif FROM_ROUND_3.has(id):
+		elif first_round(id) > 1:
 			results.append(_later(id))
 	results.push_front(_well_formed(built, found, used))
 	return results
@@ -181,7 +191,7 @@ static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -
 		var check: StringName = built.data.exceptions[i]["check"]
 		var key := "exception %s / %s" % [check, built.data.exceptions[i]["entry"]]
 		var fault: String = used.get(i, "it matches nothing that is wrong now, so take it out or correct its entry")
-		if fault == "" or said.has(key) or (not found[check].was_made if found.has(check) else FROM_ROUND_3.has(check)):
+		if fault == "" or said.has(key) or (not found[check].was_made if found.has(check) else first_round(check) > 1):
 			continue
 		said[key] = true
 		if not TITLES.has(check):
@@ -192,7 +202,7 @@ static func _well_formed(built: BuiltMap, found: Dictionary, used: Dictionary) -
 
 static func _later(id: StringName) -> Dictionary:
 	return {"id": id, "state": "later", "entries": PackedStringArray(), "notes": PackedStringArray(),
-		"message": TITLES[id] + ": checked from round 3"}
+		"message": TITLES[id] + ": checked from round %d" % first_round(id)}
 
 static func _build_time(found: MapFindings) -> void:
 	if found.built.build_seconds > LONGEST_BUILD_S:
