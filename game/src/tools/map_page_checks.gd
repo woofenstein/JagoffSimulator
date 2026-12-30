@@ -27,7 +27,7 @@ const PLAINLY_WITH_FIGURES: Dictionary = {
 	"\\bwhere (\\d+(?:\\.\\d+)?) is the limit": "and may be at most $1 degrees",
 }
 ## What the ids are of in the keys of a check.
-const LISTS: Dictionary = {&"slopes": "road", &"crossings": "road", &"roads_apart": "road", &"dry": "road", &"links_present": "link", &"reachable": "area",
+const LISTS: Dictionary = {&"slopes": "road", &"crossings": "road", &"roads_apart": "road", &"bends": "road", &"dry": "road", &"links_present": "link", &"reachable": "area",
 	&"room": "area", &"touching": "area", &"local_streets": "area", &"targets": "anchor", &"bearings": "anchor", &"river_floor": "anchor", &"no_folds": "anchor"}
 
 ## {wrong, accepted: Array of {title, entries}, notes: Array of entries, passed, later: Array of titles}. An
@@ -123,6 +123,8 @@ static func _thing(check: StringName, entry: String, data: MapData) -> String:
 	if check == &"room" and entry == "downtown depth":
 		return "how deep Downtown is"
 	var list: String = LISTS.get(check, "")
+	if check == &"bends" and entry.contains(", "):
+		return "%s, where it bends near %s" % [_name(list, entry.get_slice(", ", 0), data), _name("anchor", entry.get_slice(", ", 1), data)]
 	if check == &"slopes" and entry.ends_with(" cut"):
 		return _name(list, entry.trim_suffix(" cut"), data) + ", how deep it is cut or filled"
 	var by := ""

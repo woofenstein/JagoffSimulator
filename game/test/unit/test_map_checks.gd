@@ -1558,6 +1558,27 @@ func test_where_two_roads_meet_the_15_m_on_either_side_do_not_count() -> void:
 		elif case[2] == "fail":
 			assert_almost_eq(result["figures"][0]["figure"], 70.0, 4.0, "all of it counts where they do not join")
 
+## One road ends on the line of another and runs along it for 200 m. However often the two are joined along that
+## stretch, it is one meeting: only the 15 m at its two outer ends are left out, and what lies between counts.
+func test_joins_along_one_shared_stretch_are_one_meeting_and_what_lies_between_them_counts() -> void:
+	for joins: Array in [[100.0, 300.0], [100.0, 200.0, 300.0], [100.0, 150.0, 200.0, 250.0, 300.0]]:
+		var built := _built()
+		var low := _lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+		var on_it := _lay(built, &"on_it_rd", &"parkway", [Vector2(100, -150), Vector2(100, 0), Vector2(300, 0)])
+		for at: float in joins:
+			_join_at(built, low, on_it, at, 150.0 + at - 100.0)
+		var result := _apart(built)
+		assert_eq(result["state"], "fail", "joined %d times" % joins.size())
+		if result["state"] == "fail":
+			assert_almost_eq(result["figures"][0]["figure"], 197.0, 4.0, "metres between the first join and the last, in steps of 2 m, joined %d times" % joins.size())
+	# Two roads that only cross twice, far apart, meet twice: each crossing has its own 15 m on either side.
+	var built := _built()
+	var low := _lay(built, &"low_rd", &"main", [Vector2(0, 0), Vector2(400, 0)])
+	var across := _lay(built, &"across_rd", &"main", [Vector2(100, -100), Vector2(100, 100), Vector2(300, 100), Vector2(300, -100)])
+	_join_at(built, low, across, 100.0, 100.0)
+	_join_at(built, low, across, 300.0, 500.0)
+	assert_eq(_apart(built)["state"], "pass", "two crossings 200 m apart")
+
 func test_an_exception_for_roads_side_by_side_holds_to_its_metres() -> void:
 	for case: Array in [[220.0, "excepted"], [150.0, "fail"]]:
 		var built := _built()

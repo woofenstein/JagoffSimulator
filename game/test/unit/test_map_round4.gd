@@ -742,8 +742,8 @@ const ENDS_OF_THEIR_STREETS: Array[String] = [
 ## And the ends that stop short of the end of their street's line, each with why.
 const ENDS_SHORT_OF_THEIR_STREETS: Dictionary = {
 	"mcknight_rd:first": "a stub 300 m past the north edge of Ross Township: the road goes on out of the map there",
-	"william_penn_hwy:first": "a stub 600 m east of where the parkway crosses it in Monroeville: the highway goes on out of the map there",
-	"william_penn_hwy:last": "a stub 600 m west of where the parkway crosses it in Monroeville: the map holds the highway only there",
+	"william_penn_hwy:first": "a stub 600 m east of where the parkway's row crosses it a second time in Monroeville: the highway goes on out of the map there",
+	"william_penn_hwy:last": "a stub 600 m west of where the parkway ends on it in Monroeville: the map holds the highway only there",
 	"washington_rd:last": "a stub 800 m past the centre of Mt. Lebanon: the road goes on out of the map there",
 	"route_837:first": "the east end of the stretch through Homestead and Munhall: the route goes on up the river out of the map",
 	"ohio_river_blvd:first": "200 m short of the edge of the city, where the ground falls 45 m and a boulevard would stand on a bank 9 m high: the boulevard goes on out of the map there",
@@ -903,7 +903,8 @@ func test_no_two_roads_lie_on_each_other_but_the_one_pair_that_has_no_room() -> 
 		if entry["check"] == &"roads_apart":
 			listed.append(entry["entry"])
 			assert_gt(str(entry["reason"]).length(), 60, "%s says why" % entry["entry"])
-			assert_lte(float(entry["limit"]), 70.0, "%s: metres that it may run beside the other" % entry["entry"])
+			# Between its two crossings of Forbes Avenue, 100 m apart, all of it counts: 98 m.
+			assert_lte(float(entry["limit"]), 99.0, "%s: metres that it may run beside the other" % entry["entry"])
 	assert_eq(listed, NO_ROOM)
 
 func test_a_road_moved_off_another_stays_within_40_m_of_its_row_and_out_of_the_river() -> void:
@@ -938,6 +939,8 @@ func test_a_road_moved_off_another_keeps_its_own_side_of_it() -> void:
 	var sides := {
 		"second_ave east of the parkway's ramp": [&"second_ave", &"parkway_east", 780.0, 1000.0, 1.0],
 		"second_ave by the boulevard": [&"second_ave", &"blvd_of_the_allies", 60.0, 250.0, -1.0],
+		"second_ave north of the Hot Metal Bridge": [&"second_ave", &"parkway_east", 1325.0, 1365.0, 1.0],
+		"parkway_east east of where it meets the avenue, where the parkway was moved": [&"parkway_east", &"second_ave", 1180.0, 1280.0, -1.0],
 		"ohio_river_blvd": [&"ohio_river_blvd", &"california_ave", 560.0, 760.0, -1.0]}
 	for name: String in sides:
 		var road := _built_road_of(_built, sides[name][0])
@@ -957,7 +960,8 @@ func test_a_road_moved_off_another_keeps_its_own_side_of_it() -> void:
 
 # --- Task 4: a parkway's bends ---
 
-## The roads of the parkway kind, which a car drives at 60 mph. Before round 4 they had 24 bends tighter than 80 m.
+## The roads of the parkway kind, which a car drives at 60 mph. Before round 4 they had 28 bends tighter than 80 m, as
+## MapRoads.bends() counts them: Parkway West 6, Parkway East 7, Parkway North 8, Route 28 4, Crosstown Boulevard 3.
 const PARKWAYS: Array[StringName] = [&"parkway_west", &"parkway_east", &"parkway_north", &"route_28", &"crosstown_blvd"]
 ## The one bend that moving the road 30 m does not ease to 80 m: the corner at Banksville, 40 m before.
 const BEND_LEFT := "parkway_west, banksville_centre"
@@ -1003,3 +1007,29 @@ func test_a_parkway_whose_bends_were_eased_lies_within_30_m_of_its_row() -> void
 		for at in MapGeo.resample(road.line, 5.0):
 			farthest = maxf(farthest, MapGeo.distance_to_polyline(at, row))
 		assert_lte(farthest, EASED_MOST_M, "%s: metres of the map that it lies off its row at most" % id)
+
+## Until review the parkway ran on along William Penn Highway for 117 m after it first met it, and the two joined three
+## times there. Now it ends where it first comes to the highway: one join, at its very end, and nothing of it beside
+## the highway but the last metres before that.
+func test_the_parkway_east_ends_where_it_first_comes_to_william_penn_highway() -> void:
+	if not _is_loaded():
+		return
+	var parkway := _built_road_of(_built, &"parkway_east")
+	var highway := _built_road_of(_built, &"william_penn_hwy")
+	if parkway == null or highway == null:
+		return
+	var meetings := _built.roads.meetings(&"parkway_east", &"william_penn_hwy")
+	assert_eq(meetings.size(), 1, "places where the two meet")
+	if meetings.size() == 1:
+		assert_almost_eq(meetings[0], parkway.length(), 0.5, "metres along the parkway to the join: its end")
+	assert_lt(MapGeo.distance_to_polyline(parkway.line[parkway.line.size() - 1], highway.line), 0.5, "metres from the parkway's end to the highway's line")
+	var near := 0.0
+	for at in MapGeo.resample(parkway.line, 2.0):
+		near += 2.0 * float(MapGeo.distance_to_polyline(at, highway.line) < MapRoadChecks.APART_M)
+	assert_lt(near, 25.0, "metres of the parkway within 12 m of the highway, all of them before its end")
+	for bend in _built.roads.bends(&"parkway_east", MapRoadChecks.BEND_LEAST_M):
+		fail_test("a bend of %.1f m at %s" % [bend["radius_m"], bend["at"]])
+	assert_false(_road(&"parkway_east")["joins"].any(func(join: Dictionary) -> bool: return join["with"] == &"william_penn_hwy" and join.get("interchange", false)),
+		"the join is a plain one")
+	var seconds := _built.roads.drive_time(&"downtown_centre", &"monroeville_centre")
+	assert_almost_eq(seconds, 253.865, 3.0, "seconds from Downtown to Monroeville, which were 253.865 before Task 4")

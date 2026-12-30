@@ -308,6 +308,27 @@ func meetings(road_id: StringName, other_id: StringName) -> PackedFloat64Array:
 				out.append(along)
 	return out
 
+## The same places, each as (metres along the first, metres along the other).
+func meetings_of_both(road_id: StringName, other_id: StringName) -> PackedVector2Array:
+	var road := roads[_index[road_id]]
+	var other := roads[_index[other_id]]
+	var out := PackedVector2Array()
+	for junction in junctions:
+		if junction.a == road and junction.b == other:
+			out.append(Vector2(junction.a_m, junction.b_m))
+		elif junction.b == road and junction.a == other:
+			out.append(Vector2(junction.b_m, junction.a_m))
+	for declared in _passes:
+		for place: Vector2 in declared["places"]:
+			var at := Vector2(-1.0, -1.0)
+			if declared["over"] == road and declared["under"] == other:
+				at = place
+			elif declared["under"] == road and declared["over"] == other:
+				at = Vector2(place.y, place.x)
+			if at.x >= 0.0 and not Array(out).any(func(had: Vector2) -> bool: return had.distance_to(at) < 1.0):
+				out.append(at)
+	return out
+
 ## Metres of road of every kind. A stretch that two roads share counts for both.
 func length_by_kind() -> Dictionary:
 	var out := {}

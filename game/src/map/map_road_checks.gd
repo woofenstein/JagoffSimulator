@@ -221,7 +221,8 @@ static func crossings(found: MapFindings) -> void:
 ## Keys: "<a> x <b>", the ids of two roads for cars in the order of the map file. A road is walked in steps of
 ## APART_STEP_M, and a step is near the other road when it is within APART_M of its line, off the bridges and tunnels
 ## of both. What is within APART_MEET_M of a place where the two join, or where the file has one pass over the other,
-## is not counted, along either: there they have to come together. Two roads that share a stretch join all along it.
+## is not counted, along either: there they have to come together. Where they meet more than once along one stretch
+## that they run near each other, that is one meeting, and only what is beyond its first and last place is left out.
 static func roads_apart(found: MapFindings) -> void:
 	var roads := found.built.roads
 	var cars: Array[MapRoads.Road] = []
@@ -261,24 +262,38 @@ static func roads_apart(found: MapFindings) -> void:
 	for pair: Vector2i in near:
 		var a := cars[pair.x]
 		var b := cars[pair.y]
-		var meets_a := roads.meetings(a.id, b.id)
-		var meets_b := roads.meetings(b.id, a.id)
-		var runs: Array[Dictionary] = []    # {from, to: steps of a, least: metres apart}
+		var meets := roads.meetings_of_both(a.id, b.id)
+		# The stretches where the two are near each other, each unbroken along the first.
+		var stretches: Array[Array] = []
 		var last := -2
 		for place: Array in near[pair]:
-			var a_m := _metres_of_step(a, place[0])
-			var is_meeting := false
-			for m in meets_a:
-				is_meeting = is_meeting or absf(a_m - m) <= APART_MEET_M
-			for m in meets_b:
-				is_meeting = is_meeting or absf(place[1] - m) <= APART_MEET_M
-			if is_meeting:
-				continue
 			if place[0] != last + 1:
-				runs.append({"from": place[0], "to": place[0], "least": place[2]})
-			runs[runs.size() - 1]["to"] = place[0]
-			runs[runs.size() - 1]["least"] = minf(runs[runs.size() - 1]["least"], place[2])
+				stretches.append([])
+			stretches[stretches.size() - 1].append(place)
 			last = place[0]
+		var runs: Array[Dictionary] = []    # {from, to: steps of a, least: metres apart}
+		for stretch: Array in stretches:
+			# All the places where the two meet along one stretch are one meeting, from the first to the last of them:
+			# what lies between them counts, and APART_MEET_M are left out beyond its two ends, along either road.
+			var from_m := _metres_of_step(a, stretch[0][0]) - APART_MEET_M
+			var to_m := _metres_of_step(a, stretch[stretch.size() - 1][0]) + APART_MEET_M
+			var first := Vector2(INF, INF)
+			var final := Vector2(-INF, -INF)
+			for meeting in meets:
+				if meeting.x >= from_m and meeting.x <= to_m:
+					first = first.min(meeting)
+					final = final.max(meeting)
+			last = -2
+			for place: Array in stretch:
+				var at := Vector2(_metres_of_step(a, place[0]), place[1])
+				if (at.x <= first.x and at.x >= first.x - APART_MEET_M) or (at.x >= final.x and at.x <= final.x + APART_MEET_M) \
+						or (at.y <= first.y and at.y >= first.y - APART_MEET_M) or (at.y >= final.y and at.y <= final.y + APART_MEET_M):
+					continue
+				if place[0] != last + 1:
+					runs.append({"from": place[0], "to": place[0], "least": place[2]})
+				runs[runs.size() - 1]["to"] = place[0]
+				runs[runs.size() - 1]["least"] = minf(runs[runs.size() - 1]["least"], place[2])
+				last = place[0]
 		var long_ones := runs.filter(func(run: Dictionary) -> bool: return (run["to"] - run["from"]) * APART_STEP_M > APART_FOR_M)
 		if long_ones.is_empty():
 			continue

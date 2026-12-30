@@ -1871,9 +1871,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1319
-const SIDE_METRES := 267874.8
-const SIDE_JOINS := 2727
+const SIDE_STREETS := 1318
+const SIDE_METRES := 266904.8
+const SIDE_JOINS := 2725
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
@@ -1886,7 +1886,10 @@ const SIDE_JOINS := 2727
 ## Renewed for round 4's bends: the five parkways were moved where a car could not hold a bend, mostly by 1 or 2 m, and
 ## the streets that lie along them start and end where they are now (29 streets of 1,319; no area loses 1 % of its
 ## metres). West General Robinson Street lies 10 m farther from the Parkway North.
-const SIDE_HASH := "2720ce3cf196c33f5d45e30b9eced9f1569c43737ad356580575403ffdc41b60"
+## Renewed after the review of round 4's roads: the Parkway East ends where it first comes to William Penn Highway,
+## 520 m of its row left out, and Monroeville's streets are laid without that part: 17 > 16 of them, 4,575 > 3,605 m,
+## 0.85 of its ground still filled. No other area changes.
+const SIDE_HASH := "1845ee64487b72cfd33d84cb7129c60e474c5585dcce7d6b7d0f8b9615a6e983"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
