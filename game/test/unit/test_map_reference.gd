@@ -210,6 +210,24 @@ func test_a_place_of_a_landmark_has_its_position_and_no_name() -> void:
 	assert_true(ref.has(&"wd:Q7"))
 	assert_almost_eq(ref.real(&"wd:Q7"), MapGeo.to_real(40.0, -79.99, 40.0, -80.0), Vector2(0.01, 0.01))
 
+func test_what_a_park_is_laid_out_by_has_an_outline_touches_nothing_and_is_no_water() -> void:
+	var square := [[40.0, -79.99], [40.0, -79.98], [40.01, -79.98], [40.01, -79.99], [40.0, -79.99]]
+	var ref := MapReference.from_tables({"outlines": {"items": [
+		{"id": "water:a-lake", "name": "A Lake", "centroid": [40.005, -79.985], "outline": square},
+		{"id": "city:a-court", "name": "tennis court", "centroid": [40.005, -79.985]}]}})
+	assert_eq(ref.errors.size(), 1, str(ref.errors))
+	assert_true(_has_error(ref.errors, ["outlines.json", "city:a-court", "outline"]))
+	ref.project(40.0, -80.0)
+	assert_true(ref.has(&"water:a-lake"))
+	assert_eq(ref.line_real(&"water:a-lake").size(), 5)
+	assert_almost_eq(ref.real(&"water:a-lake"), MapGeo.to_real(40.005, -79.985, 40.0, -80.0), Vector2(0.01, 0.01))
+	# A lake of this file is land to the map: its rivers are those of water.json alone.
+	assert_eq(ref.banks_real().size(), 0)
+	assert_false(ref.is_water(ref.real(&"water:a-lake")))
+	assert_true(MapReference.OPTIONAL_FILES.has("outlines"), "a table may do without it")
+	assert_gt(MapReference.load_from("res://data/map/reference").ids("city:").size(), 10)
+	assert_eq(MapReference.load_from("res://data/map/reference").ids("water:"), [&"water:carnegie-lake"] as Array[StringName])
+
 func test_a_table_may_do_without_the_places_of_landmarks() -> void:
 	assert_eq(MapReference.load_from("res://test/fixtures/map_small/reference").errors, PackedStringArray())
 	assert_gt(MapReference.load_from("res://data/map/reference").ids("wd:Q").size(), 60, "the crossings and the places")

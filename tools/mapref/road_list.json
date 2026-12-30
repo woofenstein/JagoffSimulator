@@ -12,6 +12,8 @@
   "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through (Mount Oliver borough, inside the city, comes in with Brownsville Rd and Arlington Ave) or that holds a listed landmark.",
   "landmarks: FULLNAME values of the Census area-landmark file. One whose id is not to be made from that name, as where the Census shortens it, gives 'name' and 'slug'.",
   "basins: FULLNAME values of reservoirs in the Census area-water file; their rows go into landmarks.json.",
+  "lakes: lakes of the Census area-water file that no dam holds (class H2030), for outlines.json: 'name' is the FULLNAME value, 'shown' the name the row gets and 'for' what it is. Their ids begin with water: and they are no river: the map's water is that of water.json alone.",
+  "city: courts, pools and buildings of the City of Pittsburgh's files, for outlines.json, each by the 'id' and the 'type' that its 'file' gives it. The city's own name of a thing is often a person's or a sponsor's and is not taken: 'name' is a plain word for what the thing is, and 'for' says which one it is.",
   "grounds: the parks and cemeteries that are landmarks of a neighborhood from round 4 on, listed as the landmarks are. They are apart from those because their rows come after the basins', so that the older rows stay as they were.",
   "places: things of the Wikidata file of places, by id, for the landmarks of round 4. Their own names are in the source and not here: 'for' says in plain words what the row is. 'kind' is one of the kinds the source files it under and 'in' the neighborhood or municipality it lies in, and a row that does not agree with both stops the run. Where the source gives a thing two places, 'at' is the one that is taken, with the reason in 'why'.",
   "lanes: ways along the streets without a name inside the outline 'within', for lanes.json: the shortest from 'from' to 'to' by way of the points of 'via', each [lat, lon] and within 15 m of such a street. No lane passes one place twice, so a loop is two entries or more. A gate is where such a street meets a named street outside.",
@@ -1136,6 +1138,29 @@
  "municipalities": ["Dormont borough", "Mount Lebanon municipality", "Green Tree borough", "Robinson township", "Monroeville municipality", "Homestead borough", "West Mifflin borough", "Millvale borough", "Sharpsburg borough", "Aspinwall borough"],
  "landmarks": ["Pittsburgh International", "Highland Park", "Schenley Park", "Frick Park", "Riverview Park", {"name": "Allegheny Cmtry", "slug": "allegheny-cemetery"}, "West Park", "East Park"],
  "basins": ["Highland Park Reservoir"],
+ "lakes": [
+  {"name": "Carnegie Lk", "slug": "carnegie-lake", "shown": "Lake Carnegie", "for": "the lake beside Lake Drive in Highland Park"}
+ ],
+ "city": [
+  {"file": "city_courts", "id": 1383976072, "type": "Tennis", "slug": "highland-park-tennis-court-14", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 1840979858, "type": "Tennis", "slug": "highland-park-tennis-court-13", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 288613233, "type": "Tennis", "slug": "highland-park-tennis-court-12", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 732897941, "type": "Tennis", "slug": "highland-park-tennis-court-11", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 877919599, "type": "Tennis", "slug": "highland-park-tennis-court-10", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 426732781, "type": "Tennis", "slug": "highland-park-tennis-court-9", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 1847157840, "type": "Tennis", "slug": "highland-park-tennis-court-8", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 1296870726, "type": "Tennis", "slug": "highland-park-tennis-court-7", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 99612239, "type": "Tennis", "slug": "highland-park-tennis-court-6", "name": "tennis court", "for": "one of the nine tennis courts in a row beside Stanton Avenue"},
+  {"file": "city_courts", "id": 1083987615, "type": "Volleyball", "slug": "highland-park-volleyball-court-1", "name": "volleyball court", "for": "one of the four sand courts between the pool and the bend of Lake Drive"},
+  {"file": "city_courts", "id": 241798554, "type": "Volleyball", "slug": "highland-park-volleyball-court-2", "name": "volleyball court", "for": "one of the four sand courts between the pool and the bend of Lake Drive"},
+  {"file": "city_courts", "id": 1181160308, "type": "Volleyball", "slug": "highland-park-volleyball-court-3", "name": "volleyball court", "for": "one of the four sand courts between the pool and the bend of Lake Drive"},
+  {"file": "city_courts", "id": 1654906344, "type": "Volleyball", "slug": "highland-park-volleyball-court-4", "name": "volleyball court", "for": "one of the four sand courts between the pool and the bend of Lake Drive"},
+  {"file": "city_pools", "id": 5446687, "type": "Pool", "slug": "highland-park-pool", "name": "swimming pool", "for": "the swimming pool north of Lake Carnegie"},
+  {"file": "city_pools", "id": 1475037865, "type": "Pool", "slug": "highland-park-childrens-pool", "name": "children's pool", "for": "the children's pool beside the swimming pool"},
+  {"file": "city_facilities", "id": 1117865113, "type": "Pool", "slug": "highland-park-pool-building", "name": "pool building", "for": "the bath house of the swimming pool"},
+  {"file": "city_facilities", "id": 63545891, "type": "Cabin", "slug": "highland-park-lake-cabin", "name": "cabin", "for": "the cabin by Lake Carnegie"},
+  {"file": "city_facilities", "id": 1299757694, "type": "Shelter", "slug": "highland-park-tennis-shelter", "name": "shelter", "for": "the shelter of the tennis courts"}
+ ],
  "grounds": [
   {"name": "Grandview Park", "slug": "grandview-park"},
   {"name": "McKinley Park", "slug": "mckinley-park"},
@@ -1194,7 +1219,10 @@
   {"wd": "Q7402051", "kind": "Catholic seminary", "in": "nb:East Carnegie", "for": "the seminary on the hill"},
   {"wd": "Q16841799", "kind": "factory", "in": "nb:Hays", "for": "the old ammunition plant"},
   {"wd": "Q10854916", "kind": "television station", "in": "nb:Summer Hill", "for": "the TV station's tower"},
-  {"wd": "Q111394462", "kind": "hotel", "in": "mu:Green Tree", "for": "the parkway hotel"}
+  {"wd": "Q111394462", "kind": "hotel", "in": "mu:Green Tree", "for": "the parkway hotel"},
+  {"wd": "Q5905558", "kind": "statue", "in": "nb:Highland Park", "for": "the horse tamer statues where Stanton Avenue ends and Lake Drive begins"},
+  {"wd": "Q57382574", "kind": "urban park", "in": "nb:Highland Park", "for": "Highland Park's own row, which stands at its entry garden"},
+  {"wd": "Q49483841", "kind": "park", "in": "mu:Dormont", "for": "Dormont's park, where its big swimming pool is"}
  ],
  "lanes": [
   {

@@ -15,6 +15,8 @@ const KEPT_LEAST_M := 15.0
 ## it, and the share of them that it keeps.
 const PATHS_M: Dictionary = {&"riverview_park": 2746.0, &"frick_park": 4523.0, &"schenley_park": 1895.0, &"highland_park": 2064.0}
 const PATHS_KEPT := 0.9
+## Highland Park gives ground to its courts, its pools and its lake, where no path is laid: it keeps this much.
+const HIGHLAND_PARK_PATHS_M := 1000.0
 ## Where Route 28 ended before note 3, 700 m past Aspinwall, as [latitude, longitude].
 const OLD_END: Array[float] = [40.492217, -79.895294]
 ## Each exit that note 3 gives the longer road: the street that a car leaves it by, and the round it then drives, in
@@ -686,7 +688,7 @@ func test_every_park_keeps_nine_tenths_of_its_paths() -> void:
 		for street in _built.streets.streets:
 			if street.ground == park and street.kind == &"path":
 				metres += MapGeo.polyline_length(street.line)
-		assert_gte(metres, PATHS_KEPT * PATHS_M[park], "metres of paths in %s" % park)
+		assert_gte(metres, HIGHLAND_PARK_PATHS_M if park == &"highland_park" else PATHS_KEPT * PATHS_M[park], "metres of paths in %s" % park)
 
 # --- Task 4: the main roads go on ---
 
@@ -1198,7 +1200,7 @@ const NEW_LANDMARKS: Dictionary = {
 	&"brookline_fire_hall": [&"brookline", &"hall", "Fire hall"],
 	&"mt_oliver_borough_fire_hall": [&"mt_oliver_borough", &"hall", "Fire hall"],
 	&"hazelwood_corner_church": [&"hazelwood", &"church", "Corner church"],
-	&"dormont_school": [&"dormont", &"building", "School"],
+	&"dormont_pool": [&"dormont", &"pool", "The big swimming pool"],
 	&"brighton_heights_school": [&"brighton_heights", &"building", "School"],
 	&"stanton_heights_water_tank": [&"stanton_heights", &"tower", "Water tank"],
 	&"crafton_heights_school": [&"crafton_heights", &"building", "School"],
@@ -1262,8 +1264,9 @@ func test_the_landmarks_are_those_of_the_owner_s_list_each_in_its_neighborhood()
 	if not _is_loaded():
 		return
 	var there := _built.data.landmarks.map(func(landmark: Dictionary) -> StringName: return landmark["id"])
-	assert_eq(there.slice(8), NEW_LANDMARKS.keys(), "after the eight of the rounds before")
-	for landmark in _built.data.landmarks.slice(8):
+	assert_eq(there.slice(8, 8 + NEW_LANDMARKS.size()), NEW_LANDMARKS.keys(), "after the eight of the rounds before")
+	assert_eq(there.slice(8 + NEW_LANDMARKS.size()), PARK_THINGS.keys(), "and after them what Highland Park is laid out with")
+	for landmark in _built.data.landmarks.slice(8, 8 + NEW_LANDMARKS.size()):
 		var wanted: Array = NEW_LANDMARKS.get(landmark["id"], [&"", &"", ""])
 		assert_eq([landmark["kind"], landmark["name"]], wanted.slice(1), str(landmark["id"]))
 		assert_true(wanted[0] != &"" and _in_area(_built.landmarks_game[landmark["id"]], wanted[0]), "%s stands in %s" % [landmark["id"], wanted[0]])
@@ -1289,7 +1292,7 @@ func test_a_landmark_placed_by_a_row_of_the_table_stands_within_60_m_of_it() -> 
 	if not _is_loaded():
 		return
 	var rows := 0
-	for landmark in _built.data.landmarks.slice(8):
+	for landmark in _built.data.landmarks.slice(8, 8 + NEW_LANDMARKS.size()):
 		var row := StringName(String(landmark["source"]).get_slice(": ", 0))
 		if String(row).begins_with("wd:"):
 			rows += 1
@@ -1341,7 +1344,7 @@ func test_a_landmark_is_dry_and_stands_clear_of_roads_streets_and_other_landmark
 	for street in _built.streets.streets:
 		ways.append([street.id, street.line, _box_round(street.line)])
 	var standing := _standing()
-	assert_eq(standing.size(), 4 + NEW_LANDMARKS.size())
+	assert_eq(standing.size(), 4 + NEW_LANDMARKS.size() + PARK_THINGS.size())
 	for i in standing.size():
 		var footprint := _footprint_of(standing[i])
 		var box := _box_round(footprint).grow(CLEAR_M)
@@ -1351,11 +1354,14 @@ func test_a_landmark_is_dry_and_stands_clear_of_roads_streets_and_other_landmark
 				assert_false(MapGeo.point_in_polygon(way[1][0], footprint), "%s starts in %s" % [way[0], standing[i]["id"]])
 		for k in range(i + 1, standing.size()):
 			var other := _footprint_of(standing[k])
-			assert_true(not box.intersects(_box_round(other)) or _gap(footprint, other) >= CLEAR_M, "%s stands clear of %s" % [standing[i]["id"], standing[k]["id"]])
-		# The observatory stands in its park. No other landmark stands in a ground.
+			# What Highland Park is laid out with stands as near to its like as it really does, and does not touch it.
+			var apart := BESIDE_M if PARK_THINGS.has(standing[i]["id"]) and PARK_THINGS.has(standing[k]["id"]) else CLEAR_M
+			assert_true(not box.intersects(_box_round(other)) or _gap(footprint, other) >= apart, "%s stands clear of %s" % [standing[i]["id"], standing[k]["id"]])
+		# The observatory stands in its park, and Highland Park is laid out. No other landmark stands in a ground.
 		for id: StringName in _built.grounds_game:
 			var is_in := not Geometry2D.intersect_polygons(footprint, _built.grounds_game[id]).is_empty()
-			assert_eq(is_in, standing[i]["id"] == &"observatory" and id == &"riverview_park", "%s in %s" % [standing[i]["id"], id])
+			var may_be: bool = standing[i]["id"] == &"observatory" and id == &"riverview_park" or PARK_THINGS.has(standing[i]["id"]) and id == &"highland_park"
+			assert_eq(is_in, may_be, "%s in %s" % [standing[i]["id"], id])
 
 func test_canton_avenue_is_laid_with_its_sign_at_its_foot() -> void:
 	if not _is_loaded():
@@ -1368,3 +1374,333 @@ func test_canton_avenue_is_laid_with_its_sign_at_its_foot() -> void:
 	var ends := [canton.line[0], canton.line[canton.line.size() - 1]]
 	var low: Vector2 = ends[0] if _built.heights.height_at(ends[0]) < _built.heights.height_at(ends[1]) else ends[1]
 	assert_lt(_built.landmarks_game[&"canton_ave_sign"].distance_to(low), 20.0, "metres from the sign to the lower end")
+
+# --- Highland Park, laid out as it is ---
+# The owner: "pay special attention to the layout of Highland Park. On Stanton just before Lake Drive, note the tennis
+# courts. On Lake drive, note the position of Lake Carnegie, the swimming pool, and the dog park."
+
+const LAKE := &"lake_carnegie"
+## What the park is laid out with, in the order of the file: its kind, its name, what a car that drives north on
+## Stanton Avenue and on along Lake Drive comes to it as (the tennis courts first), the side of the road it is on (1
+## the right, -1 the left, 0 either), and the size that was asked for it, as [length, width], where one was.
+const PARK_THINGS: Dictionary = {
+	&"tennis_court_south": [&"court", "Tennis courts", 1, 1, [24.0, 11.0]],
+	&"tennis_court_middle": [&"court", "Tennis courts", 1, 1, [24.0, 11.0]],
+	&"tennis_court_north": [&"court", "Tennis courts", 1, 1, [24.0, 11.0]],
+	&"tennis_shelter": [&"building", "Tennis shelter", 1, 1, []],
+	&"horse_tamers": [&"statue", "The horse tamers", 2, 0, []],
+	&"bike_oval": [&"track", "The bike oval", 3, 1, [100.0, 20.0]],
+	&"lake_cabin": [&"building", "Lake cabin", 4, -1, []],
+	&"highland_park_pool": [&"pool", "Swimming pool", 5, -1, [25.0, 12.0]],
+	&"childrens_pool": [&"pool", "Children's pool", 5, -1, [8.0, 8.0]],
+	&"bath_house": [&"building", "Bath house", 5, -1, []],
+	&"sand_court_east": [&"court", "Sand volleyball court", 6, -1, [16.0, 8.0]],
+	&"sand_court_west": [&"court", "Sand volleyball court", 6, -1, [16.0, 8.0]],
+	&"pool_car_park": [&"car_park", "Pool parking", 6, -1, []],
+	&"dog_park_south_pen": [&"dog_park", "Dog park", 7, 1, [14.5, 18.0]],
+	&"dog_park_north_pen": [&"dog_park", "Dog park", 7, 1, [14.5, 18.0]],
+	&"entry_garden": [&"garden", "Entry garden", 0, 0, []],
+	&"playground": [&"playground", "Playground", 0, 0, []]}
+## Lake Carnegie comes between the bike oval and the pool, on the left.
+const LAKE_COMES := 4
+## What is laid out along the drive is no farther from the road than this, and the bike oval from Washington Boulevard.
+const BY_THE_ROAD_M := 25.0
+## A thing may be smaller than was asked by a fifth, and no more.
+const SHRUNK := 0.8
+## What the park is laid out with may reach out of the park's outline by this much.
+const OUT_OF_PARK_M := 10.0
+## Two things of the park stand this far apart or more: they do not touch.
+const BESIDE_M := 1.0
+## The lake is no narrower than this from 15 to 85 hundredths of its length. Its ends are round.
+const LAKE_WIDE_M := 14.0
+## The lake's shore is this far from the edge of a road or more.
+const LAKE_FROM_ROAD_M := 1.0
+## How far the lake's shore is from that of its row, in real metres: it is wider than the row, by the rule above, and
+## moved west to lie clear of Lake Drive.
+const LAKE_MOVED_REAL_M := 30.0
+## A path that is drawn by hand is laid where it is drawn, to within this.
+const DRAWN_PATH_M := 1.5
+## The row that a thing of the park is placed by, where one has it, and how far from it the thing stands at the most,
+## in real metres: as far as a landmark of the list may be moved. The courts stand for several each, and the first row
+## that each names is the one it is held to. The children's pool is 2 m farther: the swimming pool, which Lake Drive of
+## the map pushes west, lies on its row.
+const PARK_ROW_REAL_M := 60.0
+const CHILDRENS_POOL_ROW_REAL_M := 62.5
+const PARK_ROWS: Dictionary = {
+	&"tennis_court_south": &"city:highland-park-tennis-court-13", &"tennis_court_middle": &"city:highland-park-tennis-court-10",
+	&"tennis_court_north": &"city:highland-park-tennis-court-8", &"tennis_shelter": &"city:highland-park-tennis-shelter",
+	&"horse_tamers": &"wd:Q5905558", &"highland_park_pool": &"city:highland-park-pool", &"childrens_pool": &"city:highland-park-childrens-pool",
+	&"bath_house": &"city:highland-park-pool-building", &"sand_court_east": &"city:highland-park-volleyball-court-1",
+	&"sand_court_west": &"city:highland-park-volleyball-court-3", &"entry_garden": &"wd:Q57382574"}
+
+func _park_thing(id: StringName) -> Dictionary:
+	return _entry(_built.data.landmarks, id, "landmark")
+
+## The way of a car that comes north on Stanton Avenue and drives on along Lake Drive.
+func _the_drive() -> PackedVector2Array:
+	var stanton := _built_road_of(_built, &"stanton_ave").line.duplicate()
+	var lake_drive := _built_road_of(_built, &"lake_dr").line.duplicate()
+	var best := INF
+	var out := PackedVector2Array()
+	for a_turned in [false, true]:
+		for b_turned in [false, true]:
+			var a := stanton.duplicate()
+			var b := lake_drive.duplicate()
+			if a_turned:
+				a.reverse()
+			if b_turned:
+				b.reverse()
+			if a[a.size() - 1].distance_to(b[0]) < best:
+				best = a[a.size() - 1].distance_to(b[0])
+				out = a + b
+	assert_lt(best, 10.0, "metres from the end of Stanton Avenue to the start of Lake Drive")
+	return out
+
+## Where a way is nearest to a thing: the metres along the way of its place that is nearest to the thing's outline,
+## the metres between the two there, and the side that the outline's middle is on (1 the right of one who goes along
+## the way, -1 the left). With `by_middle` the place on the way is the one nearest to the outline's middle.
+func _beside(way: PackedVector2Array, outline: PackedVector2Array, by_middle: bool = false) -> Array:
+	var middle := MapGroundChecks._middle(outline)
+	var spots := MapGeo.resample(way, 1.0)
+	var best := 0
+	var least := INF
+	for i in spots.size():
+		var apart := spots[i].distance_to(middle) if by_middle else MapGeo.distance_to_polyline(spots[i], outline)
+		if apart < least:
+			least = apart
+			best = i
+	var ahead := spots[mini(best + 1, spots.size() - 1)] - spots[maxi(best - 1, 0)]
+	return [float(best), least, 1 if ahead.cross(middle - spots[best]) > 0.0 else -1]
+
+func test_highland_park_is_laid_out_with_these_things() -> void:
+	if not _is_loaded():
+		return
+	for id: StringName in PARK_THINGS:
+		var thing := _park_thing(id)
+		if thing.is_empty():
+			continue
+		var wanted: Array = PARK_THINGS[id]
+		assert_eq([thing["kind"], thing["name"]], wanted.slice(0, 2), str(id))
+		assert_true(_in_area(_built.landmarks_game[id], &"highland_park"), "%s is in the neighborhood" % id)
+		if not wanted[4].is_empty():
+			var size: Vector2 = thing["footprint_m"]
+			for k in 2:
+				assert_between(size[k], SHRUNK * wanted[4][k] - 0.001, wanted[4][k] + 0.001, "the %s of %s" % [["length", "width"][k], id])
+	# Three tennis courts end to end, and the two pens of the dog park with a fence between them.
+	for pair: Array in [[&"tennis_court_south", &"tennis_court_middle"], [&"tennis_court_middle", &"tennis_court_north"], [&"dog_park_south_pen", &"dog_park_north_pen"]]:
+		var a := _park_thing(pair[0])
+		var b := _park_thing(pair[1])
+		if a.is_empty() or b.is_empty():
+			continue
+		assert_between(_gap(_footprint_of(a), _footprint_of(b)), BESIDE_M - 0.05, 2.0, "metres between %s and %s" % pair)
+		assert_eq(a["bearing_deg"], b["bearing_deg"], "%s and %s lie one way" % pair)
+		var along := Vector2.UP.rotated(deg_to_rad(a["bearing_deg"]))
+		var between: Vector2 = _built.landmarks_game[pair[1]] - _built.landmarks_game[pair[0]]
+		assert_almost_eq(absf(along.dot(between)), between.length(), 0.5, "%s and %s lie end to end" % pair)
+	var pens := (_park_thing(&"dog_park_south_pen").get("footprint_m", Vector2.ZERO) as Vector2).x + (_park_thing(&"dog_park_north_pen").get("footprint_m", Vector2.ZERO) as Vector2).x
+	assert_between(pens, SHRUNK * 30.0, 30.0, "the length of the dog park, both its pens")
+
+func test_no_modern_person_s_name_is_on_what_the_park_is_laid_out_with() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(_park_thing(&"bike_oval").get("name"), "The bike oval")
+	assert_eq(_ground(LAKE).get("name"), "Lake Carnegie", "the lake's name on the maps stays")
+	if _park_thing(&"bike_oval").is_empty():
+		return
+	var words := {}
+	for id: StringName in PARK_THINGS:
+		for word in String(_park_thing(id).get("name", "")).to_lower().split(" "):
+			words[word] = true
+	assert_eq(words.keys().filter(func(word: String) -> bool: return not ["tennis", "courts", "shelter", "the", "horse", "tamers", "bike", "oval", "lake", "cabin",
+		"swimming", "pool", "children's", "bath", "house", "sand", "volleyball", "court", "parking", "dog", "park", "entry", "garden", "playground"].has(word)), [], "words that are no plain word for a thing")
+
+func test_driving_north_on_stanton_avenue_and_lake_drive_the_things_come_in_their_order_each_on_its_side() -> void:
+	if not _is_loaded():
+		return
+	var drive := _the_drive()
+	var first := {}    # what it comes as -> the metres along the drive where the first of them is, and the last
+	var last := {}
+	var takes := func(comes: int, metres: float) -> void:
+		first[comes] = minf(first.get(comes, INF), metres)
+		last[comes] = maxf(last.get(comes, -INF), metres)
+	for id: StringName in PARK_THINGS:
+		var wanted: Array = PARK_THINGS[id]
+		var thing := _park_thing(id)
+		if wanted[2] == 0 or thing.is_empty():
+			continue
+		# The bike oval lies 30 m off the drive and is 100 m long, and the drive bends away from it: the place of the drive
+		# nearest to it is the end of Stanton Avenue, where the statues are. It is taken where a car passes its middle.
+		var beside := _beside(drive, _footprint_of(thing), id == &"bike_oval")
+		takes.call(wanted[2], beside[0])
+		if wanted[3] != 0:
+			assert_eq(beside[2], wanted[3], "the side of the road that %s is on" % id)
+		if id == &"bike_oval":
+			assert_lte(_gap(_footprint_of(thing), _built_road_of(_built, &"washington_blvd").line), BY_THE_ROAD_M, "metres from the bike oval to Washington Boulevard")
+			assert_lt(_built.heights.height_at(_built.landmarks_game[id]), _built.heights.height_at(MapGeo.resample(drive, 1.0)[int(beside[0])]) - 5.0, "the bike oval lies below the drive")
+		else:
+			assert_lte(beside[1], BY_THE_ROAD_M, "metres from %s to the road" % id)
+	if not _ground(LAKE).is_empty():
+		var beside := _beside(drive, _built.grounds_game[LAKE])
+		takes.call(LAKE_COMES, beside[0])
+		assert_eq(beside[2], -1, "Lake Carnegie is west of Lake Drive")
+		assert_lte(beside[1], BY_THE_ROAD_M, "metres from Lake Carnegie to Lake Drive")
+		if not _park_thing(&"lake_cabin").is_empty():
+			assert_lt(_beside(drive, _footprint_of(_park_thing(&"lake_cabin")))[0], beside[0], "the cabin is at the south end of the lake")
+	assert_eq(first.keys().size(), 7, "the seven things of the owner's drive")
+	for comes in range(1, 7):
+		assert_lt(last.get(comes, INF), first.get(comes + 1, -INF), "metres along the drive: all of %d comes before any of %d" % [comes, comes + 1])
+	# The tennis courts are on Stanton Avenue, right before Lake Drive, and all the rest is on Lake Drive.
+	var stanton_m := MapGeo.polyline_length(_built_road_of(_built, &"stanton_ave").line)
+	assert_between(last.get(1, 0.0), stanton_m - 120.0, stanton_m, "the last tennis court is right before Lake Drive")
+	assert_gt(first.get(2, 0.0), stanton_m - 15.0, "the statues stand where Stanton Avenue ends and Lake Drive begins")
+	assert_lt(first.get(2, INF), stanton_m + 30.0, "the statues stand where Stanton Avenue ends and Lake Drive begins")
+
+func test_the_entry_garden_and_the_playground_are_by_reservoir_drive() -> void:
+	if not _is_loaded():
+		return
+	var garden := _park_thing(&"entry_garden")
+	var playground := _park_thing(&"playground")
+	if garden.is_empty() or playground.is_empty():
+		return
+	assert_lte(_gap(_footprint_of(garden), _built_road_of(_built, &"reservoir_dr_east").line), BY_THE_ROAD_M)
+	assert_lte(_gap(_footprint_of(playground), _built_road_of(_built, &"reservoir_dr_west").line), BY_THE_ROAD_M)
+	assert_lt(_built.landmarks_game[&"playground"].x, MapGroundChecks._middle(_built.grounds_game[&"highland_park_reservoir"]).x, "the playground is on the west side of the reservoir")
+	assert_lte(playground["real"].distance_to(MapGeo.to_real(40.48042, -79.91829, _built.data.origin_lat, _built.data.origin_lon)), 60.0, "real metres from the playground to its place")
+
+func test_a_thing_of_the_park_stands_by_its_row() -> void:
+	if not _is_loaded():
+		return
+	for id: StringName in PARK_THINGS:
+		var thing := _park_thing(id)
+		if thing.is_empty():
+			continue
+		# The first row that its source names, where it names several.
+		var row := StringName(String(thing["source"]).get_slice(": ", 0).get_slice(",", 0).get_slice(" and ", 0))
+		assert_eq(row, PARK_ROWS.get(id, &"hand"), "what %s is placed by" % id)
+		if PARK_ROWS.has(id) and _built.ref.has(PARK_ROWS[id]):
+			assert_lte(thing["real"].distance_to(_built.ref.real(PARK_ROWS[id])), CHILDRENS_POOL_ROW_REAL_M if id == &"childrens_pool" else PARK_ROW_REAL_M, "real metres from %s to %s" % [id, PARK_ROWS[id]])
+	var cabin := _park_thing(&"lake_cabin")
+	assert_string_contains(cabin.get("source", ""), "city:highland-park-lake-cabin")
+
+func test_what_the_park_is_laid_out_with_is_in_it_and_touches_nothing() -> void:
+	if not _is_loaded():
+		return
+	var park: PackedVector2Array = _built.grounds_game[&"highland_park"]
+	var lake: PackedVector2Array = _built.grounds_game.get(LAKE, PackedVector2Array())
+	var outlines := {}
+	for id: StringName in PARK_THINGS:
+		if not _park_thing(id).is_empty():
+			outlines[id] = _footprint_of(_park_thing(id))
+	if not lake.is_empty():
+		outlines[LAKE] = lake
+	for id: StringName in outlines:
+		var outline: PackedVector2Array = outlines[id]
+		for p in outline:
+			assert_true(MapGeo.point_in_polygon(p, park) or MapGeo.distance_to_polyline(p, park) <= OUT_OF_PARK_M, "%s is in the park or within 10 m of it" % id)
+		for other: StringName in [&"highland_park_reservoir", &"zoo"]:
+			assert_true(Geometry2D.intersect_polygons(outline, _built.grounds_game[other]).is_empty(), "%s is not in the %s" % [id, other])
+		for other: StringName in outlines:
+			if other > id:
+				assert_true(Geometry2D.intersect_polygons(outline, outlines[other]).is_empty(), "%s does not lie on %s" % [id, other])
+				assert_gte(_gap(outline, outlines[other]), BESIDE_M - 0.05, "metres between %s and %s" % [id, other])
+	if lake.is_empty():
+		return
+	# The lake lies on no road, street or path. The roads beside it keep their own width clear of it.
+	var box := _box_round(lake).grow(CLEAR_M)
+	for road in _built.roads.roads:
+		if box.intersects(_box_round(road.line), true):
+			assert_gte(_gap(lake, road.line), _road(road.id)["lanes_each_way"] * MapStreets.LANE_M + LAKE_FROM_ROAD_M, "metres from Lake Carnegie to the middle of %s" % road.id)
+	for street in _built.streets.streets:
+		if box.intersects(_box_round(street.line), true):
+			assert_gte(_gap(lake, street.line), 2.0, "metres from Lake Carnegie to %s" % street.id)
+			assert_false(MapGeo.point_in_polygon(street.line[0], lake), "%s starts in Lake Carnegie" % street.id)
+
+func test_lake_carnegie_is_a_basin_of_its_census_outline_and_14_m_wide() -> void:
+	if not _is_loaded():
+		return
+	var entry := _ground(LAKE)
+	if entry.is_empty():
+		return
+	assert_eq([entry["kind"], entry["name"]], [&"basin", "Lake Carnegie"])
+	assert_true(String(entry["source"]).begins_with("water:carnegie-lake:"), entry["source"])
+	var row := _built.ref.line_real(&"water:carnegie-lake")
+	var most := 0.0
+	for p in MapGeo.resample(entry["outline_real"], 2.0):
+		most = maxf(most, MapGeo.distance_to_polyline(p, row))
+	assert_lte(most, LAKE_MOVED_REAL_M, "real metres from the lake's shore to that of its row")
+	var lake: PackedVector2Array = _built.grounds_game[LAKE]
+	var of_row := _built.warp.line_to_game(row)
+	assert_almost_eq(_box_round(lake).size.y, _box_round(of_row).size.y, 2.0, "the lake is as long as its row, from south to north")
+	# Its width, across the line from one end of it to the other.
+	var ends := [lake[0], lake[0]]
+	for p in lake:
+		for q in lake:
+			if p.distance_to(q) > (ends[0] as Vector2).distance_to(ends[1]):
+				ends = [p, q]
+	var across: Vector2 = (ends[1] - ends[0]).normalized().orthogonal()
+	var narrowest := INF
+	for twentieth in range(3, 18):
+		var at: Vector2 = (ends[0] as Vector2).lerp(ends[1], twentieth / 20.0)
+		var wide := 0.0
+		for piece in Geometry2D.intersect_polyline_with_polygon(PackedVector2Array([at - across * 100.0, at + across * 100.0]), lake):
+			wide += MapGeo.polyline_length(piece)
+		narrowest = minf(narrowest, wide)
+	assert_gte(narrowest, LAKE_WIDE_M, "metres across the lake where it is narrowest, its ends apart")
+
+func test_a_foot_path_goes_round_lake_carnegie_and_one_from_the_pool_up_to_reservoir_drive() -> void:
+	if not _is_loaded():
+		return
+	var drawn: Array = _ground(&"highland_park").get("paths", [])
+	assert_eq(drawn.size(), 2, "paths of the park that are drawn by hand")
+	var paths: Array[PackedVector2Array] = []
+	for street in _built.streets.streets:
+		if street.ground == &"highland_park" and street.kind == &"path":
+			paths.append(street.line)
+	var lines: Array[PackedVector2Array] = []
+	for path: Dictionary in drawn:
+		assert_true(String(path["source"]).begins_with("hand:"), path["source"])
+		var line := _built.warp.line_to_game(path["points_real"])
+		lines.append(line)
+		# All of it is laid: the rules for paths take none of it away. An end is set where the lines meet, which moves it a little.
+		for p in MapGeo.resample(line, 2.0):
+			var least := INF
+			for laid in paths:
+				least = minf(least, MapGeo.distance_to_polyline(p, laid))
+			assert_lt(least, DRAWN_PATH_M, "metres from %s of a drawn path to the nearest path that is laid" % p)
+			if least >= DRAWN_PATH_M:
+				break
+	if lines.size() != 2 or _ground(LAKE).is_empty() or _park_thing(&"highland_park_pool").is_empty() or _park_thing(&"pool_car_park").is_empty():
+		return
+	var lake: PackedVector2Array = _built.grounds_game[LAKE]
+	var lake_drive := _built_road_of(_built, &"lake_dr").line
+	var reservoir_drive := _built_road_of(_built, &"reservoir_dr_east").line
+	var by_lake := lines[1]
+	var from_pool := lines[0]
+	# Lake Drive is the lake's east shore. The path leaves it south of the lake, goes along the west shore and comes to
+	# the path from the pool, which leads back down to Lake Drive north of the lake: so a walker goes round.
+	assert_lt(MapGeo.distance_to_polyline(by_lake[0], lake_drive), 1.0, "the path round the lake starts on Lake Drive")
+	assert_gt(by_lake[0].y, _box_round(lake).end.y, "and south of the lake")
+	assert_lt(MapGeo.distance_to_polyline(by_lake[by_lake.size() - 1], from_pool), 0.5, "it ends on the path from the pool")
+	var beside := 0.0
+	for p in MapGeo.resample(by_lake, 1.0):
+		if MapGeo.distance_to_polyline(p, lake) <= 10.0 and p.x < MapGroundChecks._middle(lake).x:
+			beside += 1.0
+	assert_gt(beside, 0.6 * _box_round(lake).size.y, "metres of it along the west shore, within 10 m of the water")
+	assert_lt(MapGeo.distance_to_polyline(from_pool[0], lake_drive), 1.0, "the path from the pool starts on Lake Drive")
+	assert_lt(from_pool[0].y, _box_round(lake).position.y, "and north of the lake")
+	assert_lt(MapGeo.distance_to_polyline(from_pool[from_pool.size() - 1], reservoir_drive), 1.0, "it ends on Reservoir Drive")
+	assert_lte(_gap(from_pool, _footprint_of(_park_thing(&"highland_park_pool"))), 30.0, "metres from it to the pool")
+	assert_lte(_gap(from_pool, _footprint_of(_park_thing(&"pool_car_park"))), 15.0, "metres from it to the parking")
+	assert_gt(_built.heights.height_at(from_pool[from_pool.size() - 1]), _built.heights.height_at(from_pool[0]) + 8.0, "it climbs to Reservoir Drive")
+
+func test_dormont_has_its_big_swimming_pool_at_its_park() -> void:
+	if not _is_loaded():
+		return
+	var pool := _park_thing(&"dormont_pool")
+	if pool.is_empty():
+		return
+	assert_eq(_built.data.landmarks.filter(func(landmark: Dictionary) -> bool: return landmark["id"] == &"dormont_school").size(), 0, "the school that stood in for it is gone")
+	assert_true(String(pool["source"]).begins_with("wd:Q49483841: "), pool["source"])
+	assert_string_contains(pool["source"], "the park's")
+	assert_lte(pool["real"].distance_to(_built.ref.real(&"wd:Q49483841")), MOVED_REAL_M, "real metres from the pool to the park's row")
+	assert_almost_eq(pool["footprint_m"], Vector2(30.0, 20.0), Vector2(3.0, 2.0))

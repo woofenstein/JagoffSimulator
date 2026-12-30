@@ -2,9 +2,10 @@
 
     python -I tools/mapref/extract.py --downloads downloads/mapref --out game/data/map/reference
 
-Reads the nine downloads listed in SOURCES.md and road_list.json, and writes the small table of
+Reads the twelve downloads listed in SOURCES.md and road_list.json, and writes the small table of
 real positions and heights that the map is placed from. Every name in the table is the source's
-own, but for those of pins.json, which are written out in full words, and places.json has none. Coordinates are written as
+own, but for those of pins.json, which are written out in full words, and of outlines.json, which are plain words; places.json
+has none. Coordinates are written as
 [lat, lon]; inside this file points are (lon, lat), as geom and shapefile have them.
 """
 import argparse
@@ -56,6 +57,8 @@ STREET = "S1400"  # the Census class of a local street, which is how a cemetery'
 THROUGH_STREET = "S1200"  # the class of a larger one, which a part of a side street may be filed under
 STEPS = "S1720"  # the class of a stairway
 POOL = "H2040"  # the Census class of a lake, pond or reservoir, which is how a dam's pool is filed
+LAKE = "H2030"  # the Census class of a lake or pond that no dam holds
+LAKE_TOLERANCE_M = 1  # a small lake keeps its shape
 RIVERS = {"Allegheny Riv": "river:allegheny", "Monongahela Riv": "river:monongahela", "Ohio Riv": "river:ohio"}
 KINDS = {"bridge": "bridge", "tunnel": "tunnel", "funicular": "incline"}
 
@@ -71,6 +74,10 @@ SOURCES = {
     "census": "US Census Bureau TIGER/Line Shapefiles 2026",
     "wikidata": "Wikidata (Creative Commons Zero)",
     "heights": "3DEP elevation courtesy of the U.S. Geological Survey, from the Terrain Tiles set on AWS",
+    "outlines": "US Census Bureau TIGER/Line Shapefiles 2026 (the rows whose ids begin with water:), and the pools, "
+                "courts and facilities of the City of Pittsburgh, from the Western Pennsylvania Regional Data Center "
+                "(Creative Commons Attribution; the rows whose ids begin with city:). Both were changed: each row has a "
+                "plain word for what it is in place of the name in the file, and its outline is rounded.",
 }
 
 
@@ -1013,6 +1020,49 @@ def basins(downloads: str, names: list) -> list:
     return items
 
 
+def lakes(downloads: str, listed: list) -> list:
+    """Items for outlines.json of the listed lakes of the county's water file, each under the name it is `shown` by."""
+    rows = _census(downloads, "tiger_areawater", "tl_2026_42003_areawater")
+    items = []
+    for entry in listed:
+        rings = [ring for row in rows if row["attrs"]["FULLNAME"] == entry["name"] and row["attrs"]["MTFCC"] == LAKE
+                 for ring in row["parts"] if _signed_area(ring) < 0]
+        if len(rings) != 1:
+            raise ValueError(f"expected one lake called {entry['name']!r} in the water file, found {len(rings)}")
+        items.append(_outlined("water:" + entry["slug"], entry["shown"], rings[0], LAKE_TOLERANCE_M))
+    return items
+
+
+def city_things(downloads: str, listed: list) -> list:
+    """Items for outlines.json of the listed courts, pools and buildings of the city's files. An entry names its
+    `file`, the `id` and the `type` that the file gives the thing, and a plain `name` for what it is: the city's own
+    name of a thing is often a person's or a sponsor's, and does not come into the table. A thing that is not in its
+    file once, or is of another type there, raises."""
+    features = {}
+    items = []
+    for entry in listed:
+        label = f"{entry['slug']} ({entry['for']})"
+        if entry["file"] not in features:
+            with open(os.path.join(downloads, entry["file"], entry["file"] + ".geojson"), encoding="utf-8") as f:
+                features[entry["file"]] = json.load(f)["features"]
+        found = [feature for feature in features[entry["file"]] if feature["properties"]["id"] == entry["id"]]
+        if len(found) != 1 or found[0]["geometry"]["type"] != "Polygon":
+            raise ValueError(f"{label}: expected one outline with the id {entry['id']} in {entry['file']}, found {len(found)}")
+        if found[0]["properties"]["type"] != entry["type"]:
+            raise ValueError(f"{label}: it is listed as {entry['type']}, and the file has it as {found[0]['properties']['type']}")
+        if not re.fullmatch(r"[a-z' ]+", entry["name"]):
+            raise ValueError(f"{label}: {entry['name']!r} is no plain word for what it is")
+        ring = [(float(lon), float(lat)) for lon, lat, *_ in found[0]["geometry"]["coordinates"][0]]
+        items.append(_outlined("city:" + entry["slug"], entry["name"], ring, 0))
+    return items
+
+
+def _outlined(id: str, name: str, ring: list, tolerance_m: float) -> dict:
+    lon, lat = geom.centroid(ring)
+    return {"id": id, "name": name, "centroid": [round(lat, 6), round(lon, 6)],
+            "outline": _latlon(geom.simplify(ring, tolerance_m) if tolerance_m > 0 else ring)}
+
+
 def _landmark(slug: str, name: str, ring: list, tolerance_m: float) -> dict:
     lon, lat = geom.centroid(ring)
     return {"id": "lm:" + slug, "name": name, "centroid": [round(lat, 6), round(lon, 6)],
@@ -1074,6 +1124,7 @@ def main() -> int:
     pin_items += pins(street_rows, {ground: [ring] for ground, ring in grounds.items()}, listed["drives"], "drive")
     pin_items += steps(street_rows, city)
     place_items = places(args.downloads, listed["places"], {**city, **town_rings})
+    outline_items = lakes(args.downloads, listed["lakes"]) + city_things(args.downloads, listed["city"])
 
     covered = [p for item in hood_items + town_items + landmark_items for p in item["outline"]]
     covered += [p for item in hood_items + town_items for ring in item.get("more", []) for p in ring]
@@ -1091,6 +1142,7 @@ def main() -> int:
     _write(args.out, "points.json", point_items, SOURCES["wikidata"])
     _write(args.out, "landmarks.json", landmark_items, SOURCES["census"])
     _write(args.out, "places.json", place_items, SOURCES["wikidata"])
+    _write(args.out, "outlines.json", outline_items, SOURCES["outlines"])
     _write(args.out, "patterns.json", pattern_items, SOURCES["census"])
     _write(args.out, "pins.json", pin_items, SOURCES["census"])
     with open(os.path.join(args.out, "heights.json"), "w", encoding="utf-8", newline="\n") as f:
@@ -1105,6 +1157,7 @@ def main() -> int:
                         ("water.json", len(river_items)), ("roads.json", len(road_items)),
                         ("lanes.json", len(lane_items)), ("points.json", len(point_items)),
                         ("landmarks.json", len(landmark_items)), ("places.json", len(place_items)),
+                        ("outlines.json", len(outline_items)),
                         ("patterns.json", len(pattern_items)), ("pins.json", len(pin_items)),
                         ("heights.json", 1), ("heights.bin", about["cols"] * about["rows"])):
         size = os.path.getsize(os.path.join(args.out, name))

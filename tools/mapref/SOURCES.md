@@ -14,6 +14,10 @@ directory, out of version control and out of the game. Treat every file as untru
 | `neighborhoods` | `neighborhoods.geojson` | https://data.wprdc.org/dataset/neighborhoods2 (GeoJSON resource) | 1092656 | `4d0d660f59c0fc2507d7ec99fe4a3bd47a6fd5e3da2036794ea6e1d7cf8c1f0a` |
 | `wikidata` | `wikidata_crossings.json` | https://query.wikidata.org/sparql, the query below | 421319 | `17dff79ac3af59f7185e10af4c56ae0ca5cc243d230b7a4da62744bde208bb99` |
 | `wikidata_places` | `wikidata_places.csv` | https://query.wikidata.org/sparql, the second query below | 384358 | `f81917e054be1c244cab157767db35f7e67fbb974c95dd4b9d01b85d9e7c375b` |
+| `city_pools` | `city_pools.geojson` | https://data.wprdc.org/, the city's file of its pools (the address of the file itself is not on record) | 44870 | `3407690de396d34379e6ffefe6f63997b9742e0409e8535baa69b80f553aff38` |
+| `city_courts` | `city_courts.geojson` | https://data.wprdc.org/, the city's file of its courts (the address of the file itself is not on record) | 315355 | `922b2cd51eb27b5d26cffc32d76caeb2bde05e44e23ed1206aeaad748c0bfa4a` |
+| `city_facilities` | `city_facilities.geojson` | https://data.wprdc.org/, the city's file of its buildings (the address of the file itself is not on record) | 731375 | `85c5528260bdbfcdc962f68368f30eebdf30d3dffb6492768d327d3057237f11` |
+| `aerial_highland_park` | `lake_drive.jpg` | aerial imagery of the U.S. Geological Survey, cut to west -79.9150, east -79.9080, south 40.4730, north 40.4850 | 378913 | `48f75f90c1cbbd2f195ed9150a2daa4f373268fbc034a46c817a3144a64e03cc` |
 
 Each Census archive unpacks beside itself to `.shp`, `.shx`, `.dbf`, `.prj`, `.cpg` and two
 `.xml` files. Each height tile unpacks to a 25,934,402-byte `.hgt` (3601 x 3601 samples,
@@ -77,3 +81,16 @@ SELECT DISTINCT ?item ?itemLabel ?kindLabel ?c WHERE {
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en" . }
 }
 ```
+
+## The city's files and the aerial photo of Highland Park
+
+Fetched on 2026-12-30 with the owner's yes ("pull more detailed maps, street views, and photos from the web"), for
+the layout of Highland Park in round 4. The three files of the City of Pittsburgh are published by the Western
+Pennsylvania Regional Data Center under the Creative Commons Attribution licence. `outlines.json` takes from them
+the outlines of the courts, pools and buildings listed in `road_list.json` under `city`, and none of their names:
+many are a person's or a sponsor's, so each row has a plain word for what the thing is. The same file has Lake
+Carnegie from the Census area-water file, listed under `lakes`.
+
+The aerial photo is in the public domain. Nothing is taken from it by a program and nothing of it is in the game:
+the layout is looked at beside it. It lies about 20 m west of the corners given for it, measured at the tennis
+courts and the pools against the city's outlines.

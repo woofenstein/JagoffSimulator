@@ -7,7 +7,10 @@ extends RefCounted
 
 const FILES: Array[String] = ["neighborhoods", "municipalities", "landmarks", "points", "roads", "water"]
 ## A table may do without these. They come after FILES, whose places the patterns and the pins name.
-const OPTIONAL_FILES: Array[String] = ["lanes", "patterns", "pins", "places"]
+const OPTIONAL_FILES: Array[String] = ["lanes", "patterns", "pins", "places", "outlines"]
+## The files of things with an outline that touch nothing: the large grounds, and what a park is laid out by. A lake
+## of outlines.json is no water of the map, which is that of water.json alone.
+const ALONE: Array[String] = ["landmarks", "outlines"]
 const PIN_KINDS: Array[String] = ["street", "steps", "drive"]
 const MICRO := 1000000.0
 
@@ -270,7 +273,7 @@ func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 		_lines[id] = _ring(item.get("outline"), where + ": outline")
 		if item.has("more"):
 			_more[id] = _take_rings(item, "more", where)
-		if file != "landmarks":
+		if not ALONE.has(file):
 			_take_touches(item, id, ids, where)
 
 func _take_touches(item: Dictionary, id: StringName, ids: Dictionary, where: String) -> void:

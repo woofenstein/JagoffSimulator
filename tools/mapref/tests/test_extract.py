@@ -686,6 +686,48 @@ class PlacesTest(unittest.TestCase):
             self.places([("Q1", "skyscraper", at(1500, 500))], self.TOWER)
 
 
+class CityThingsTest(unittest.TestCase):
+    """The rows of outlines.json that come from a made-up file of the city's."""
+
+    COURT = {"file": "city_courts", "id": 7, "type": "Tennis", "slug": "hill-park-tennis-court-1", "name": "tennis court",
+             "for": "the courts by the gate"}
+
+    def things(self, features, *listed):
+        with tempfile.TemporaryDirectory() as downloads:
+            os.mkdir(os.path.join(downloads, "city_courts"))
+            with open(os.path.join(downloads, "city_courts", "city_courts.geojson"), "w", encoding="utf-8") as f:
+                json.dump({"type": "FeatureCollection", "features": [
+                    {"type": "Feature", "properties": {"id": number, "name": name, "type": kind},
+                     "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in ring]]}}
+                    for number, name, kind, ring in features]}, f)
+            return extract.city_things(downloads, list(listed))
+
+    def test_a_thing_is_its_id_a_plain_word_for_it_and_its_outline(self):
+        ring = line((0, 0), (11, 0), (11, 24), (0, 24), (0, 0))
+        found, = self.things([(7, "A. Person Memorial Court 1", "Tennis", ring), (8, "Another Court", "Tennis", ring)], self.COURT)
+        self.assertEqual(list(found), ["id", "name", "centroid", "outline"])
+        self.assertEqual((found["id"], found["name"]), ("city:hill-park-tennis-court-1", "tennis court"))
+        self.assertEqual(found["outline"], [[round(lat, 6), round(lon, 6)] for lon, lat in ring])
+        middle = at(5.5, 12)
+        self.assertEqual(found["centroid"], [round(middle[1], 6), round(middle[0], 6)])
+
+    def test_a_thing_that_is_not_in_the_file_once_fails(self):
+        ring = line((0, 0), (11, 0), (11, 24), (0, 24), (0, 0))
+        for features in ([(8, "Another Court", "Tennis", ring)], [(7, "A Court", "Tennis", ring)] * 2):
+            with self.assertRaisesRegex(ValueError, "hill-park-tennis-court-1 .*expected one"):
+                self.things(features, self.COURT)
+
+    def test_a_thing_of_another_type_fails(self):
+        ring = line((0, 0), (11, 0), (11, 24), (0, 24), (0, 0))
+        with self.assertRaisesRegex(ValueError, "hill-park-tennis-court-1 .*Tennis.*Hockey"):
+            self.things([(7, "A Court", "Hockey", ring)], self.COURT)
+
+    def test_a_name_that_is_not_a_plain_word_fails(self):
+        ring = line((0, 0), (11, 0), (11, 24), (0, 24), (0, 0))
+        with self.assertRaisesRegex(ValueError, "hill-park-tennis-court-1 .*plain"):
+            self.things([(7, "A Court", "Tennis", ring)], {**self.COURT, "name": "A. Person Court"})
+
+
 class ShownNameTest(unittest.TestCase):
     def test_a_census_name_comes_out_in_full_words(self):
         for census, shown in (("N Euclid Ave", "North Euclid Avenue"), ("S 18th St", "South 18th Street"),
@@ -1077,6 +1119,70 @@ class Round4PlacesTest(unittest.TestCase):
         self.assertAlmostEqual(length_m(pin["line"]), 223, delta=4)
 
 
+class HighlandParkTest(unittest.TestCase):
+    """What Highland Park is laid out by, in the committed table."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROAD_LIST, encoding="utf-8") as f:
+            cls.listed = json.load(f)
+        with open(LANDMARKS, encoding="utf-8") as f:
+            cls.sources = [landmark["source"] for landmark in json.load(f)]
+        with open(GROUNDS, encoding="utf-8") as f:
+            cls.sources += [ground["source"] for ground in json.load(f)]
+        cls.table = load("outlines.json")
+        cls.rows = cls.table["items"]
+
+    def test_the_table_holds_the_outlines_that_the_map_uses_and_no_other(self):
+        self.assertEqual([row["id"] for row in self.rows],
+                         ["water:" + entry["slug"] for entry in self.listed["lakes"]] + ["city:" + entry["slug"] for entry in self.listed["city"]])
+        for row in self.rows:
+            self.assertTrue(any(re.search(re.escape(row["id"]) + r"\b", source) for source in self.sources), row["id"])
+
+    def test_each_row_is_a_plain_word_a_place_and_an_outline_inside_highland_park(self):
+        park = by_id("landmarks.json")["lm:highland-park"]["outline"]
+        words = {"Lake Carnegie", "tennis court", "volleyball court", "swimming pool", "children's pool", "pool building", "cabin", "shelter"}
+        for row in self.rows:
+            self.assertEqual(list(row), ["id", "name", "centroid", "outline"], row["id"])
+            self.assertIn(row["name"], words, row["id"])
+            self.assertEqual(row["outline"][0], row["outline"][-1], row["id"])
+            self.assertTrue(inside(row["centroid"], row["outline"]), row["id"])
+            self.assertTrue(inside(row["centroid"], park), row["id"])
+        self.assertEqual({row["name"] for row in self.rows}, words)
+
+    def test_the_lake_and_the_courts_and_pools_are_as_large_as_they_are(self):
+        rows = {row["id"]: row for row in self.rows}
+        lake = rows["water:carnegie-lake"]["outline"]
+        self.assertAlmostEqual(area_km2(lake) * 1e6, 6000, delta=1500)
+        self.assertAlmostEqual(max(p[0] for p in lake) - min(p[0] for p in lake), 196 / LAT_M, delta=5 / LAT_M)
+        self.assertEqual(sum(row["name"] == "tennis court" for row in self.rows), 9)
+        self.assertEqual(sum(row["name"] == "volleyball court" for row in self.rows), 4)
+        for row in self.rows:
+            if row["name"] == "tennis court":
+                self.assertAlmostEqual(area_km2(row["outline"]) * 1e6, 17.5 * 36.5, delta=100, msg=row["id"])
+        self.assertAlmostEqual(area_km2(rows["city:highland-park-pool"]["outline"]) * 1e6, 48 * 25, delta=120)
+
+    def test_the_file_names_those_it_is_from_and_says_it_was_changed(self):
+        for word in ("Census", "City of Pittsburgh", "Western Pennsylvania Regional Data Center", "Creative Commons Attribution", "changed"):
+            self.assertIn(word, self.table["source"])
+
+    @unittest.skipUnless(os.path.isdir(DOWNLOADS), f"the downloads are not at {DOWNLOADS}")
+    def test_no_modern_person_s_name_is_in_what_the_park_is_laid_out_by(self):
+        with open(os.path.join(DOWNLOADS, "city_facilities", "city_facilities.geojson"), encoding="utf-8") as f:
+            city = [feature["properties"] for feature in json.load(f)["features"]]
+        # The city's own names of the buildings of the park, some of which are a person's or a sponsor's: none of them is in the table.
+        names = {str(row["name"]) for row in city if "Highland Park" in str(row["name"])}
+        self.assertGreater(len(names), 5)
+        text = json.dumps(self.table)
+        for name in names:
+            self.assertNotIn(name, text)
+
+    def test_the_statues_the_park_s_own_row_and_dormont_s_park_are_places(self):
+        places = {entry["wd"]: entry for entry in self.listed["places"]}
+        self.assertEqual([(places[wd]["kind"], places[wd]["in"]) for wd in ("Q5905558", "Q57382574", "Q49483841")],
+                         [("statue", "nb:Highland Park"), ("urban park", "nb:Highland Park"), ("park", "mu:Dormont")])
+
+
 class CemeteryLanesTest(unittest.TestCase):
     """The lanes of Allegheny Cemetery in the committed table."""
 
@@ -1397,6 +1503,17 @@ class DownloadsTest(unittest.TestCase):
                 extract._write(out, name, items, extract.SOURCES["census"])
                 with open(os.path.join(out, name), "rb") as again, open(os.path.join(TABLE, name), "rb") as committed:
                     self.assertEqual(again.read(), committed.read(), name)
+
+    def test_the_outlines_come_out_again_to_the_byte(self):
+        items = extract.lakes(DOWNLOADS, self.listed["lakes"]) + extract.city_things(DOWNLOADS, self.listed["city"])
+        with tempfile.TemporaryDirectory() as out:
+            extract._write(out, "outlines.json", items, extract.SOURCES["outlines"])
+            with open(os.path.join(out, "outlines.json"), "rb") as again, open(os.path.join(TABLE, "outlines.json"), "rb") as committed:
+                self.assertEqual(again.read(), committed.read())
+
+    def test_a_lake_that_is_not_in_the_water_file_once_fails(self):
+        with self.assertRaisesRegex(ValueError, "expected one lake called 'No Such Lk'"):
+            extract.lakes(DOWNLOADS, [{"name": "No Such Lk", "slug": "no-such-lake", "shown": "No Such Lake", "for": "a test"}])
 
     def test_a_name_that_matches_two_separate_roads_fails_with_both(self):
         everywhere = [p for pieces in self.pieces.values() for piece in pieces for p in piece]
