@@ -1210,7 +1210,7 @@ const NEW_LANDMARKS: Dictionary = {
 	&"windgap_fire_hall": [&"windgap", &"hall", "Fire hall"],
 	&"glen_hazel_school": [&"glen_hazel", &"building", "School"],
 	&"friendship_school": [&"friendship", &"building", "School"]}
-## The parks and cemeteries of that list. One that a street divides is two grounds of one name.
+## The parks and cemeteries of that list. One that streets run through is drawn in part.
 const NEW_GROUNDS: Dictionary = {
 	&"grandview_park": [&"allentown", &"park", "Grandview Park"],
 	&"mckinley_park": [&"beltzhoover", &"park", "McKinley Park"],
