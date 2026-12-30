@@ -318,7 +318,11 @@ func test_the_extent_covers_the_anchors_areas_and_roads_with_200_m_to_spare() ->
 
 func test_the_heights_cover_the_extent() -> void:
 	assert_not_null(_map.heights)
-	assert_eq(_map.heights.cols, ceili(_map.extent.size.x / 20.0) + 1)
+	var corner := _map.heights.corner()
+	var last := corner + Vector2(_map.heights.cols - 1, _map.heights.rows - 1) * 20.0
+	for axis in 2:
+		assert_between(_map.extent.position[axis] - corner[axis], 0.0, 20.0, "metres from the first node to the map's edge")
+		assert_between(last[axis] - _map.extent.end[axis], 0.0, 20.0, "metres from the map's edge to the last node")
 	assert_almost_eq(_map.heights.height_at(_map.anchors_game[&"southview_tunnel"]), 60.0, 3.0)
 
 func test_build_without_heights_has_all_the_rest() -> void:

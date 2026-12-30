@@ -404,8 +404,8 @@ func test_the_shading_is_an_image_of_the_height_grid_with_a_node_at_the_middle_o
 	var image := Image.new()
 	assert_eq(image.load_png_from_buffer(Marshalls.base64_to_raw(shade["image"].get_slice(",", 1))), OK)
 	assert_eq(image.get_size(), Vector2i(_small.heights.cols, _small.heights.rows))
-	assert_almost_eq(float(shade["x"]), _small.extent.position.x - 10.0, 0.1)
-	assert_almost_eq(float(shade["y"]), _small.extent.position.y - 10.0, 0.1)
+	assert_almost_eq(float(shade["x"]), _small.heights.corner().x - 10.0, 0.1)
+	assert_almost_eq(float(shade["y"]), _small.heights.corner().y - 10.0, 0.1)
 	assert_eq([shade["width"], shade["height"]], [image.get_width() * 20.0, image.get_height() * 20.0])
 
 func test_contours_run_every_10_m_at_their_height() -> void:

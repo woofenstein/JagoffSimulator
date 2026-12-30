@@ -341,6 +341,25 @@ func test_street_way_is_empty_when_there_is_no_way_or_a_place_is_by_no_road() ->
 	built.streets.joins.pop_back()
 	assert_eq(Ways.street_way(built, Vector2(20, 0), Vector2(180, 100)), PackedStringArray(), "the street does not reach the second road")
 
+# --- Note 3: "Let's extend 28 further so the highway can be driven for longer drives" ---
+
+## The road makes the map's box larger, and the ground under all the rest must not move for it.
+func test_note_3_a_larger_box_leaves_every_node_of_the_ground_as_it_was() -> void:
+	if not _is_loaded():
+		return
+	var old := _built.heights
+	assert_eq((old.corner() - MapHeights.GRID_CORNER).posmod(old.cell), Vector2.ZERO, "the grid hangs from the fixed corner")
+	for more: Vector2i in [Vector2i(3, 17), Vector2i(0, 18)]:    # cells to the west and the north, in rows odd and even
+		var grown := Vector2(more) * old.cell
+		var larger := MapHeights.make(_built.data, _built.ref, _built.warp, Rect2(_built.extent.position - grown, _built.extent.size + grown + Vector2(0.0, 90.0)))
+		assert_eq(larger.corner(), old.corner() - grown)
+		assert_gt(larger.rows, old.rows + more.y, "and it goes on to the south")
+		var differ := 0
+		for row in old.rows:
+			for col in old.cols:
+				differ += int(old.grid()[row * old.cols + col] != larger.grid()[(row + more.y) * larger.cols + col + more.x])
+		assert_eq(differ, 0, "nodes of %d with another height, %s cells added" % [old.rows * old.cols, more])
+
 # --- What the two notes leave as it was ---
 
 func test_no_listed_drive_changes_when_the_roads_of_notes_1_and_2_are_taken_out() -> void:

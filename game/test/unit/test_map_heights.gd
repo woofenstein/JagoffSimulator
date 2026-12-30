@@ -110,12 +110,14 @@ func test_the_grid_runs_east_then_south_from_the_north_west_corner() -> void:
 	var extent := Rect2(-310.0, -205.0, 500.0, 250.0)
 	var field := MapHeights.make(data, ref, MapWarp.make(data, ref), extent)
 	assert_eq(field.cell, 20.0)
-	assert_eq(field.cols, 26)
-	assert_eq(field.rows, 14, "the last row stands past an edge that is not a whole number of cells away")
+	assert_eq((field.corner() - MapHeights.GRID_CORNER) / 20.0, Vector2(302.0, 225.0), "whole cells from where every grid hangs")
+	assert_almost_eq(field.corner(), Vector2(-319.755, -222.686), Vector2(0.001, 0.001), "less than a cell before the box begins")
+	assert_eq(field.cols, 27)
+	assert_eq(field.rows, 15, "the last row stands past an edge that is not a whole number of cells away")
 	var grid := field.grid()
 	assert_eq(grid.size(), field.cols * field.rows)
-	for node: Vector2i in [Vector2i(0, 0), Vector2i(25, 0), Vector2i(0, 13), Vector2i(7, 3)]:
-		var game := extent.position + Vector2(node) * field.cell
+	for node: Vector2i in [Vector2i(0, 0), Vector2i(26, 0), Vector2i(0, 14), Vector2i(7, 3)]:
+		var game := field.corner() + Vector2(node) * field.cell
 		var expected := 0.5 * (600.0 + 0.1 * 2.0 * game.x + 0.2 * 2.0 * game.y - RIVER_LEVEL)
 		assert_almost_eq(grid[node.y * field.cols + node.x], expected, 0.5, str(node))
 		assert_almost_eq(field.height_at(game), grid[node.y * field.cols + node.x], 0.001, str(node))
@@ -125,8 +127,9 @@ func test_past_the_edge_the_height_is_that_at_the_edge() -> void:
 	var data := _data(ref)
 	var field := MapHeights.make(data, ref, MapWarp.make(data, ref), Rect2(-400.0, -400.0, 800.0, 800.0))
 	assert_gt(field.height_at(Vector2(400.0, 30.0)), field.height_at(Vector2(-400.0, 30.0)) + 70.0)
-	assert_eq(field.height_at(Vector2(9000.0, 30.0)), field.height_at(Vector2(400.0, 30.0)))
-	assert_eq(field.height_at(Vector2(-9000.0, -9000.0)), field.height_at(Vector2(-400.0, -400.0)))
+	var last := field.corner() + Vector2(field.cols - 1, field.rows - 1) * field.cell
+	assert_almost_eq(field.height_at(Vector2(9000.0, 30.0)), field.height_at(Vector2(last.x, 30.0)), 0.0001)
+	assert_almost_eq(field.height_at(Vector2(-9000.0, -9000.0)), field.height_at(field.corner()), 0.0001)
 
 func test_a_hill_lands_where_the_warp_puts_it() -> void:
 	# A cone beside a river that the warp widens, so that the river floor moves the hill too.
@@ -144,7 +147,7 @@ func test_a_hill_lands_where_the_warp_puts_it() -> void:
 	for i in grid.size():
 		if grid[i] > grid[best]:
 			best = i
-	var peak := extent.position + Vector2(best % field.cols, floori(float(best) / field.cols)) * field.cell
+	var peak := field.corner() + Vector2(best % field.cols, floori(float(best) / field.cols)) * field.cell
 	assert_lt(peak.distance_to(warp.to_game(top)), 20.0)
 	assert_almost_eq(field.height_at(warp.to_game(top)), 200.0, 10.0)
 
@@ -230,12 +233,14 @@ func test_a_river_is_zero_from_bank_to_bank() -> void:
 	_check_water(MapHeights.make(data, ref, warp, box), warp, box)
 
 func test_no_more_than_a_cell_of_the_shore_is_flattened() -> void:
-	# The south bank is at 110 in the game, in the middle of the row of cells from 100 to 120.
+	# The south bank is at 110 in the game, in the middle of a row of cells.
 	var field := _on_level([], [PackedVector2Array([Vector2(-1500.0, -220.0), Vector2(1500.0, -220.0),
 		Vector2(1500.0, 220.0), Vector2(-1500.0, 220.0)])])
+	var row_end := field.corner().y + ceilf((110.0 - field.corner().y) / field.cell) * field.cell
+	assert_between(row_end, 112.0, 128.0, "the bank is well inside its row")
 	assert_eq(field.height_at(Vector2(33.0, 110.0)), 0.0)
-	assert_almost_eq(field.height_at(Vector2(33.0, 130.0)), 25.0, 0.5)
-	assert_almost_eq(field.height_at(Vector2(33.0, 140.0)), 50.0, 0.5)
+	assert_almost_eq(field.height_at(Vector2(33.0, row_end + 10.0)), 25.0, 0.5)
+	assert_almost_eq(field.height_at(Vector2(33.0, row_end + 20.0)), 50.0, 0.5)
 
 func test_an_island_stands_out_of_the_water() -> void:
 	var shore := PackedVector2Array([Vector2(-1500.0, -700.0), Vector2(1500.0, -700.0), Vector2(1500.0, 700.0), Vector2(-1500.0, 700.0)])
@@ -269,7 +274,7 @@ func test_a_place_is_by_water_when_a_corner_of_its_cell_was_flattened() -> void:
 				if corners.count(0.0) == 1:
 					alone[corners.find(0.0)] += 1
 				for within: Vector2 in [Vector2(0.5, 0.5), Vector2(0.03, 0.03), Vector2(0.97, 0.97), Vector2(0.03, 0.97)]:
-					wrong += int(field.is_by_water(Vector2(-400.0, -400.0) + (Vector2(col, row) + within) * field.cell) != expected)
+					wrong += int(field.is_by_water(field.corner() + (Vector2(col, row) + within) * field.cell) != expected)
 		assert_gt(counts[0], 100)
 		assert_gt(counts[1], 100)
 		assert_eq(wrong, 0, str(slant))
@@ -320,8 +325,8 @@ func test_on_the_real_table_a_place_is_by_water_when_the_water_is_near() -> void
 func test_a_field_that_lies_all_in_the_water_is_zero() -> void:
 	var shore := PackedVector2Array([Vector2(-1500.0, -700.0), Vector2(1500.0, -700.0), Vector2(1500.0, 700.0), Vector2(-1500.0, 700.0)])
 	var grid := _on_level([], [shore], Rect2(-100.0, -100.0, 200.0, 200.0)).grid()
-	assert_eq(grid.size(), 121)
-	assert_eq(grid.count(0.0), 121)
+	assert_eq(grid.size(), 144, "11 cells each way, as the box begins between two nodes")
+	assert_eq(grid.count(0.0), 144)
 
 func test_a_channel_narrower_than_a_cell_is_zero_along_its_whole_middle() -> void:
 	# A creek that runs aslant out of a river, 16 m wide in reality and 8 in the game. The warp

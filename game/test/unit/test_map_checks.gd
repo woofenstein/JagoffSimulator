@@ -527,7 +527,7 @@ func test_a_road_high_over_the_bank_of_a_river_is_a_note_and_no_failure() -> voi
 	_assert_passes(result)
 	assert_eq(result["notes"].size(), 1, str(result["notes"]))
 	if result["notes"].size() == 1:
-		assert_string_starts_with(result["notes"][0], "main_st: Main Street stands on a bank by the river, 10.0 m above the ground at (")
+		assert_string_starts_with(result["notes"][0], "main_st: Main Street stands on a bank by the river, 10.1 m above the ground at (")
 		assert_string_contains(result["notes"][0], "near The Point")
 		assert_string_contains(result["notes"][0], "shaped in the next stage")
 

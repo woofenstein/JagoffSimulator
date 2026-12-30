@@ -103,7 +103,7 @@ static func _shade(built: BuiltMap) -> Variant:
 	return {
 		"image": "data:image/png;base64," + Marshalls.raw_to_base64(png),
 		# A node is the middle of its pixel.
-		"x": snappedf(built.extent.position.x - field.cell / 2.0, 0.1), "y": snappedf(built.extent.position.y - field.cell / 2.0, 0.1),
+		"x": snappedf(field.corner().x - field.cell / 2.0, 0.1), "y": snappedf(field.corner().y - field.cell / 2.0, 0.1),
 		"width": field.cols * field.cell, "height": field.rows * field.cell,
 	}
 
@@ -113,7 +113,7 @@ static func _contours(built: BuiltMap) -> Array[Dictionary]:
 		return out
 	var field := built.heights
 	var ground := MapRelief.ground_to_draw(field.grid(), field.cols, field.rows)
-	var levels := MapRelief.contours(ground, field.cols, field.rows, CONTOUR_STEP_M, built.extent.position, field.cell)
+	var levels := MapRelief.contours(ground, field.cols, field.rows, CONTOUR_STEP_M, field.corner(), field.cell)
 	for height: float in levels:
 		var lines: Array = levels[height].filter(func(line: PackedVector2Array) -> bool:
 			return line[0] != line[line.size() - 1] or MapGeo.polyline_length(line) >= LEAST_RING_M)
