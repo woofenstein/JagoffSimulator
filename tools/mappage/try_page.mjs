@@ -100,7 +100,12 @@ function aroundFirst(data) {
 		const units = points.map((point) => point.map((figure, i) => Math.round((at[i] + figure) / data.unit)));
 		return units.flatMap(([x, y], i) => (i ? [x - units[i - 1][0], y - units[i - 1][1]] : [x, y]));
 	};
-	return { at, pack, rectangle: (left, top, right, bottom) => pack([[left, top], [right, top], [right, bottom], [left, bottom], [left, top]]) };
+	const road = (kind, name, points, spans = []) => {
+		const along = points.map((_, i) => points.slice(1, i + 1).reduce((sum, [x, y], k) => sum + Math.hypot(x - points[k][0], y - points[k][1]), 0));
+		const steps = along.map((metres, i) => Math.round((metres - (i ? along[i - 1] : 0)) / data.unit));
+		return { kind, name, line: pack(points), steps, spans };
+	};
+	return { at, pack, road, rectangle: (left, top, right, bottom) => pack([[left, top], [right, top], [right, bottom], [left, bottom], [left, top]]) };
 }
 
 // Puts one of every ground, a landmark and a trail with a bridge on the map, round its first place, whatever the map
@@ -109,14 +114,9 @@ function aroundFirst(data) {
 const NEW_NAMES = { park: "Try <b>Park</b> & Co", basin: "Try Reservoir", zoo: "The Try Zoo", cemetery: "Try Cemetery", twins: "Try Commons",
 	landmark: "Try <i>Tower</i>", trail: "Try Trail", bridge: "Try Trail Bridge", winding: "Try Winding Trail", lanes: "Try Lanes" };
 function addOneOfEach(data) {
-	const { at: [cx, cy], pack, rectangle } = aroundFirst(data);
+	const { at: [cx, cy], road, rectangle } = aroundFirst(data);
 	const ground = (kind, name, left, top, right, bottom) => ({ kind, name, at: [cx + (left + right) / 2, cy + (top + bottom) / 2],
 		rings: [rectangle(left, top, right, bottom)], open: kind === "park" ? [rectangle(left, top, right, bottom)] : [], has_woods: false });
-	const road = (kind, name, points, spans = []) => {
-		const along = points.map((_, i) => points.slice(1, i + 1).reduce((sum, [x, y], k) => sum + Math.hypot(x - points[k][0], y - points[k][1]), 0));
-		const steps = along.map((metres, i) => Math.round((metres - (i ? along[i - 1] : 0)) / data.unit));
-		return { kind, name, line: pack(points), steps, spans };
-	};
 	data.grounds.push(ground("park", NEW_NAMES.park, 100, 50, 900, 650), ground("cemetery", NEW_NAMES.cemetery, -700, 50, -100, 450),
 		ground("park", NEW_NAMES.twins, -400, -300, -200, -100), ground("park", NEW_NAMES.twins, -190, -300, -20, -100),
 		ground("basin", NEW_NAMES.basin, 400, 100, 600, 200), ground("zoo", NEW_NAMES.zoo, 650, 450, 800, 600));
@@ -126,12 +126,13 @@ function addOneOfEach(data) {
 		road("local", NEW_NAMES.lanes, [[-650, 300], [-150, 300]]), road("local", NEW_NAMES.lanes, [[-650, 360], [-150, 360]]));
 }
 
-// Puts a side street with a name and one without, a flight of steps, a park path, a stadium that lies aslant, a trailhead,
-// and a park of woods on the map, clear of what addOneOfEach() puts there. The woods have a patch of open ground with
-// woods inside it, which run the other way round.
+// Puts a side street with a name close beside a main street with one, another without a name, a flight of steps, a park
+// path, a stadium that lies aslant, a trailhead, and a park of woods on the map, clear of what addOneOfEach() puts there.
+// The woods have a patch of open ground with woods inside it, which run the other way round.
 const STREET_NAMES = { street: "Try Side Street", steps: "Try Steps Way", stadium: "Try Stadium", trailhead: "Try trailhead", woods: "Try Woods" };
 function addStreets(data) {
-	const { at: [cx, cy], pack, rectangle } = aroundFirst(data);
+	const { at: [cx, cy], pack, road, rectangle } = aroundFirst(data);
+	data.roads.push(road("main", "Try Main Street", [[-650, -430], [-150, -430]]));
 	data.streets.push({ kind: "local", name: STREET_NAMES.street, line: pack([[-650, -450], [-150, -450]]) }, { kind: "local", line: pack([[-400, -450], [-400, -600]]) },
 		{ kind: "steps", name: STREET_NAMES.steps, line: pack([[-150, -450], [-150, -340]]) }, { kind: "path", line: pack([[-100, -500], [0, -560], [120, -520]]) });
 	data.landmarks.push({ name: STREET_NAMES.stadium, kind: "stadium", at: [cx + 500, cy - 500], footprint: [110, 85], bearing: 30 },
@@ -163,7 +164,8 @@ function setLayers(page, names, isOn) {
 	page.draw();
 }
 
-// All that is drawn in the window now: {box, words}, as `counts.list` in the stand-in has it.
+// All that is drawn in the window now, as `counts.list` in the stand-in has it: {box, words, alpha}, and for a fill its
+// `path` and `rule` too.
 function drawnNow(page) {
 	page.counts.list = [];
 	page.run("paint(0, 0, canvas.width, canvas.height)");
@@ -583,7 +585,7 @@ const checks = {
 				page.run(`view.scale = ${scale}`);
 				assert(!inks().includes("quiet"), `${scale} at ${width} by ${height}`);
 			}
-			page.run("view.scale = 0.5");
+			page.run("view.scale = 1.2");
 			assert(inks().includes("quiet"), `at ${width} by ${height}`);
 		}
 	},
@@ -648,6 +650,70 @@ const checks = {
 		const light = (name) => page.run(`colors["${name}"]`).slice(1).match(/../g).reduce((sum, part) => sum + parseInt(part, 16), 0);
 		assert(light("woods") < light("park"));
 	},
+	"the edge between woods and open ground is rounded, and no open ground is added past the park or on what lies in it": () => {
+		// Five patches of open ground, each with a corner that the woods fill, and in that corner something in the way:
+		// the end of the park, a zoo, a reservoir, water and a building. One more patch is a square wide, and one has a
+		// hole of a square.
+		const lefts = [800, 900, 1000, 1100, 1200];
+		const change = (data) => {
+			const { at: [cx, cy], pack, rectangle } = aroundFirst(data);
+			const bent = (x) => pack([[x, 0], [x + 40, 0], [x + 40, 20], [x + 60, 20], [x + 60, 60], [x, 60], [x, 0]]);
+			const inCorner = (x) => rectangle(x + 43, 3, x + 57, 17);
+			const ground = (kind, name, rings, open = []) => ({ kind, name, at: null, rings, open, has_woods: kind === "park" });
+			Object.assign(data, { grounds: [], landmarks: [{ name: "Try Shed", kind: "building", at: [cx + 1150, cy + 10], footprint: [14, 14], bearing: 90 }] });
+			data.banks.push(inCorner(1200));
+			data.grounds.push(ground("park", "Try Long Woods", [rectangle(870, -50, 1500, 150)], [...lefts.slice(1).map(bent), rectangle(1300, 0, 1320, 80),
+				rectangle(1360, 0, 1460, 100), pack([[1400, 40], [1400, 60], [1420, 60], [1420, 40], [1400, 40]])]),
+			ground("park", "Try Bent Woods", [pack([[798, -2], [842, -2], [842, 18], [862, 18], [862, 62], [798, 62], [798, -2]])], [bent(800)]),
+			ground("zoo", "Try Small Zoo", [inCorner(900)]), ground("basin", "Try Small Basin", [inCorner(1000)]));
+		};
+		const openAt = (page, at) => {
+			page.look(...at, 0.5);
+			const fills = drawnNow(page).filter(({ words, path }) => path && words.startsWith("fill " + page.run("colors.park")));
+			return (x, y) => fills.some((fill) => covers(fill, x, y));
+		};
+		const made = openPage(file, { change });
+		const isOpen = openAt(made, besideFirst(made, 1100, 30));
+		const at = (x, y) => isOpen(...besideFirst(made, x, y));
+		for (const x of lefts) assert.deepEqual([at(x + 2, 2), at(x + 41.5, 18.5), at(x + 20, 30)], [false, false, true], `the patch at ${x}`);
+		assert(at(1310, 40) && at(1302, 40) && at(1318, 40) && at(1310, 4), "a square wide");
+		assert.deepEqual([at(1410, 50), at(1402, 42), at(1390, 50)], [false, true, true], "the hole");
+		const free = openPage(file, { change: (data) => {
+			change(data);
+			data.grounds = data.grounds.slice(0, 1);
+			data.landmarks = [];
+			data.banks.pop();
+		} });
+		const isOpenThere = openAt(free, besideFirst(free, 1100, 30));
+		for (const x of lefts.slice(1)) assert(isOpenThere(...besideFirst(free, x + 41.5, 18.5)), `nothing in the way at ${x}`);
+
+		for (const page of [made, openPage(file)]) {
+			const unpacked = (ring) => page.run("unpack")(ring, page.data.unit);
+			const inRings = (rings, x, y) => rings.filter((ring) => page.run("isWithin")(ring, x, y)).length % 2 === 1;
+			const waters = page.data.banks.concat(page.data.islands).map(unpacked);
+			for (const ground of page.data.grounds.filter((some) => some.has_woods)) {
+				const [outline, open] = [unpacked(ground.rings[0]), ground.open.map(unpacked)];
+				const others = page.data.grounds.filter((other) => other !== ground).map((other) => unpacked(other.rings[0]));
+				const isBuilt = (x, y) => page.data.landmarks.some(({ at: [mx, my], footprint: [length, width], bearing }) => {
+					const turn = ((bearing - 90) * Math.PI) / 180;
+					return Math.abs((x - mx) * Math.cos(turn) + (y - my) * Math.sin(turn)) < length / 2 && Math.abs((y - my) * Math.cos(turn) - (x - mx) * Math.sin(turn)) < width / 2;
+				});
+				const isDrawn = openAt(page, [(Math.min(...outline.filter((_, i) => i % 2 === 0)) + Math.max(...outline.filter((_, i) => i % 2 === 0))) / 2,
+					(Math.min(...outline.filter((_, i) => i % 2)) + Math.max(...outline.filter((_, i) => i % 2))) / 2]);
+				for (const ring of open) {
+					for (let i = 2; i < ring.length; i += 2) {
+						for (let dx = -12.3; dx < 13; dx += 2.5) {
+							for (let dy = -12.3; dy < 13; dy += 2.5) {
+								const [x, y] = [ring[i] + dx, ring[i + 1] + dy];
+								if (inRings(open, x, y) || !isDrawn(x, y)) continue;
+								assert(inRings([outline], x, y) && !inRings(waters, x, y) && !others.some((other) => inRings([other], x, y)) && !isBuilt(x, y), `${ground.name} at ${x}, ${y}`);
+							}
+						}
+					}
+				}
+			}
+		}
+	},
 	"a park has no mark of a place besides": () => {
 		const page = openPage(file);
 		const names = page.data.grounds.map(({ name }) => name);
@@ -676,14 +742,73 @@ const checks = {
 		}
 		assert(alone > 0);
 	},
+	"a stadium that is named keeps its name from there in, while all of it is in view": () => {
+		const lost = [];
+		for (const change of [null, addAll]) {
+			for (const [width, height, isTouch] of [...WINDOWS, [375, 812, true]]) {
+				for (const isFolded of [false, true]) {
+					const page = openPage(file, { width, height, isTouch: Boolean(isTouch), change });
+					if (isFolded !== page.elements["panel-body"].hidden) page.press("panel-fold");
+					for (const { name, at, footprint: [length, wide] } of page.data.landmarks.filter(({ kind }) => kind === "stadium")) {
+						const whole = page.run("wholeScale()");
+						let isKnown = false;
+						for (let scale = whole; ; scale = Math.min(scale * 1.6, page.run("CLOSEST"))) {
+							page.look(...at, scale);
+							const [x, y] = page.run(`toScreen(${at})`);
+							const reach = (Math.hypot(length, wide) / 2) * scale;
+							const box = [x - reach, y - reach, x + reach, y + reach];
+							const part = page.run("openPart()");
+							const cards = ["drive", "tools"].map((id) => page.elements[id]).map((card) => [card.offsetLeft, card.offsetTop, card.offsetLeft + card.offsetWidth, card.offsetTop + card.offsetHeight]);
+							if (box[0] < part.left || box[1] < part.top || box[2] > part.right || box[3] > part.bottom || cards.some((card) => meet(box, card))) break;
+							const isShown = isNamed(labelsOf(page), name);
+							if (isKnown && !isShown) lost.push(`${name} at ${width} by ${height}, the panel ${isFolded ? "folded" : "open"}, ${scale}`);
+							isKnown = isKnown || isShown;
+							if (scale === page.run("CLOSEST")) break;
+						}
+						assert(isKnown, `${name} at ${width} by ${height}`);
+					}
+				}
+			}
+		}
+		assert.deepEqual(lost, []);
+	},
+	"no P is under a name or a dot, each is by its trailhead, and all are there from two presses in": () => {
+		const faults = [];
+		for (const change of [null, addAll]) {
+			for (const [width, height, isTouch] of [...WINDOWS, [375, 812, true]]) {
+				for (const isFolded of [false, true]) {
+					const page = openPage(file, { width, height, isTouch: Boolean(isTouch), change });
+					if (isFolded !== page.elements["panel-body"].hidden) page.press("panel-fold");
+					const trailheads = page.data.landmarks.filter(({ kind }) => kind === "trailhead");
+					const whole = page.run("wholeScale()");
+					for (const times of [0.7, 1, 1.25, 1.6, 2, 2.56, 3.2, 4.1, 6.55, 10.5, 16.8, 26.8]) {
+						for (const { name, at } of trailheads) {
+							page.look(...at, whole * times);
+							const [x, y] = page.run(`toScreen(${at})`);
+							const pieces = drawnNow(page);
+							// The ground of a trailhead, which is not a square, is one of the marks a name may be on close in.
+							const fills = pieces.filter(({ words, box }) => words.startsWith("fill " + page.run("colors.parking")) && Math.abs(box[2] - box[0] - box[3] + box[1]) < 0.01);
+							const boxes = labelsOf(page).flatMap((label) => label.boxes);
+							const dots = page.run("data.places.filter(isMarked).map(({ at }) => [...toScreen(...at), dotSize()])").map(([px, py, r]) => [px - r, py - r, px + r, py + r]);
+							const where = `${name} at ${width} by ${height}, the panel ${isFolded ? "folded" : "open"}, ${times} times`;
+							if (fills.some(({ box }) => boxes.concat(dots).some((other) => meet(box, other)))) faults.push("covered: " + where);
+							const signs = pieces.filter(({ words }) => words.startsWith("words P ")).map(({ box }) => Math.hypot((box[0] + box[2]) / 2 - x, (box[1] + box[3]) / 2 - y));
+							if (times >= 2.56 && !signs.some((gap) => gap < 45)) faults.push("missing: " + where);
+							if (trailheads.length === 1 && signs.some((gap) => gap >= 45)) faults.push("astray: " + where);
+						}
+					}
+				}
+			}
+		}
+		assert.deepEqual(faults.slice(0, 12), []);
+	},
 	"each trailhead has a P, which goes with the trails and not with the landmarks": () => {
 		const page = openPage(file, { change: addStreets });
 		const count = page.data.landmarks.filter(({ kind }) => kind === "trailhead").length;
 		const signs = () => drawnNow(page).filter(({ words }) => words.startsWith("words P ")).length;
-		for (const scale of [page.run("wholeScale()"), 2]) {
+		for (const scale of [page.run("wholeScale()") * 2.56, 2]) {
 			page.look(...besideFirst(page, 250, -450), scale);
 			assert(signs() >= 1 && signs() <= count);
-			if (scale !== 2) assert.equal(signs(), count);
 			setLayers(page, ["parks"], false);
 			assert(signs() >= 1);
 			setLayers(page, ["parks", "trails"], true);

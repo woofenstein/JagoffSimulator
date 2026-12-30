@@ -319,6 +319,9 @@ func test_the_page_holds_no_more_of_a_ground_or_a_landmark_than_it_shows() -> vo
 func _is_open(ground: Dictionary, at: Vector2) -> bool:
 	return ground["open"].filter(func(ring: Array) -> bool: return MapGeo.point_in_polygon(at, _line(ring))).size() % 2 == 1
 
+func test_the_page_rounds_open_ground_by_the_squares_the_map_makes_it_of() -> void:
+	assert_true(_page.contains("const COVER_SQUARE = %d;" % int(MapCover.CELL_M)))
+
 func test_the_page_holds_the_open_ground_of_a_park_as_the_map_has_it_with_the_woods_inside_it() -> void:
 	_files["grounds"][0]["cover"] = "mixed"
 	var built := _built(true)

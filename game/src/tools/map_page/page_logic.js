@@ -133,6 +133,62 @@ function isWithin(ring, x, y) {
 	return isIn;
 }
 
+// Whether a place is within these rings, of which one inside another is a hole in it.
+function isWithinRings(rings, x, y) {
+	return rings.filter((ring) => isWithin(ring, x, y)).length % 2 === 1;
+}
+
+// Whether a line goes through a box.
+function lineMeetsBox(line, box) {
+	for (let i = 2; i < line.length; i += 2) {
+		let [from, to] = [0, 1];    // the share of this stretch that is in the box
+		for (const k of [0, 1]) {
+			const start = line[i - 2 + k];
+			const step = line[i + k] - start;
+			if (step === 0) {
+				if (start <= box[k] || start >= box[k + 2]) to = -1;
+				continue;
+			}
+			const shares = [(box[k] - start) / step, (box[k + 2] - start) / step];
+			from = Math.max(from, Math.min(...shares));
+			to = Math.min(to, Math.max(...shares));
+		}
+		if (from < to) return true;
+	}
+	return false;
+}
+
+// A closed ring that runs round squares `side` long, as a line that bends round their corners: half way along each side
+// of a square it is where the ring is, and between two of those it cuts across the corner, never by more than half a side.
+// A corner is kept as it is when `isFree` says no of the box between it and the middle of its square, as [left, top,
+// right, bottom].
+function roundedRing(ring, side, isFree) {
+	const middles = [];
+	const count = ring.length / 2 - 1;
+	const corner = (i) => [ring[2 * (i % count)], ring[2 * (i % count) + 1]];
+	for (let i = 0; i < count; i++) {
+		const [[x1, y1], [x2, y2], [x3, y3]] = [corner(i), corner(i + 1), corner(i + 2)];
+		const parts = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / side));
+		for (let k = 0; k < parts; k++) middles.push([x1 + ((x2 - x1) * (k + 0.5)) / parts, y1 + ((y2 - y1) * (k + 0.5)) / parts, false]);
+		const [inX, inY, outX, outY] = [Math.sign(x1 - x2), Math.sign(y1 - y2), Math.sign(x3 - x2), Math.sign(y3 - y2)];
+		const [farX, farY] = [x2 + ((inX + outX) * side) / 2, y2 + ((inY + outY) * side) / 2];
+		if (!isFree([Math.min(x2, farX), Math.min(y2, farY), Math.max(x2, farX), Math.max(y2, farY)])) middles.push([x2, y2, true]);
+	}
+	const line = [];
+	middles.forEach(([x, y, isKept], i) => {
+		if (isKept) {
+			line.push(x, y);
+			return;
+		}
+		const [before, after] = [middles[(i + middles.length - 1) % middles.length], middles[(i + 1) % middles.length]];
+		for (const t of [0, 0.25, 0.5, 0.75]) {
+			const [a, b, c] = [((1 - t) * (1 - t)) / 2, 0.5 + t - t * t, (t * t) / 2];
+			line.push(a * before[0] + b * x + c * after[0], a * before[1] + b * y + c * after[1]);
+		}
+	});
+	return line;
+}
+
 // What a note is near, as { thing, gap }: the closest of `things`, each { name, line, isGround, isTrail }. Within a park or another
 // ground, what is closer than WITHIN_GROUND stands for the note better than the ground does, and the last of the
 // grounds it is in better than those before it, as they come the largest first. A smaller ground within that one, as a
