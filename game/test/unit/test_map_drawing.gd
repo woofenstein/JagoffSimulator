@@ -3,7 +3,7 @@ extends GutTest
 
 const SMALL := "res://test/fixtures/map_small"
 const DIR := "user://map_drawing_test"
-const LAYERS: Array[String] = ["heights", "contours", "rivers", "roads", "areas", "places", "parks", "trails", "grid", "notes"]
+const LAYERS: Array[String] = ["heights", "contours", "rivers", "roads", "areas", "places", "parks", "trails", "streets", "foot_ways", "grid", "notes"]
 const HOSTILE := "</script><b>\"x\"</b><!-- '&amp;' {{data}} \u2028 end"
 const DATE := "December 28, 2026"
 const LIMIT_WORDS := MapChecks.LIMIT_FOR_NOTHING
@@ -300,19 +300,89 @@ func test_a_trail_is_on_the_page_and_no_drive_takes_it() -> void:
 	assert_lt(_farthest_off(built.roads.roads[6].line, _line(trail["line"])), 1.0)
 	assert_false(data["pieces"].any(func(piece: Array) -> bool: return data["roads"][piece[0]]["kind"] == "trail"))
 
-func test_a_landmark_that_lies_aslant_is_drawn_turned_to_the_nearest_side_of_the_map() -> void:
-	for case: Array in [[77.0, [40.0, 30.0]], [166.0, [30.0, 40.0]], [270.0, [40.0, 30.0]], [340.0, [30.0, 40.0]]]:
-		_files["landmarks"][0].merge({"kind": "stadium", "footprint_m": [40.0, 30.0], "bearing_deg": case[0]}, true)
-		var landmarks: Array = _data_of(_write(_built(), [], "aslant.html"))["landmarks"]
-		assert_eq(landmarks[0]["footprint"], case[1], "bearing %s" % case[0])
+func test_a_landmark_is_given_as_it_is_built_with_its_length_its_width_and_its_bearing() -> void:
+	for bearing: float in [77.0, 166.0, 340.0]:
+		_files["landmarks"][0].merge({"kind": "stadium", "footprint_m": [40.0, 30.0], "bearing_deg": bearing}, true)
+		var landmark: Dictionary = _data_of(_write(_built(), [], "aslant.html"))["landmarks"][0]
+		assert_eq([landmark["kind"], landmark["footprint"], landmark["bearing"]], ["stadium", [40.0, 30.0], bearing])
+	assert_eq(_named(_data["landmarks"], "The Old Gate")["bearing"], 90.0, "one that gives no bearing has its length from west to east")
 
 func test_the_page_holds_no_more_of_a_ground_or_a_landmark_than_it_shows() -> void:
 	for ground: Dictionary in _data["grounds"]:
-		assert_eq(ground.keys(), ["at", "kind", "name", "rings"])
+		assert_eq(ground.keys(), ["at", "has_woods", "kind", "name", "open", "rings"])
 	for landmark: Dictionary in _data["landmarks"]:
-		assert_eq(landmark.keys(), ["at", "footprint", "name"])
+		assert_eq(landmark.keys(), ["at", "bearing", "footprint", "kind", "name"])
 	for word: String in ["amusement_park", "bank_tower", "hill_cemetery", "hilltop_reservoir", "made up", "made-up"]:
 		assert_false(_page.contains(word), word)
+
+## The open ground of a park of the page, whose rings may be holes in one another.
+func _is_open(ground: Dictionary, at: Vector2) -> bool:
+	return ground["open"].filter(func(ring: Array) -> bool: return MapGeo.point_in_polygon(at, _line(ring))).size() % 2 == 1
+
+func test_the_page_holds_the_open_ground_of_a_park_as_the_map_has_it_with_the_woods_inside_it() -> void:
+	_files["grounds"][0]["cover"] = "mixed"
+	var built := _built(true)
+	var outline := _small.grounds_game[&"highland_park"] as PackedVector2Array
+	var middle := outline[0].lerp(outline[2], 0.5).snapped(Vector2(20.0, 20.0))
+	var patch := PackedVector2Array()
+	var hole := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1)]:
+		patch.append(middle + corner * 60.0)
+		hole.append(middle + corner * 20.0)
+	hole.reverse()
+	built.open_ground[&"highland_park"].assign([patch, hole])
+	var grounds: Array = _data_of(_write(built, [], "cover.html"))["grounds"]
+	var park := _named(grounds, "Highland Park")
+	assert_true(park["has_woods"])
+	assert_eq(park["open"].map(_line), [patch, hole], "and neither is turned round")
+	assert_true(_is_open(park, middle + Vector2(40.0, 0.0)))
+	assert_false(_is_open(park, middle), "woods in an open patch")
+	for ground: Dictionary in grounds:
+		if ground["kind"] != "park":
+			assert_eq([ground["has_woods"], ground["open"]], [false, []], ground["name"])
+
+func test_a_park_that_is_open_all_over_has_no_woods() -> void:
+	var park := _named(_data["grounds"], "Highland Park")
+	assert_false(park["has_woods"])
+	assert_gt(park["open"].size(), 0)
+
+## The small map with a side street of each kind, made up.
+func _with_streets() -> BuiltMap:
+	var built := _built()
+	built.streets = MapStreets.new()
+	for wanted: Array in [[&"st:the_hill:1", &"local", "", [Vector2(100, 100), Vector2(150, 100.2), Vector2(200, 100)]], [&"pin:Try St", &"local", "Try Street", [Vector2(100, 140), Vector2(180, 190)]],
+			[&"steps:the_hill:1", &"steps", "", [Vector2(100, 100), Vector2(100, 140)]], [&"path:highland_park:1", &"path", "", [Vector2(10, 10), Vector2(20, 60), Vector2(70, 80)]]]:
+		var street := MapStreets.Street.new()
+		street.id = wanted[0]
+		street.kind = wanted[1]
+		street.name = wanted[2]
+		street.area = &"the_hill"
+		street.line = PackedVector2Array(wanted[3])
+		street.heights.resize(street.line.size())
+		built.streets.streets.append(street)
+	built.streets.left_out.append({"id": &"pin:Lost St", "name": "Lost Street", "area": &"the_hill", "why": "no room", "what": &"pin"})
+	built.streets.changed.append({"id": &"pin:Try St", "name": "Try Street", "area": &"the_hill", "what": "cut short", "is_part": true})
+	return built
+
+func test_the_page_holds_each_side_street_with_its_kind_its_line_and_the_name_it_has() -> void:
+	var built := _with_streets()
+	var page := _write(built, [], "streets.html")
+	var streets: Array = _data_of(page)["streets"]
+	assert_eq(streets.map(func(street: Dictionary) -> String: return street["kind"]), ["local", "local", "steps", "path"])
+	assert_eq(streets.map(func(street: Dictionary) -> Array: return street.keys()), [["kind", "line"], ["kind", "line", "name"], ["kind", "line"], ["kind", "line"]])
+	assert_eq(streets[1]["name"], "Try Street")
+	for i in streets.size():
+		assert_lt(_farthest_off(built.streets.streets[i].line, _line(streets[i]["line"])), 1.0)
+	assert_eq(_line(streets[0]["line"]).size(), 2, "a point that makes no difference to the eye is left out")
+	for word: String in ["st:the_hill", "pin:", "steps:", "path:", "Lost Street", "no room", "cut short"]:
+		assert_false(_data_text(page).contains(word), word)
+
+func test_side_streets_are_no_roads_of_the_page_and_change_no_drive() -> void:
+	var data := _data_of(_write(_with_streets(), [], "streets.html"))
+	var without := _data_of(_write(_built(), [], "no_streets.html"))
+	assert_eq(without["streets"], [], "a map built without them has none")
+	for part: String in ["roads", "drives", "pieces", "places", "targets"]:
+		assert_eq(data[part], without[part], part)
 
 func test_a_road_is_no_more_than_a_metre_from_its_line() -> void:
 	for i in _data["roads"].size():
@@ -492,7 +562,8 @@ func test_text_from_the_map_file_cannot_end_the_script_or_become_markup() -> voi
 	_files["grounds"][0]["name"] = HOSTILE
 	_files["landmarks"][1]["name"] = HOSTILE
 	_add_trail(HOSTILE)
-	var built := _built()
+	var built := _with_streets()
+	built.streets.streets[1].name = HOSTILE
 	var checks: Array[Dictionary] = [_result(&"slopes", "fail", ["main_st: " + HOSTILE, "x: a. Listed as an exception: " + HOSTILE], ["main_st: " + HOSTILE])]
 	var page := _write(built, checks, "hostile.html")
 	assert_eq(page.count("</script>"), 2)
@@ -508,6 +579,7 @@ func test_text_from_the_map_file_cannot_end_the_script_or_become_markup() -> voi
 	assert_eq(data["roads"][6]["name"], HOSTILE)
 	assert_eq(_named(data["grounds"], HOSTILE)["kind"], "park")
 	assert_eq(data["landmarks"][1]["name"], HOSTILE)
+	assert_eq(data["streets"][1]["name"], HOSTILE)
 	assert_eq(data["checks"]["wrong"][0]["entries"][0]["text"], HOSTILE)
 
 func test_a_date_is_text_too() -> void:
@@ -600,14 +672,18 @@ func test_the_legend_gives_feet_too() -> void:
 	assert_string_contains(_page, "500 m (1640 ft)")
 
 func test_the_legend_says_in_plain_words_what_the_new_marks_are() -> void:
-	for wanted: Array in [["park", "Park"], ["zoo", "Zoo"], ["cemetery", "Cemetery"], ["basin", "Reservoir"],
-			["footprint", "Landmark building or monument"], ["trail", "Bike trail. Cars cannot use it."]]:
+	for wanted: Array in [["park", "Park: open ground"], ["woods", "Park: woods"], ["zoo", "Zoo"], ["cemetery", "Cemetery"], ["basin", "Reservoir"],
+			["footprint", "Landmark building or monument"], ["stadium", "Stadium, at its size on the map"], ["trail", "Bike trail. Cars cannot use it."],
+			["trailhead", "Parking where a bike trail starts"], ["street", "Side street. The drive times do not use it."],
+			["steps", "City steps, for walking"], ["path", "Park path, for walking and bikes"]]:
 		var found := RegEx.create_from_string("<li data-kind=\"%s\">.*</svg>(.*)</li>" % wanted[0]).search_all(_page)
 		assert_eq(found.size(), 1, wanted[0])
 		if found.size() == 1:
 			assert_eq(found[0].get_string(1), wanted[1])
 	assert_string_contains(_page, "id=\"layer-parks\" checked> Parks and landmarks<")
-	assert_string_contains(_page, "id=\"layer-trails\" checked> Bike trails<")
+	assert_string_contains(_page, "id=\"layer-trails\" checked> Bike trails and their parking<")
+	assert_string_contains(_page, "id=\"layer-streets\" checked> Side streets<")
+	assert_string_contains(_page, "id=\"layer-foot_ways\" checked> City steps and park paths<")
 
 func test_the_legend_says_when_contours_show() -> void:
 	assert_string_contains(_page, "every 50 m (164 ft). Zoom in to see them.</li>")

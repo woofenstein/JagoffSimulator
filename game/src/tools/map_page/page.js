@@ -70,19 +70,35 @@ function foldPanel(isFolded) {
 }
 
 function readLayers() {
+	const before = [layers.streets, layers.foot_ways];
 	for (const box of document.querySelectorAll("#layers input")) layers[box.id.replace("layer-", "")] = box.checked;
+	if (before[0] !== layers.streets || before[1] !== layers.foot_ways) {
+		trimLegend();
+		listNotes();    // a note may be near a side street
+	}
 	redraw();
 }
 
-// Leaves out of the legend what is not on this map.
+// Nothing is said of side streets, steps and paths on a map that has none.
+function trimStreets() {
+	byId("switch-streets").hidden = byId("drive-streets").hidden = sideStreets.length === 0;
+	byId("switch-foot_ways").hidden = footWays.length === 0;
+}
+
+// Leaves out of the legend what is not on this map, and the side streets, steps and paths while they are switched off.
 function trimLegend() {
 	const there = new Set(data.areas.map((area) => area.level));
 	for (const road of data.roads) {
 		there.add(road.kind);
 		for (const span of road.spans) there.add(span.kind);
 	}
-	for (const ground of grounds) there.add(ground.kind);
-	if (landmarks.length) there.add("footprint");
+	for (const ground of data.grounds) {
+		if (ground.has_woods) there.add("woods");
+		if (!ground.has_woods || ground.open.length) there.add(ground.kind);
+	}
+	for (const landmark of data.landmarks) there.add(["stadium", "trailhead"].includes(landmark.kind) ? landmark.kind : "footprint");
+	if (layers.streets && sideStreets.length) there.add("street");
+	if (layers.foot_ways) footWays.forEach(({ kind }) => there.add(kind));
 	if (links.length) there.add("incline");
 	if (contours.length) there.add("contours");
 	for (const place of data.places) {
@@ -198,8 +214,8 @@ document.addEventListener("keydown", (event) => {
 	else clearTrip();
 });
 
-byId("zoom-in").addEventListener("click", () => zoomMiddle(1.6));
-byId("zoom-out").addEventListener("click", () => zoomMiddle(1 / 1.6));
+byId("zoom-in").addEventListener("click", () => zoomMiddle(ZOOM_STEP));
+byId("zoom-out").addEventListener("click", () => zoomMiddle(1 / ZOOM_STEP));
 byId("zoom-all").addEventListener("click", showAll);
 byId("add-note").addEventListener("click", () => setAdding(!isAdding));
 byId("drive-clear").addEventListener("click", clearTrip);
@@ -225,12 +241,11 @@ document.addEventListener("visibilitychange", shareNotes);
 // --- Start ---
 
 if (isTouch) byId("how").textContent = "Tap two places to see the drive between them. Use Add a note, then tap a spot, to say what is wrong there.";
-trimLegend();
+trimStreets();
 listTargets();
 listChecks();
-listNotes();
-shareNotes();
 readLayers();
+shareNotes();
 clearTrip();
 foldPanel(window.innerWidth <= 760);
 fitWindow();

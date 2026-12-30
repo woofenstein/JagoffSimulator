@@ -53,6 +53,7 @@ static func make(built: BuiltMap, checks: Array[Dictionary], round_number: int) 
 		"grounds": _grounds(built),
 		"landmarks": _landmarks(built),
 		"roads": built.roads.roads.map(func(road: MapRoads.Road) -> Dictionary: return _road(built, road)),
+		"streets": _streets(built),
 		"links": _links(built),
 		"places": _places(built),
 		"pieces": pieces.keys().map(func(piece: Vector3i) -> Array[int]: return [piece.x, piece.y, piece.z]),
@@ -221,7 +222,8 @@ static func _borders(rings: Array[PackedVector2Array]) -> Array[Array]:
 # --- Grounds and landmarks ---
 
 ## The parks, cemeteries, zoos and basins, the largest first, so that one within another is drawn over it. `at` is
-## the place for its name, or null when there is none.
+## the place for its name, or null when there is none. A park has its open ground in `open`, as closed rings that may
+## be holes in one another, and what that leaves of a park that `has_woods` is woods.
 static func _grounds(built: BuiltMap) -> Array[Dictionary]:
 	var size_of := func(ground: Dictionary) -> float: return _size_of(built.grounds_game[ground["id"]])
 	var order := built.data.grounds.duplicate()
@@ -229,7 +231,10 @@ static func _grounds(built: BuiltMap) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for ground in order:
 		var ring: PackedVector2Array = built.grounds_game[ground["id"]]
-		out.append({"name": ground["name"], "kind": ground["kind"], "rings": [_drawn(ring)], "at": _well_inside(ring)})
+		var open: Array[PackedVector2Array] = []
+		open.assign(built.open_ground.get(ground["id"], []))
+		out.append({"name": ground["name"], "kind": ground["kind"], "rings": [_drawn(ring)], "at": _well_inside(ring),
+			"open": open.map(_drawn), "has_woods": ground["kind"] == &"park" and ground["cover"] != &"open"})
 	return out
 
 ## The square metres inside a closed outline.
@@ -262,16 +267,15 @@ static func _well_inside(ring: PackedVector2Array) -> Variant:
 					best = [int(p.x), int(p.y)]
 	return best
 
-## `at` is the middle of the footprint, which is metres from west to east and from north to south. The page draws no
-## landmark aslant, so one that lies so is given as if turned to the nearest of the two.
+## `at` is the middle of the footprint. That is [its length along `bearing`, its width across that] in metres, and
+## `bearing` is in degrees clockwise from north, all as the map builds it.
 static func _landmarks(built: BuiltMap) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for landmark in built.data.landmarks:
 		var at: Vector2 = built.landmarks_game[landmark["id"]]
 		var size: Vector2 = landmark["footprint_m"]
-		if absf(cos(deg_to_rad(landmark["bearing_deg"]))) > absf(sin(deg_to_rad(landmark["bearing_deg"]))):
-			size = Vector2(size.y, size.x)
-		out.append({"name": landmark["name"], "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)], "footprint": [size.x, size.y]})
+		out.append({"name": landmark["name"], "kind": landmark["kind"], "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)],
+			"footprint": [size.x, size.y], "bearing": landmark["bearing_deg"]})
 	return out
 
 # --- Roads and other ways ---
@@ -301,6 +305,19 @@ static func _link_name(built: BuiltMap, id: StringName) -> String:
 		if link["id"] == id:
 			return link["name"]
 	return ""
+
+## The side streets, city steps and park paths, with a name where one has it. They are kept apart from the roads, as
+## no drive takes them. A map built without them has none.
+static func _streets(built: BuiltMap) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if built.streets == null:
+		return out
+	for street in built.streets.streets:
+		var entry := {"kind": street.kind, "line": _drawn(street.line)}
+		if street.name != "":
+			entry["name"] = street.name
+		out.append(entry)
+	return out
 
 ## The inclines. A link of another kind that no road carries is not drawn, as the page has no mark for it.
 static func _links(built: BuiltMap) -> Array[Dictionary]:

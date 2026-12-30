@@ -145,7 +145,7 @@ function listNotes() {
 		words.textContent = note.text || "Nothing written yet";
 		const where = document.createElement("span");
 		where.className = "where";
-		where.textContent = capital(noteWhere(note, data.grid, namedThings));
+		where.textContent = capital(noteWhere(note, data.grid, namedThings, namedStreets()));
 		button.append(number, words, where);
 		button.addEventListener("click", () => {
 			if (isNarrow()) foldPanel(true);
@@ -220,7 +220,7 @@ function setAdding(isOn) {
 }
 
 async function copyNotes() {
-	const text = notesText(notesNow(), byId("when").textContent, data.grid, namedThings);
+	const text = notesText(notesNow(), byId("when").textContent, data.grid, namedThings, namedStreets());
 	try {
 		await navigator.clipboard.writeText(text);
 		byId("notes-said").textContent = "Copied " + countWords(notesNow().length, "note", "notes") + ". Paste into the chat with the builder.";

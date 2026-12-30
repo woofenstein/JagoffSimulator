@@ -15,6 +15,10 @@
 	--main-edge: #59656b;
 	--local-edge: #98a2a6;
 	--steep-edge: #8a5a2b;
+	--street: #ffffff;
+	--street-edge: #9da59c;
+	--steps: #6a2f1a;
+	--path: #4a3320;
 	--bridge: #ffc72e;
 	--bridge-edge: #1f1a08;
 	--incline: #1d2730;
@@ -23,7 +27,8 @@
 	--recognizable: #fff5d6;
 	--border: #6d4a80;
 	--contour: #a0774a;
-	--park: #9fcb84;
+	--park: #b9dc93;
+	--woods: #6fa866;
 	--park-edge: #4c8440;
 	--park-ink: #1f5220;
 	--zoo: #74b356;
@@ -34,6 +39,7 @@
 	--landmark: #33272f;
 	--trail: #12733b;
 	--trail-edge: #ffffff;
+	--parking: #1d4f91;
 	--ink: #1d2730;
 	--quiet: #52606a;
 	--paper: #fbfcfa;
@@ -121,6 +127,7 @@ textarea {
 #drive-why { margin-top: 4px; }
 #drive dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 6px; }
 #drive dl dd { font: 600 var(--large)/1.2 var(--letters); white-space: nowrap; }
+#drive-streets { margin-top: 4px; color: var(--quiet); font-size: var(--small); }
 #drive-clear { margin-top: 10px; }
 
 #tools {
@@ -227,6 +234,10 @@ textarea {
 .k-local-edge { stroke: var(--local-edge); stroke-width: 4; }
 .k-steep-edge { stroke: var(--steep-edge); stroke-width: 5; }
 .k-local { stroke: #fff; stroke-width: 2; }
+.k-street-edge { stroke: var(--street-edge); stroke-width: 3.2; }
+.k-street { stroke: var(--street); stroke-width: 2; }
+.k-steps { stroke: var(--steps); stroke-width: 8; stroke-dasharray: 1.5 2; }
+.k-path { stroke: var(--path); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 4.4; }
 .k-bridge-edge { stroke: var(--bridge-edge); stroke-width: 11; }
 .k-bridge { stroke: var(--bridge); stroke-width: 7; }
 .k-tunnel { stroke: var(--parkway); stroke-width: 5; stroke-dasharray: 6 4; }
@@ -239,11 +250,14 @@ li[data-kind="full"] svg, li[data-kind="recognizable"] svg { background: var(--l
 .k-recognizable { fill: var(--recognizable); stroke: var(--border); stroke-width: 1.2; }
 .k-suburb { fill: var(--land); stroke: var(--border); stroke-width: 1.2; stroke-dasharray: 5 3; }
 .k-park { fill: var(--park); stroke: var(--park-edge); stroke-width: 1.2; }
+.k-woods { fill: var(--woods); stroke: var(--park-edge); stroke-width: 1.2; }
 .k-zoo { fill: var(--zoo); stroke: var(--zoo-edge); stroke-width: 2.2; }
 .k-cemetery { fill: var(--cemetery); stroke: var(--cemetery-edge); stroke-width: 1.2; }
 .k-basin { fill: var(--water); stroke: var(--shore); stroke-width: 1.2; }
 .k-footprint { fill: var(--landmark); }
 .k-trail { stroke: var(--trail); stroke-width: 3; stroke-dasharray: 8 4; }
+.k-parking { fill: var(--parking); }
+.k-parking-letter { fill: #fff; font: 700 13px var(--letters); text-anchor: middle; }
 .k-stop { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
 .k-stranded { fill: #fff; stroke: var(--quiet); stroke-width: 1.8; }
 .k-landmark { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }

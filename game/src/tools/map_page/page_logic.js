@@ -21,6 +21,13 @@ function unpackSteps(steps, unit) {
 	return Float64Array.from(steps, (step) => (walked += step) * unit);
 }
 
+// The metres along a line to each of its points.
+function alongOf(line) {
+	const along = new Float64Array(line.length / 2);
+	for (let i = 1; i < along.length; i++) along[i] = along[i - 1] + Math.hypot(line[2 * i] - line[2 * i - 2], line[2 * i + 1] - line[2 * i - 1]);
+	return along;
+}
+
 // The place `metres` along a road, as [x, y]. `road.along` has the metres to each point of `road.line`.
 function pointAt(road, metres) {
 	const along = road.along;
@@ -126,7 +133,7 @@ function isWithin(ring, x, y) {
 	return isIn;
 }
 
-// What a note is near: the closest of `things`, each { name, line, isGround, isTrail }. Within a park or another
+// What a note is near, as { thing, gap }: the closest of `things`, each { name, line, isGround, isTrail }. Within a park or another
 // ground, what is closer than WITHIN_GROUND stands for the note better than the ground does, and the last of the
 // grounds it is in better than those before it, as they come the largest first. A smaller ground within that one, as a
 // reservoir in its park, is a place of its own: only what is closer than WITHIN_SMALLER stands for a note on it better.
@@ -148,7 +155,7 @@ function nearestThing(things, x, y) {
 			best = thing;
 		}
 	}
-	return best;
+	return { thing: best, gap: least };
 }
 
 // "the Highland Park Reservoir", but "Highland Park". A name takes "the" when it says what kind of thing it is.
@@ -156,17 +163,23 @@ function withThe(name) {
 	return /\b(apartments|museum|passage|reservoir|trail|zoo)\b/i.test(name) && !/^the /i.test(name) ? "the " + name : name;
 }
 
-function noteWhere(note, grid, things) {
-	const thing = nearestThing(things, note.x, note.y);
-	return "square " + squareName(grid, note.x, note.y) + (thing ? ", near " + withThe(thing.name) : "");
+// The square of a note and what it is near. One of `streets`, the side streets that have a name, is named after that when
+// it is within WITHIN_STREET of the note and nearer than what the note is near.
+const WITHIN_STREET = 25;
+function noteWhere(note, grid, things, streets) {
+	const { thing, gap } = nearestThing(things, note.x, note.y);
+	const street = nearestThing(streets, note.x, note.y);
+	const near = thing ? [withThe(thing.name)] : [];
+	if (street.thing && street.gap <= WITHIN_STREET && street.gap < gap) near.push(street.thing.name);
+	return ["square " + squareName(grid, note.x, note.y), ...near.map((name) => "near " + name)].join(", ");
 }
 
 // All notes as plain text, for a message to the builder.
-function notesText(notes, when, grid, things) {
+function notesText(notes, when, grid, things, streets) {
 	const lines = ["Notes on the map of Pittsburgh. " + when];
 	for (const note of notes) {
 		const words = note.text.trim() === "" ? "(nothing written)" : note.text.trim().replace(/\r?\n/g, "\n   ");
-		lines.push(note.number + ". " + capital(noteWhere(note, grid, things)) + ": " + words);
+		lines.push(note.number + ". " + capital(noteWhere(note, grid, things, streets)) + ": " + words);
 	}
 	return lines.join("\n") + "\n";
 }
@@ -202,6 +215,36 @@ function boxesMeet(some, others) {
 	return some.some((a) => others.some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
 }
 
+// The room that names and marks have taken on the map, as boxes. Those near a place are found without going through the rest.
+const ROOM_CELL = 64;    // pixels
+const ROOM_MOST_CELLS = 400;    // that a box is filed under. One over more of them is looked at every time.
+class Room {
+	cells = new Map();
+	large = [];
+
+	cellsOf([left, top, right, bottom]) {
+		const [x1, y1, x2, y2] = [left, top, right, bottom].map((figure) => Math.floor(figure / ROOM_CELL));
+		if ((x2 - x1 + 1) * (y2 - y1 + 1) > ROOM_MOST_CELLS) return null;
+		const keys = [];
+		for (let x = x1; x <= x2; x++) {
+			for (let y = y1; y <= y2; y++) keys.push(x * 1e6 + y);
+		}
+		return keys;
+	}
+
+	take(boxes) {
+		for (const box of boxes) {
+			const keys = this.cellsOf(box);
+			if (!keys) this.large.push(box);
+			else for (const key of keys) (this.cells.get(key) || this.cells.set(key, []).get(key)).push(box);
+		}
+	}
+
+	isFree(boxes) {
+		return !boxesMeet(boxes, this.large) && boxes.every((box) => this.cellsOf(box).every((key) => !boxesMeet([box], this.cells.get(key) || [])));
+	}
+}
+
 // Every way to take one spot from each of `lists` so that no two of their boxes meet, first those that take the spots
 // nearest the front of their lists.
 function clearChoices(lists) {
@@ -235,10 +278,11 @@ function fitTogether(spots, most) {
 	return fit(spots) ? taken : null;
 }
 
-// Boxes that cover a line of text `width` by `height` about (x, y), turned by `angle`.
-function textBoxes(x, y, width, height, angle) {
+// Boxes that cover a line of text `width` by `height` about (x, y), turned by `angle`. With few of them along the line there
+// are notches between, where a corner of another name may stand. With `closeness` times as many there are next to none.
+function textBoxes(x, y, width, height, angle, closeness = 1) {
 	if (angle === 0) return [[x - width / 2, y - height / 2, x + width / 2, y + height / 2]];
-	const count = Math.max(1, Math.ceil(width / height));
+	const count = Math.max(1, Math.ceil((closeness * width) / height));
 	const boxes = [];
 	for (let i = 0; i < count; i++) {
 		const off = ((i + 0.5) / count - 0.5) * width;

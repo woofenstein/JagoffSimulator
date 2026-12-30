@@ -13,7 +13,7 @@ const picture = { key: "", x: 0, y: 0, now: newSheet(), next: newSheet(), timer:
 
 function pictureKey() {
 	const shownLayers = Object.keys(layers).filter((name) => name !== "notes" && layers[name]);
-	return [view.scale, canvas.width, canvas.height, shade && shade.complete, trip.start?.number, trip.end?.number, trip.by, ...shownLayers].join();
+	return [view.scale, canvas.width, canvas.height, shade && shade.complete, streetStrength(), trip.start?.number, trip.end?.number, trip.by, ...shownLayers].join();
 }
 
 function drawMap() {

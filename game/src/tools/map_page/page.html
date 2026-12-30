@@ -20,6 +20,7 @@
 		<div><dt>Fastest possible time (flat out)</dt><dd id="drive-least"></dd></div>
 	</dl>
 	<dl id="drive-limited" hidden></dl>
+	<p id="drive-streets" hidden>Times use main roads. A side street may be quicker.</p>
 	<button id="drive-clear" type="button" hidden>Clear this drive</button>
 </section>
 
@@ -83,10 +84,12 @@
 			<div id="layers">
 				<label><input type="checkbox" id="layer-areas" checked> Neighborhoods and suburbs</label>
 				<label><input type="checkbox" id="layer-roads" checked> Roads, bridges, tunnels, inclines</label>
+				<label id="switch-streets"><input type="checkbox" id="layer-streets" checked> Side streets</label>
+				<label id="switch-foot_ways"><input type="checkbox" id="layer-foot_ways" checked> City steps and park paths</label>
 				<label><input type="checkbox" id="layer-rivers" checked> Rivers</label>
 				<label><input type="checkbox" id="layer-places" checked> Places</label>
 				<label><input type="checkbox" id="layer-parks" checked> Parks and landmarks</label>
-				<label><input type="checkbox" id="layer-trails" checked> Bike trails</label>
+				<label><input type="checkbox" id="layer-trails" checked> Bike trails and their parking</label>
 				<label><input type="checkbox" id="layer-heights" checked> Hills, shaded</label>
 				<label><input type="checkbox" id="layer-contours" checked> Contour lines (zoom in to see them)</label>
 				<label><input type="checkbox" id="layer-grid" checked> Grid</label>
@@ -103,20 +106,26 @@
 				<li data-kind="main"><svg viewBox="0 0 44 18"><path class="k-main-edge" d="M1 9H43"/><path class="k-main" d="M1 9H43"/></svg>Main street</li>
 				<li data-kind="local"><svg viewBox="0 0 44 18"><path class="k-local-edge" d="M1 9H43"/><path class="k-local" d="M1 9H43"/></svg>Local street</li>
 				<li data-kind="steep"><svg viewBox="0 0 44 18"><path class="k-steep-edge" d="M1 9H43"/><path class="k-local" d="M1 9H43"/></svg>Famously steep street</li>
+				<li data-kind="street"><svg viewBox="0 0 44 18"><path class="k-street-edge" d="M1 9H43M14 1V17M30 1V17"/><path class="k-street" d="M1 9H43M14 1V17M30 1V17"/></svg>Side street. The drive times do not use it.</li>
+				<li data-kind="steps"><svg viewBox="0 0 44 18"><path class="k-steps" d="M5 9H39"/></svg>City steps, for walking</li>
+				<li data-kind="path"><svg viewBox="0 0 44 18"><path class="k-path" d="M3 11C14 4 28 15 41 7"/></svg>Park path, for walking and bikes</li>
 				<li data-kind="bridge"><svg viewBox="0 0 44 18"><path class="k-bridge-edge" d="M4 9H40"/><path class="k-bridge" d="M4 9H40"/></svg>Bridge</li>
 				<li data-kind="tunnel"><svg viewBox="0 0 44 18"><path class="k-tunnel" d="M5 9H39"/><path class="k-portal" d="M5 3V15M39 3V15"/></svg>Tunnel</li>
 				<li data-kind="incline"><svg viewBox="0 0 44 18"><path class="k-incline" d="M3 9H41"/><path class="k-incline-ties" d="M7 5V13M14 5V13M21 5V13M28 5V13M35 5V13"/></svg>Incline</li>
 				<li data-kind="trail"><svg viewBox="0 0 44 18"><path class="k-trail" d="M2 9H42"/></svg>Bike trail. Cars cannot use it.</li>
+				<li data-kind="trailhead"><svg viewBox="0 0 44 18"><path class="k-parking" d="M14 1H30V17H14Z"/><text class="k-parking-letter" x="22" y="14">P</text></svg>Parking where a bike trail starts</li>
 				<li data-kind="full"><svg viewBox="0 0 44 18"><path class="k-full" d="M2 2H42V16H2Z"/></svg>Neighborhood built in full</li>
 				<li data-kind="recognizable"><svg viewBox="0 0 44 18"><path class="k-recognizable" d="M2 2H42V16H2Z"/></svg>Neighborhood with less detail, still easy to recognize</li>
 				<li data-kind="suburb"><svg viewBox="0 0 44 18"><path class="k-suburb" d="M2 2H42V16H2Z"/></svg>Suburb</li>
-				<li data-kind="park"><svg viewBox="0 0 44 18"><path class="k-park" d="M2 2H42V16H2Z"/></svg>Park</li>
+				<li data-kind="park"><svg viewBox="0 0 44 18"><path class="k-park" d="M2 2H42V16H2Z"/></svg>Park: open ground</li>
+				<li data-kind="woods"><svg viewBox="0 0 44 18"><path class="k-woods" d="M2 2H42V16H2Z"/></svg>Park: woods</li>
 				<li data-kind="zoo"><svg viewBox="0 0 44 18"><path class="k-zoo" d="M2 2H42V16H2Z"/></svg>Zoo</li>
 				<li data-kind="cemetery"><svg viewBox="0 0 44 18"><path class="k-cemetery" d="M2 2H42V16H2Z"/></svg>Cemetery</li>
 				<li data-kind="basin"><svg viewBox="0 0 44 18"><path class="k-basin" d="M2 2H42V16H2Z"/></svg>Reservoir</li>
 				<li data-kind="stop"><svg viewBox="0 0 44 18"><circle class="k-stop" cx="22" cy="9" r="4.5"/></svg>Place a drive can start or end at. A click picks the nearest.</li>
 				<li data-kind="stranded"><svg viewBox="0 0 44 18"><circle class="k-stranded" cx="22" cy="9" r="4.5"/></svg>The same, but no road reaches it yet</li>
 				<li data-kind="footprint"><svg viewBox="0 0 44 18"><path class="k-footprint" d="M16 5H28V13H16Z"/></svg>Landmark building or monument</li>
+				<li data-kind="stadium"><svg viewBox="0 0 44 18"><path class="k-footprint" d="M12 4L30 1L32 14L14 17Z"/></svg>Stadium, at its size on the map</li>
 				<li data-kind="landmark"><svg viewBox="0 0 44 18"><path class="k-landmark" d="M22 4L27 9L22 14L17 9Z"/></svg>Other landmark</li>
 				<li><svg viewBox="0 0 44 18"><path class="k-route-edge" d="M1 9H43"/><path class="k-route" d="M1 9H43"/></svg>The drive you picked</li>
 				<li data-kind="contours"><svg viewBox="0 0 44 18"><path class="k-contour" d="M1 13C14 2 30 16 43 6"/></svg>Contour line, every 10 m (33 ft) of height, with a thicker one every 50 m (164 ft). Zoom in to see them.</li>

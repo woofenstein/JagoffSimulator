@@ -4,6 +4,7 @@
 // words after the file to run only the checks that have them in their names.
 
 import assert from "assert/strict";
+import fs from "fs";
 import { openPage } from "./stand_in.mjs";
 import { noteChecks } from "./try_notes.mjs";
 
@@ -92,19 +93,25 @@ function faultOfEnds(page) {
 	return gaps.every((gap) => gap >= 10 && gap <= 16) ? "" : `the names are ${gaps.map(Math.round).join(" and ")} pixels from their dots`;
 }
 
+// The first place of the map a drive can start at, and lines round it, given in metres from there and packed as the page has them.
+function aroundFirst(data) {
+	const at = data.places.find((place) => place.is_stop).at;
+	const pack = (points) => {
+		const units = points.map((point) => point.map((figure, i) => Math.round((at[i] + figure) / data.unit)));
+		return units.flatMap(([x, y], i) => (i ? [x - units[i - 1][0], y - units[i - 1][1]] : [x, y]));
+	};
+	return { at, pack, rectangle: (left, top, right, bottom) => pack([[left, top], [right, top], [right, bottom], [left, bottom], [left, top]]) };
+}
+
 // Puts one of every ground, a landmark and a trail with a bridge on the map, round its first place, whatever the map
 // has of its own. One more trail is nowhere straight enough for its name to run along it. Two of the parks and two of
 // the streets have one name and lie side by side, and the reservoir and the zoo are in the park.
 const NEW_NAMES = { park: "Try <b>Park</b> & Co", basin: "Try Reservoir", zoo: "The Try Zoo", cemetery: "Try Cemetery", twins: "Try Commons",
 	landmark: "Try <i>Tower</i>", trail: "Try Trail", bridge: "Try Trail Bridge", winding: "Try Winding Trail", lanes: "Try Lanes" };
 function addOneOfEach(data) {
-	const [cx, cy] = data.places.find((place) => place.is_stop).at;
-	const pack = (points) => {
-		const units = points.map(([x, y]) => [Math.round((cx + x) / data.unit), Math.round((cy + y) / data.unit)]);
-		return units.flatMap(([x, y], i) => (i ? [x - units[i - 1][0], y - units[i - 1][1]] : [x, y]));
-	};
+	const { at: [cx, cy], pack, rectangle } = aroundFirst(data);
 	const ground = (kind, name, left, top, right, bottom) => ({ kind, name, at: [cx + (left + right) / 2, cy + (top + bottom) / 2],
-		rings: [pack([[left, top], [right, top], [right, bottom], [left, bottom], [left, top]])] });
+		rings: [rectangle(left, top, right, bottom)], open: kind === "park" ? [rectangle(left, top, right, bottom)] : [], has_woods: false });
 	const road = (kind, name, points, spans = []) => {
 		const along = points.map((_, i) => points.slice(1, i + 1).reduce((sum, [x, y], k) => sum + Math.hypot(x - points[k][0], y - points[k][1]), 0));
 		const steps = along.map((metres, i) => Math.round((metres - (i ? along[i - 1] : 0)) / data.unit));
@@ -113,11 +120,27 @@ function addOneOfEach(data) {
 	data.grounds.push(ground("park", NEW_NAMES.park, 100, 50, 900, 650), ground("cemetery", NEW_NAMES.cemetery, -700, 50, -100, 450),
 		ground("park", NEW_NAMES.twins, -400, -300, -200, -100), ground("park", NEW_NAMES.twins, -190, -300, -20, -100),
 		ground("basin", NEW_NAMES.basin, 400, 100, 600, 200), ground("zoo", NEW_NAMES.zoo, 650, 450, 800, 600));
-	data.landmarks.push({ name: NEW_NAMES.landmark, at: [cx + 300, cy - 200], footprint: [40, 20] });
+	data.landmarks.push({ name: NEW_NAMES.landmark, kind: "building", at: [cx + 300, cy - 200], footprint: [40, 20], bearing: 90 });
 	data.roads.push(road("trail", NEW_NAMES.trail, [[-900, 700], [0, 720], [300, 720], [1200, 700]], [{ kind: "bridge", name: NEW_NAMES.bridge, from: 9000, to: 12000 }]),
 		road("trail", NEW_NAMES.winding, Array.from({ length: 26 }, (_, i) => [-600 + 60 * i, 900 + 50 * (i % 2)])),
 		road("local", NEW_NAMES.lanes, [[-650, 300], [-150, 300]]), road("local", NEW_NAMES.lanes, [[-650, 360], [-150, 360]]));
 }
+
+// Puts a side street with a name and one without, a flight of steps, a park path, a stadium that lies aslant, a trailhead,
+// and a park of woods on the map, clear of what addOneOfEach() puts there. The woods have a patch of open ground with
+// woods inside it, which run the other way round.
+const STREET_NAMES = { street: "Try Side Street", steps: "Try Steps Way", stadium: "Try Stadium", trailhead: "Try trailhead", woods: "Try Woods" };
+function addStreets(data) {
+	const { at: [cx, cy], pack, rectangle } = aroundFirst(data);
+	data.streets.push({ kind: "local", name: STREET_NAMES.street, line: pack([[-650, -450], [-150, -450]]) }, { kind: "local", line: pack([[-400, -450], [-400, -600]]) },
+		{ kind: "steps", name: STREET_NAMES.steps, line: pack([[-150, -450], [-150, -340]]) }, { kind: "path", line: pack([[-100, -500], [0, -560], [120, -520]]) });
+	data.landmarks.push({ name: STREET_NAMES.stadium, kind: "stadium", at: [cx + 500, cy - 500], footprint: [110, 85], bearing: 30 },
+		{ name: STREET_NAMES.trailhead, kind: "trailhead", at: [cx + 250, cy - 450], footprint: [30, 20], bearing: 37 });
+	data.grounds.push({ kind: "park", name: STREET_NAMES.woods, at: [cx + 900, cy - 380], rings: [rectangle(700, -700, 1100, -350)], has_woods: true,
+		open: [rectangle(800, -650, 1000, -450), pack([[880, -570], [880, -530], [920, -530], [920, -570], [880, -570]])] });
+}
+const addAll = (data) => { addOneOfEach(data); addStreets(data); };
+const withoutStreets = (data) => Object.assign(data, { streets: [] });
 
 // The middle of that map's first place, moved by so many metres.
 const besideFirst = (page, x, y) => page.run("stops[0].at").map((figure, i) => figure + [x, y][i]);
@@ -147,6 +170,52 @@ function drawnNow(page) {
 	const list = page.counts.list;
 	page.counts.list = null;
 	return list;
+}
+
+// Whether a fill covers a place of the map, given in the metres its path is in.
+function covers({ path, rule }, x, y) {
+	let crossed = 0;
+	let turns = 0;
+	let first = null;
+	let last = null;
+	const edge = ([x1, y1], [x2, y2]) => {
+		if (y1 > y === y2 > y || x >= x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)) return;
+		crossed += 1;
+		turns += y2 > y1 ? 1 : -1;
+	};
+	for (const [kind, ...at] of path.steps) {
+		if (kind === "move") first = at;
+		else edge(last, kind === "close" ? first : at);
+		last = kind === "close" ? first : at;
+	}
+	return rule === "evenodd" ? crossed % 2 === 1 : turns !== 0;
+}
+
+// The names that switching these layers on takes from the map or moves, in every window, with the panel open and folded,
+// from any distance and with each listed drive. Those of `off` are off all the while.
+function namesLostTo(toggled, change, off = []) {
+	const lost = new Set();
+	const set = (names, isOn) => names.map((name) => `layers.${name} = ${isOn};`).join(" ");
+	for (const [width, height, isTouch] of [...WINDOWS, [375, 812, true]]) {
+		for (const isFolded of [false, true]) {
+			const page = openPage(file, { width, height, isTouch: Boolean(isTouch), change });
+			if (isFolded !== page.elements["panel-body"].hidden) page.press("panel-fold");
+			const names = () => page.run("labelsNow().map(({ lines, font, x, y, angle }) => JSON.stringify([lines, font, x, y, angle]))");
+			page.run(set(off, false));
+			for (const drive of [null, ...page.elements["targets-list"].children]) {
+				if (drive) drive.children[0].fire("click");
+				page.press("zoom-all");
+				for (const times of drive ? [1, 4] : [0.7, 1, 1.3, 1.8, 2.5, 4, 8, 20, 50]) {
+					page.run(`view.scale = Math.min(wholeScale() * ${times}, CLOSEST)`);
+					const shown = new Set(names());
+					page.run(set(toggled, false));
+					for (const name of names()) if (!shown.has(name)) lost.add(`${width} by ${height}, ${say(page)}, ${times} times: ${name}`);
+					page.run(set(toggled, true));
+				}
+			}
+		}
+	}
+	return [...lost].slice(0, 10);
 }
 
 const checks = {
@@ -248,7 +317,8 @@ const checks = {
 			page.draw();
 			return page.counts.points + " " + page.counts.marks;
 		};
-		const has = { parks: page.data.grounds.length + page.data.landmarks.length > 0, trails: page.data.roads.some((road) => road.kind === "trail") };
+		const has = { parks: page.data.grounds.length + page.data.landmarks.length > 0, trails: page.data.roads.some((road) => road.kind === "trail"),
+			streets: page.data.streets.some(({ kind }) => kind === "local"), foot_ways: page.data.streets.some(({ kind }) => kind !== "local") };
 		for (const box of Object.values(page.elements).filter((element) => element.id.startsWith("layer-"))) {
 			if (has[box.id.replace("layer-", "")] === false) continue;    // the next check tries it
 			const before = drawn();
@@ -357,7 +427,7 @@ const checks = {
 	"the name of a landmark at the edge of the map stays on the map": () => {
 		const page = openPage(file, { change: (data) => {
 			const [left, top, right, bottom] = data.box;
-			data.landmarks.push(...[[left, top], [right, top], [left, bottom], [right, bottom]].map((at, i) => ({ name: "Try Corner Number " + i, at, footprint: [10, 10] })));
+			data.landmarks.push(...[[left, top], [right, top], [left, bottom], [right, bottom]].map((at, i) => ({ name: "Try Corner Number " + i, kind: "building", at, footprint: [10, 10], bearing: 90 })));
 			for (const { at } of data.landmarks.slice(-4)) [0, 1].forEach((k) => { at[k] += at[k] === data.box[k] ? 20 : -20; });
 		} });
 		let shown = 0;
@@ -372,28 +442,11 @@ const checks = {
 		assert(shown > 0);
 	},
 	"parks, landmarks and trails take no name from the map, and move none": () => {
-		const lost = new Set();
-		for (const change of [null, addOneOfEach]) {
-			for (const [width, height, isTouch] of [...WINDOWS, [375, 812, true]]) {
-				for (const isFolded of [false, true]) {
-					const page = openPage(file, { width, height, isTouch: Boolean(isTouch), change });
-					if (isFolded !== page.elements["panel-body"].hidden) page.press("panel-fold");
-					const names = () => page.run("labelsNow().map(({ lines, font, x, y, angle }) => JSON.stringify([lines, font, x, y, angle]))");
-					for (const drive of [null, ...page.elements["targets-list"].children]) {
-						if (drive) drive.children[0].fire("click");
-						page.press("zoom-all");
-						for (const times of drive ? [1] : [0.7, 1, 1.3, 1.8, 2.5, 4, 8, 20, 50]) {
-							page.run(`view.scale = Math.min(wholeScale() * ${times}, CLOSEST)`);
-							const shown = new Set(names());
-							page.run("layers.parks = layers.trails = false");
-							for (const name of names()) if (!shown.has(name)) lost.add(`${width} by ${height}, ${say(page)}, ${times} times: ${name}`);
-							page.run("layers.parks = layers.trails = true");
-						}
-					}
-				}
-			}
-		}
-		assert.deepEqual([...lost].slice(0, 10), []);
+		// Those of side streets come after them, and may take what room they leave.
+		for (const change of [null, addAll]) assert.deepEqual(namesLostTo(["parks", "trails"], change, ["streets", "foot_ways"]), []);
+	},
+	"side streets, steps and paths take no name from the map, and move none": () => {
+		for (const change of [null, addAll]) assert.deepEqual(namesLostTo(["streets", "foot_ways"], change), []);
 	},
 	"a click on a park, a landmark or a trail starts a drive at the nearest place, as anywhere": () => {
 		for (const at of [[500, 150], [-400, 250], [300, -200], [-500, 709], [150, 720]]) {
@@ -408,6 +461,7 @@ const checks = {
 	"a note on or beside a park, a landmark or a trail says so": () => {
 		const page = openPage(file, { change: (data) => {
 			data.places = data.places.filter((place) => place.is_stop).slice(0, 1);    // so that no other place is nearer
+			withoutStreets(data);
 			data.targets = [];
 			data.roads = data.roads.filter((road) => road.kind !== "trail");
 			data.grounds = [];
@@ -423,6 +477,7 @@ const checks = {
 	"a trail stands for a note only within 60 m of it": () => {
 		const page = openPage(file, { change: (data) => {
 			data.places = data.places.filter((place) => place.is_stop).slice(0, 1);
+			withoutStreets(data);
 			data.targets = [];
 			data.roads = data.roads.filter((road) => road.kind !== "trail");
 			addOneOfEach(data);
@@ -439,6 +494,7 @@ const checks = {
 		const entrance = "Try Entrance";
 		const page = openPage(file, { change: (data) => {
 			data.places = data.places.filter((place) => place.is_stop).slice(0, 1);
+			withoutStreets(data);
 			data.targets = [];
 			data.grounds = [];
 			data.landmarks = [];
@@ -451,12 +507,194 @@ const checks = {
 		assertNotesSayWhere(page, wanted);
 	},
 	"the legend explains the marks that are on the map, and no others": () => {
-		const kinds = ["park", "zoo", "cemetery", "basin", "footprint", "trail"];
+		const kinds = ["park", "woods", "zoo", "cemetery", "basin", "footprint", "stadium", "trail", "trailhead"];
 		const shownIn = (page) => page.legend.filter((item) => kinds.includes(item.dataset.kind) && !item.hidden).map((item) => item.dataset.kind).sort();
-		assert.deepEqual(shownIn(openPage(file, { change: addOneOfEach })), [...kinds].sort());
+		assert.deepEqual(shownIn(openPage(file, { change: addAll })), [...kinds].sort());
 		const none = openPage(file, { change: (data) => Object.assign(data, { grounds: [], landmarks: [] }) });
 		assert.deepEqual(shownIn(none), none.data.roads.some((road) => road.kind === "trail") ? ["trail"] : []);
 	},
+	"side streets lie under every road, faint on the whole map and at full strength two presses in": () => {
+		for (const [width, height, isTouch] of [...WINDOWS, [375, 812, true]]) {
+			const page = openPage(file, { width, height, isTouch: Boolean(isTouch), change: addAll });
+			const [edge, ...ofRoads] = page.run('["street", ...new Set(carRoads.map(({ kind }) => kind))].map((kind) => colors[KINDS[kind].edge])');
+			const strengths = () => [...new Set(drawnNow(page).filter(({ words }) => words.startsWith("stroke " + edge)).map(({ alpha }) => alpha))];
+			for (const isFolded of [false, true]) {
+				if (isFolded !== page.elements["panel-body"].hidden) page.press("panel-fold");
+				page.press("zoom-all");
+				const at = `at ${width} by ${height}, the panel ${isFolded ? "folded" : "open"}`;
+				assert.deepEqual(strengths(), [page.run("FAINT")], at);
+				const words = drawnNow(page).map((piece) => piece.words);
+				const firstRoad = words.findIndex((text) => ofRoads.some((ink) => text.startsWith("stroke " + ink)));
+				assert(words.findLastIndex((text) => text.startsWith("stroke " + edge)) < firstRoad, "under the roads " + at);
+				// Folding the panel can make the whole map larger, and so what is faint: one press in, the picture is drawn anew.
+				const now = () => page.run("[wholeScale(), pictureKey()]");
+				page.press("zoom-in");
+				const [whole, key] = now();
+				page.press("panel-fold");
+				assert.equal(now()[1] !== key, now()[0] !== whole, "drawn anew " + at);
+				page.press("panel-fold");
+				page.press("zoom-all");
+				page.run("centerOn(...stops[0].at, view.scale)");
+				page.press("zoom-in");
+				const [once] = strengths();
+				assert(once > page.run("FAINT") && once < 1, `${once} ${at}`);
+				page.press("zoom-in");
+				strengths().forEach((alpha) => assert(alpha > 0.999, `${alpha} ${at}`));
+			}
+		}
+	},
+	"no side street, steps or path outside the window is drawn": () => {
+		const page = openPage(file, { change: addAll });
+		const inks = page.run("[colors[KINDS.street.edge], colors.steps, colors.path]");
+		for (const scale of [0.2, 0.6, 2]) {
+			page.look(...besideFirst(page, -300, -450), scale);
+			const drawn = drawnNow(page).filter(({ words }) => inks.some((ink) => words.split(" ")[1] === ink)).length;
+			const [[left, top], [right, bottom]] = page.run("[toWorld(-12, -12), toWorld(size.width + 12, size.height + 12)]");
+			const near = page.run("streets").filter(({ line }) => {
+				const [xs, ys] = [0, 1].map((k) => Array.from(line).filter((_, i) => i % 2 === k));
+				return Math.min(...xs) < right && Math.max(...xs) > left && Math.min(...ys) < bottom && Math.max(...ys) > top;
+			});
+			assert(drawn > 0 && drawn <= near.reduce((sum, { line }) => sum + line.length / 2 - 1, 0), `${drawn} at ${scale}`);
+		}
+	},
+	"side streets, steps and paths go with their own switches, and so do their names and their lines in the legend": () => {
+		const page = openPage(file, { change: addAll });
+		page.look(...besideFirst(page, -300, -450), 1.2);
+		const inks = page.run('({ street: "stroke " + colors[KINDS.street.edge], steps: "dashed " + colors.steps, path: "dashed " + colors.path })');
+		const drawn = () => Object.keys(inks).filter((kind) => drawnNow(page).some(({ words }) => words.startsWith(inks[kind])));
+		const inLegend = () => page.legend.filter((item) => item.dataset.kind in inks && !item.hidden).map((item) => item.dataset.kind).sort();
+		const named = () => ["street", "steps"].filter((kind) => isNamed(labelsOf(page), STREET_NAMES[kind]));
+		const all = { drawn: drawn(), inLegend: inLegend(), named: named() };
+		assert.deepEqual(all, { drawn: ["street", "steps", "path"], inLegend: ["path", "steps", "street"], named: ["street", "steps"] });
+		setLayers(page, ["streets"], false);
+		assert.deepEqual({ drawn: drawn(), inLegend: inLegend(), named: named() }, { drawn: ["steps", "path"], inLegend: ["path", "steps"], named: ["steps"] });
+		setLayers(page, ["streets"], true);
+		setLayers(page, ["foot_ways"], false);
+		assert.deepEqual({ drawn: drawn(), inLegend: inLegend(), named: named() }, { drawn: ["street"], inLegend: ["street"], named: ["street"] });
+		setLayers(page, ["foot_ways"], true);
+		assert.deepEqual({ drawn: drawn(), inLegend: inLegend(), named: named() }, all);
+	},
+	"side streets are named only when zoomed in": () => {
+		for (const [width, height] of WINDOWS) {
+			const page = openPage(file, { width, height, change: addAll });
+			const inks = () => page.run("labelsNow()").filter(({ lines }) => page.run("streets").some(({ name }) => name && name === lines.join(" "))).map(({ ink }) => ink);
+			for (const scale of [page.run("wholeScale()"), 0.12, 0.19]) {
+				if (scale > page.run("STREET_NAMES_FROM")) continue;    // the whole of a small map
+				page.run(`view.scale = ${scale}`);
+				assert(!inks().includes("quiet"), `${scale} at ${width} by ${height}`);
+			}
+			page.run("view.scale = 0.5");
+			assert(inks().includes("quiet"), `at ${width} by ${height}`);
+		}
+	},
+	"a map with no side streets says nothing of them, and has no switch for them": () => {
+		const shownOf = (page) => ["switch-streets", "switch-foot_ways", "drive-streets"].filter((id) => !page.elements[id].hidden);
+		const inLegend = (page) => page.legend.filter((item) => ["street", "steps", "path"].includes(item.dataset.kind) && !item.hidden).length;
+		const without = openPage(file, { change: withoutStreets });
+		assert.deepEqual([shownOf(without), inLegend(without)], [[], 0]);
+		const withAll = openPage(file, { change: addAll });
+		assert.deepEqual([shownOf(withAll), inLegend(withAll)], [["switch-streets", "switch-foot_ways", "drive-streets"], 3]);
+		setLayers(withAll, ["streets"], false);
+		assert(!withAll.elements["drive-streets"].hidden, "the times leave the side streets out, shown or not");
+		const [i, j] = pairOf(withAll, true);
+		clickStop(withAll, i);
+		clickStop(withAll, j);
+		assert(!withAll.elements["drive-streets"].hidden);
+	},
+	"a click on a side street, steps or a path starts a drive at the nearest place, as anywhere": () => {
+		for (const at of [[-500, -450], [-400, -550], [-150, -400], [0, -560]]) {
+			const page = openPage(file, { change: addStreets });
+			const [x, y] = besideFirst(page, ...at);
+			page.look(x, y, 0.5);
+			page.click(...page.run(`toScreen(${x}, ${y})`));
+			assert.equal(say(page), "From " + page.run(`nearestOf(stops, ${x}, ${y}).name`));
+		}
+	},
+	"a note adds a side street that has a name, within 25 m and nearer than all else, while its switch is on": () => {
+		const page = openPage(file, { change: (data) => {
+			data.places = data.places.filter((place) => place.is_stop).slice(0, 1);
+			Object.assign(data, { targets: [], roads: [], grounds: [], landmarks: [], streets: [] });
+			addStreets(data);
+			const { at: [cx, cy], pack } = aroundFirst(data);
+			data.streets.push({ kind: "local", name: "Try Park Drive", line: pack([[720, -400], [1080, -400]]) });
+			data.landmarks.push({ name: "Try Shed", kind: "building", at: [cx - 600, cy - 440], footprint: [10, 10], bearing: 90 });
+		} });
+		const first = page.data.places[0].name;
+		const wanted = [[[-300, -426], `Try trailhead, near ${STREET_NAMES.street}`], [[-300, -424], first], [[-400, -580], first], [[-600, -444], "Try Shed"],
+			[[-140, -350], `${first}, near ${STREET_NAMES.steps}`], [[0, -560], "Try trailhead"], [[900, -390], `${STREET_NAMES.woods}, near Try Park Drive`], [[900, -370], STREET_NAMES.woods]];
+		// The one place, the shed, the trailhead and the stadium are all that a note can be near but for the woods and the streets.
+		const near = ([x, y]) => page.run(`nearestThing(namedThings, ${besideFirst(page, x, y)}).thing.name`);
+		wanted.forEach((entry) => { entry[1] = entry[1].replace(/^(Try trailhead|.*?)(?=, near |$)/, near(entry[0])); });
+		assertNotesSayWhere(page, wanted);
+		const places = () => page.elements["notes-list"].children.map((item) => item.children[0].children[2].textContent);
+		const before = places();
+		assert.equal(before.filter((where) => where.includes(", near Try Side Street") || where.includes(", near Try Steps Way") || where.includes(", near Try Park Drive")).length, 3);
+		setLayers(page, ["streets"], false);
+		assert.deepEqual(places(), before.map((where) => where.replace(/, near Try (Side Street|Park Drive)/, "")));
+		setLayers(page, ["streets"], true);
+		setLayers(page, ["foot_ways"], false);
+		assert.deepEqual(places(), before.map((where) => where.replace(", near Try Steps Way", "")));
+		setLayers(page, ["foot_ways"], true);
+		assert.deepEqual(places(), before);
+	},
+	"woods are a deeper green than the open ground inside them, and woods inside that are woods": () => {
+		const page = openPage(file, { change: addStreets });
+		page.look(...besideFirst(page, 900, -525), 0.8);
+		const [woods, open] = ["woods", "park"].map((name) => drawnNow(page).filter(({ words, path }) => path && words.startsWith("fill " + page.run(`colors["${name}"]`))));
+		const at = (fills, x, y) => fills.some((fill) => covers(fill, ...besideFirst(page, x, y)));
+		for (const [x, y, isOpen] of [[750, -400, false], [840, -600, true], [900, -550, false]]) {
+			assert.deepEqual([at(woods, x, y), at(open, x, y)], [!isOpen, isOpen], `${x}, ${y}`);
+		}
+		const light = (name) => page.run(`colors["${name}"]`).slice(1).match(/../g).reduce((sum, part) => sum + parseInt(part, 16), 0);
+		assert(light("woods") < light("park"));
+	},
+	"a park has no mark of a place besides": () => {
+		const page = openPage(file);
+		const names = page.data.grounds.map(({ name }) => name);
+		assert.deepEqual(page.data.places.filter(({ name, is_stop }) => !is_stop && names.includes(name)), []);
+	},
+	"a stadium lies as it is built, and is named before any other landmark": () => {
+		const page = openPage(file, { change: (data) => {
+			addAll(data);
+			const stadium = data.landmarks.find(({ name }) => name === STREET_NAMES.stadium);
+			data.landmarks.unshift({ name: "Try Kiosk", kind: "building", at: [stadium.at[0] + 5, stadium.at[1]], footprint: [10, 10], bearing: 90 });
+		} });
+		page.look(...besideFirst(page, 500, -500), 1);
+		const [mx, my] = page.run(`toScreen(${besideFirst(page, 500, -500)})`);
+		// Its length runs 30 degrees east of north: 55 m each way along that, and 42.5 m across it.
+		const [along, across] = [[Math.sin(Math.PI / 6), -Math.cos(Math.PI / 6)], [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)]];
+		const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [0, 1].map((k) => [mx, my][k] + a * 55 * along[k] + b * 42.5 * across[k]));
+		const drawn = drawnNow(page).filter(({ words }) => words.startsWith("fill " + page.run("colors.landmark"))).map(({ words }) => words.split(" ")[2].split(",").map(Number));
+		assert(drawn.some((figures) => corners.every(([x, y]) => figures.some((_, i) => i % 2 === 0 && Math.hypot(figures[i] - x, figures[i + 1] - y) < 0.2))), `${corners} in ${drawn}`);
+		let alone = 0;
+		for (let scale = page.run("wholeScale()"); scale < 4; scale *= 1.07) {
+			page.run(`view.scale = ${scale}`);
+			const labels = labelsOf(page);
+			const [stadium, kiosk] = [STREET_NAMES.stadium, "Try Kiosk"].map((name) => isNamed(labels, name));
+			assert(stadium || !kiosk, `at ${scale}`);
+			alone += stadium && !kiosk;
+		}
+		assert(alone > 0);
+	},
+	"each trailhead has a P, which goes with the trails and not with the landmarks": () => {
+		const page = openPage(file, { change: addStreets });
+		const count = page.data.landmarks.filter(({ kind }) => kind === "trailhead").length;
+		const signs = () => drawnNow(page).filter(({ words }) => words.startsWith("words P ")).length;
+		for (const scale of [page.run("wholeScale()"), 2]) {
+			page.look(...besideFirst(page, 250, -450), scale);
+			assert(signs() >= 1 && signs() <= count);
+			if (scale !== 2) assert.equal(signs(), count);
+			setLayers(page, ["parks"], false);
+			assert(signs() >= 1);
+			setLayers(page, ["parks", "trails"], true);
+			setLayers(page, ["trails"], false);
+			assert.equal(signs(), 0);
+			assert(!isNamed(labelsOf(page), STREET_NAMES.trailhead));
+			setLayers(page, ["trails"], true);
+		}
+		assert(isNamed(labelsOf(page), STREET_NAMES.trailhead));
+	},
+	"the page is 6 MB at the most": () => assert(fs.statSync(file).size <= 6e6),
 	"the panel folds on the way to a narrow window, and not again": () => {
 		const page = openPage(file);
 		const isOpen = () => !page.elements["panel-body"].hidden;
@@ -482,7 +720,7 @@ const checks = {
 		const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 		for (const [width, height, dots] of [[700, 420, 1], [700, 420, 1.5], [390, 600, 3]]) {
 			for (const scale of [0.06, 0.13, 0.22, 0.9]) {
-				const page = openPage(file, { width, height, dots, change: addOneOfEach });
+				const page = openPage(file, { width, height, dots, change: addAll });
 				const isPlaced = (slack) => {
 					const [x, y] = page.run("[view.x, view.y]").map((figure) => figure * scale * dots);
 					const where = page.elements.map.getContext().where;
@@ -611,7 +849,7 @@ const checks = {
 	"from any distance no name runs into another, none is too small, and full neighborhoods stand out": () => {
 		const drive = pairOf(openPage(file), true);
 		for (const hasDrive of [false, true]) {
-			const page = openPage(file, { change: addOneOfEach });
+			const page = openPage(file, { change: addAll });
 			if (hasDrive) drive.forEach((i) => clickStop(page, i));
 			const wanted = hasDrive ? [] : neededNames(page);
 			const whole = page.run("wholeScale()");

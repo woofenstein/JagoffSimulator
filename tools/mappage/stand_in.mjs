@@ -147,7 +147,11 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 		},
 		"panel-head": () => [0, 0, window.innerWidth, 170],
 		note: () => [8, 30, isNarrow() ? window.innerWidth - 16 : 300, elements["note-warning"]?.hidden === false ? 330 : 260],
-		drive: () => [40, 36, isNarrow() ? window.innerWidth - 42 : 300, 120],
+		// As tall as a browser makes it with the line about side streets, and with a listed drive on it.
+		drive: () => {
+			const isShown = elements["drive-times"]?.hidden === false;
+			return isNarrow() ? [34, 30, window.innerWidth - 42, isShown ? 220 : 63] : [40, 36, 300, isShown ? 283 : 88];
+		},
 		tools: () => [40, window.innerHeight - 98, 298, 36],
 	};
 	const document = {
@@ -297,8 +301,8 @@ class Path2D {
 const letterWidth = (letter) => (/[ijl1I.,' ()-]/.test(letter) ? 0.36 : /[mwMW]/.test(letter) ? 0.95 : 0.65);
 
 // `points` and `marks` are the points of lines, and the strokes, fills and words, handed to any canvas. While
-// `list` is an array it takes each piece drawn, as {box, words}, the box in the canvas's own dots. The words of a line
-// in dashes say so.
+// `list` is an array it takes each piece drawn, as {box, words, alpha}, the box in the canvas's own dots. The words of a
+// line in dashes say so. A fill also has its `path` as it was given, and the `rule` it was filled by.
 function newCounts() {
 	return { points: 0, marks: 0, list: null };
 }
@@ -320,11 +324,11 @@ function makeContext(canvas, counts) {
 		if (figures.some((figure) => typeof figure === "number" && !Number.isFinite(figure))) throw new Error("not a number on the canvas");
 	};
 	const letterSize = () => Number(context.font.match(/(\d+)px/)[1]);
-	const list = (points, more, words) => {
+	const list = (points, more, words, extra = {}) => {
 		const xs = points.map((point) => point[0]);
 		const ys = points.map((point) => point[1]);
 		counts.list.push({ box: [Math.min(...xs) - more, Math.min(...ys) - more, Math.max(...xs) + more, Math.max(...ys) + more],
-			words: words + " " + points.flat().map((figure) => figure.toFixed(1)).join() });
+			words: words + " " + points.flat().map((figure) => figure.toFixed(1)).join(), alpha: context.globalAlpha, ...extra });
 	};
 	// A browser goes on with the last color when it is given a word that is none.
 	const inkOf = (isStroke) => {
@@ -332,7 +336,7 @@ function makeContext(canvas, counts) {
 		if (!/^(#|rgb)/.test(ink)) throw new Error(`drawn without a color: ${ink}`);
 		return ink;
 	};
-	const mark = (drawn, isStroke) => {
+	const mark = (drawn, isStroke, rule) => {
 		const ink = inkOf(isStroke);
 		counts.marks += 1;
 		counts.points += drawn.steps.length;
@@ -340,7 +344,7 @@ function makeContext(canvas, counts) {
 		if (!counts.list) return;
 		if (!isStroke) {
 			const points = drawn.steps.filter((step) => step.length > 2).map((step) => place(...step.slice(-2)));
-			if (points.length) list(points, 0, "fill " + ink);
+			if (points.length) list(points, 0, "fill " + ink, { path: drawn, rule });
 			return;
 		}
 		let last = null;
@@ -412,7 +416,7 @@ function makeContext(canvas, counts) {
 			part = [left, top, right - left, bottom - top];
 			if (part.some((figure) => !Number.isInteger(figure))) throw new Error("a part that ends between two dots");
 		},
-		fill: (drawn) => mark(drawn instanceof Path2D ? drawn : path, false),
+		fill: (drawn, rule = "nonzero") => mark(drawn instanceof Path2D ? drawn : path, false, rule),
 		stroke: (drawn) => mark(drawn ?? path, true),
 		fillRect(...box) {
 			const drawn = new Path2D();
