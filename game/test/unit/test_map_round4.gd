@@ -828,7 +828,15 @@ func test_south_negley_bates_and_beechwood_go_on_to_the_next_road() -> void:
 	# South Bouquet Street is a road now, and no pin beside it; Aylesboro Avenue's pin is still laid, up to the road
 	for street in _built.streets.streets:
 		assert_false(String(street.id).contains("south-bouquet"), "%s is laid as a pin" % street.id)
-	assert_eq(_streets_of(&"pin:squirrel-hill-north-aylesboro-avenue").size(), 1, "streets that Aylesboro Avenue's pin is laid as")
+	# Aylesboro Avenue is as long as it was when all of it was the pin: the pin from its west end up to the road, and
+	# the road on to Shady Avenue. A pin is laid in one piece, so a road to Murray Avenue alone would leave a hole.
+	var pin := _street_of(&"pin:squirrel-hill-north-aylesboro-avenue")
+	var road := _built_road_of(_built, &"aylesboro_ave")
+	if pin != null:
+		assert_almost_eq(pin.line[0].distance_to(Vector2(2413.9, 103.7)), 0.0, 1.0, "metres from where the pin began before to where it begins")
+		assert_lt(pin.line[pin.line.size() - 1].distance_to(road.line[0]), 0.5, "metres from the pin's east end to the road's west end")
+		assert_almost_eq(road.line[road.line.size() - 1].distance_to(Vector2(2672.8, 59.1)), 0.0, 1.0, "metres from where the pin ended before to where the road ends")
+		assert_almost_eq(MapGeo.polyline_length(pin.line) + road.length(), 264.0, 3.0, "metres of Aylesboro Avenue, which were 264")
 
 # --- Task 4: one more way onto the trail ---
 

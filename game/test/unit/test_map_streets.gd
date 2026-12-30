@@ -1854,16 +1854,16 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1321
-const SIDE_METRES := 268010.9
-const SIDE_JOINS := 2735
+const SIDE_STREETS := 1318
+const SIDE_METRES := 267670.9
+const SIDE_JOINS := 2725
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
-## Renewed for round 4's dead ends: South Bouquet Street and 196 m of Aylesboro Avenue are roads, and Beechwood Boulevard
-## goes on 109 m to Greenfield Avenue, so the streets of Oakland, Squirrel Hill and Greenfield are laid around them, and
-## those of the areas laid after them (the Hill District, Hazelwood, Point Breeze, Glen Hazel) follow.
-const SIDE_HASH := "866d50a2f85de23539a00e9b4ea42c33e0b21487fe82b379d969ab83b1114488"
+## Renewed for round 4's dead ends: South Bouquet Street and Aylesboro Avenue from South Negley to Shady Avenue are
+## roads, and Beechwood Boulevard goes on 109 m to Greenfield Avenue, so the streets of Oakland, Squirrel Hill and
+## Greenfield are laid around them, and those of the areas laid after them (the Hill District, Hazelwood, Glen Hazel) follow.
+const SIDE_HASH := "1486c2b18ab95adfe8a327292a10d4c12a428a26f3c27ab21d60c247a2a4d4eb"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():

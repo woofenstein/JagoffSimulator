@@ -687,7 +687,15 @@ const BY_HAND_OVER: Dictionary = {
 	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and a corner in Harmar and one in Springdale township, so that a car can hold them: the owner's round 3 note 3
 }
 
-## A road's source begins with the row its line is taken from, a road's, a cemetery lane's or a pinned street's, and its line is that
+## The roads whose line is a pinned street's of the reference and no road's row, each with why it has no row.
+const ON_PINS: Dictionary = {
+	# The Census has a second line of this name east of Shady Avenue, 33 m off the first one's end, and every box that
+	# a road's row is cut out by holds both, so no row can be made of the one.
+	&"aylesboro_ave": "two lines of its name that do not join",
+}
+
+## A road's source begins with the row its line is taken from, a road's or a cemetery lane's (or a pinned street's, for the
+## roads of ON_PINS), and its line is that
 ## row's, or another row's that the source names. What was drawn by hand is said in metres, no more than that is off
 ## the rows, and it is no more than BY_HAND_MOST_M but for the roads of BY_HAND_OVER.
 func test_every_road_names_its_reference_line() -> void:
@@ -695,6 +703,7 @@ func test_every_road_names_its_reference_line() -> void:
 		return
 	assert_gt(_built.data.roads.size(), 60, "roads")
 	var row := RegEx.create_from_string("(road|lane|pin):[a-z0-9-]+")
+	var on_pins := 0
 	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
 	var by_hand_roads := 0
 	var by_hand_streets := 0
@@ -725,8 +734,9 @@ func test_every_road_names_its_reference_line() -> void:
 			paths += 1
 			_assert_is_a_path_from_a_trail_to_a_street(road)
 			continue
-		assert_true((source.begins_with("road:") or source.begins_with("lane:") or source.begins_with("pin:")) and not lines.is_empty(),
-			"%s: its source begins with a road, a lane or a pinned street of the reference: %s" % [road["id"], source])
+		on_pins += int(road["id"] in ON_PINS)
+		assert_true((source.begins_with("road:") or source.begins_with("lane:") or (road["id"] in ON_PINS and source.begins_with("pin:"))) and not lines.is_empty(),
+			"%s: its source begins with a road or a lane of the reference, or a pinned street for a road of ON_PINS: %s" % [road["id"], source])
 		var allowed := 0.0
 		for found in by_hand.search_all(source):
 			allowed += found.get_string(1).to_float()
@@ -746,6 +756,7 @@ func test_every_road_names_its_reference_line() -> void:
 	assert_eq(by_hand_trails, HAND_TRAILS.size(), "trails of the list of those drawn by hand along a bank that are in the map")
 	assert_eq(paths, 9, "paths from a trail to a street: four to a trailhead, four more, and round 4's from Carson Street")
 	assert_eq(by_hand_over, BY_HAND_OVER.size(), "roads of the list of those with more by hand than others that are in the map")
+	assert_eq(on_pins, ON_PINS.size(), "roads of the list of those on a pinned street's line that are in the map")
 
 func test_every_live_check_passes_or_is_a_listed_exception() -> void:
 	if not _is_loaded():
