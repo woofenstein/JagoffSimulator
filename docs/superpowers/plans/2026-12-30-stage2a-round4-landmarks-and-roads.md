@@ -1,0 +1,160 @@
+# Stage 2a, Round 4: The Owner's Notes, Landmarks and the Last Road Repairs — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Put the owner's round 3 notes on the map, give every neighborhood something to know it by, repair the roads that stop short or lie on each other, and end with the round 4 drawing.
+
+**Architecture:** Notes, bridges and landmarks are entries of the map file. The side-street layer stays as it is, apart from a way to keep one street the owner asked for, more city steps, and a file the game reads in place of laying the layer anew.
+
+**Tech Stack:** Godot 4.7.2 (GDScript, statically typed, headless), GUT 9.7.1, Python 3.10 standard library, bash, node for `try_page.mjs`.
+
+**Spec:** `docs/superpowers/specs/2026-12-26-stage2a-flat-map-design.md` (its "Calls made for round 4" bind here). The owner's words: `docs/stage2a-markup.md`, Round 3.
+
+## Global Constraints
+
+- The Global Constraints of `docs/superpowers/plans/2026-12-29-stage2a-round3-side-streets.md` bind, with the changes below. Rulings: `docs/stage2a-round3-decisions.md`. Where they and this plan disagree, this plan wins.
+- **Light load, until the owner says the PC is fixed:** `bash tools/test.sh --jobs 2`; one Godot, map build or browser at a time; one helper at a time.
+- **Download:** only the one file named in Task 6, and only with the owner's yes.
+- **Pushing** `stage2a-flat-map` is allowed after the history scan is clean. The repository is public. Nothing is merged into `main`.
+- Nothing is placed from memory. A `source` says what a thing was placed by; a hand placement for a note begins `hand: the owner's round 3 note N`.
+- The 12 listed drives keep their times to 0.001 s in Tasks 1, 2, 3 and 5. In Task 4 each may move by 3 s at most and stays inside its limits; Highland Park by main streets (231.541 s, limit 231.6 s) does not rise.
+- No real brand, team, institution or modern person appears in a name, an id, a `source` or the page.
+- Tasks 1 to 5 all move streets. After each: the paths of all four parks keep 90 % of their metres (Riverview 2,746, Frick 4,523, Schenley 1,895, Highland Park 1,438), and Esplen and Regent Square stay filled (0.75 or more; today 0.758 and 0.754).
+- The pages of rounds 1 to 3 are not touched.
+
+## Review Focus
+
+1. A bridge or joined-up road becomes a shortcut and an approved drive time moves. (Tasks 3 and 4)
+2. A car at the far end of Route 28 has no way to turn round. (Task 2)
+3. The bridge deck follows the ground down into the hollow, or the paths below are cut by it. (Task 3)
+4. A landmark stands in a road, a river or another landmark, or its name hides a street's. (Tasks 6 and 8)
+5. The layer's file is out of date after an edit to the map file, and nobody notices. (Task 7)
+
+## Files
+
+| Path | Change |
+|---|---|
+| `tools/mapref/road_list.json`, `extract.py`, `tests/`, `game/data/map/reference/` | Heberton for Sheridan; rows for the bridges and Route 28's exits; `places.json` (Task 6) |
+| `game/data/map/{map,roads,areas,heights,landmarks}.json`, `game/data/names.json` | The entries |
+| `game/src/map/map_data.gd`, `map_street_making.gd`, `map_foot_ways.gd` | `keep_beside`; more steps |
+| `game/src/map/map_street_heights.gd`, `map_street_file.gd` | New (Task 7) |
+| `game/src/map/map_road_checks.gd`, `map_place_checks.gd`, `map_street_checks.gd` | New checks |
+| `game/src/tools/map_page_data.gd`, `map_page/*` | Draw landmarks |
+| `game/test/unit/test_map_round4.gd` | New |
+| `docs/map/round-04/` | The drawing and its change list |
+
+---
+
+### Task 1: Notes 1 and 2, Jackson Street and Heberton Street
+
+**Facts.** Jackson's Census line turns north at [40.470013, -79.913186] and ends at [40.475145, -79.911947], 25 m (game) from Lake Drive. It is cut today because it lies 24 to 29 m from Stanton Avenue. Heberton runs 1,054 m real from Stanton Avenue [40.468581, -79.916948] to [40.477648, -79.913638] in the park, 46 m real from the east end of Bunkerhill Street's row [40.477967, -79.913987].
+
+**Produces:** an area's `streets` may hold `keep_beside: {pin id: reason}`: that pin is not cut for running beside another street or road. It still may not lie within 15 m of one.
+
+- [ ] **Step 1, tests first** (`test_map_round4.gd`): Jackson Street is one street from its west end to Lake Drive, with at least 95 % of its line laid; a car drives Jackson from Negley's side to the park. There is a Heberton Street and no Sheridan Avenue. Heberton climbs 20 m or more from Stanton Avenue to its top, and its steepest 40 m is 14 % or more and under 25 %. A car drives Stanton > Heberton > Bunkerhill Street > North Highland Avenue. An unknown pin or empty reason in `keep_beside` is an error.
+- [ ] **Step 2:** swap Heberton for Sheridan in `road_list.json`; run the extractor; every other row byte-identical.
+- [ ] **Step 3:** `keep_beside`; Jackson's entry; its end carried by hand to `lake_dr`. `bunkerhill_st` carried on east by its row, then by hand (46 m real) to Heberton's end.
+- [ ] **Step 4:** checks, commit.
+
+### Task 2: Note 3, Route 28 up the Allegheny
+
+**Facts, from a trial on a copy in memory.** The row reaches the county line. Carried on to the Tarentum Bridge [40.602449, -79.766874] it is 4.5 km longer in the game, 168 s at the parkway's speed: about 351 s from Downtown. Steepest 8.0 %, its cap. No part is in water. The map's box grows by 350 m to the north. Two findings: a cut of 11.0 m at (5211, -4034), where 10 m is allowed, and 7,467 m from the Point, where `FARTHEST_M` is 7,000.
+
+- [ ] **Step 1, tests first:** the road runs unbroken from Downtown to anchor `route_28_north_end`; a listed drive `downtown_centre > route_28_north_end`, 240 to 360 s; a car that reaches the end gets back to Downtown without turning on the parkway; so does one that leaves at Harmar.
+- [ ] **Step 2:** carry `route_28` on to the end the owner chose. `FARTHEST_M` 7,600 for Tarentum (the grid itself reaches 8,000); unchanged for a nearer end. A height edit for the cut, with its reason.
+- [ ] **Step 3, exits:** at Harmar to a stretch of Freeport Road, and at the end to a short street with a loop. Rows from the Census file; each exit is an `interchange` join. No new suburb: the land between is wooded hills.
+- [ ] **Step 4:** no bend of the new part under 75 m (Task 4's rule). Checks, commit.
+
+### Task 3: The Panther Hollow Bridge
+
+**Facts.** The Census files the bridge as Wilmot Rd: from [40.435104, -79.947264], where it meets the Boulevard of the Allies, to [40.438748, -79.946353] on Schenley Drive. In the game the ground is at 33 m at both ends and 19 m in the hollow.
+
+- [ ] **Step 1, tests first:** a car drives from Forbes Avenue by Schenley Drive over the bridge to the Boulevard of the Allies, and from there to Panther Hollow Road. The deck is 10 m or more over the lowest ground beneath it and no steeper than 8 %. A path in the hollow passes under and does not join it.
+- [ ] **Step 2:** row `road:wilmot-rd`; road `panther_hollow_bridge`, "Panther Hollow Bridge", kind `local`, with a `bridge` span between the hollow's edges and joins to `blvd_of_the_allies`. Schenley's drives join it as they join any road.
+- [ ] **Step 3:** the same for the Schenley Bridge, by Schenley Drive's western row, only if its deck clears the hollow by 8 m; if not, leave it and say so.
+- [ ] **Step 4:** the 12 drives compared, checks, commit.
+
+### Task 4: Roads that stop short, lie on each other or turn too sharply
+
+**Facts.** Real ends: South Negley Avenue at Aylesboro Avenue; Bates Street runs on as South Bouquet Street to Forbes Avenue; Beechwood Boulevard at the Greenfield Bridge. Pairs of car roads less than 12 m apart for over 60 m: Parkway East and Second Avenue 540 m, Boulevard of the Allies and Second Avenue 240 m, Boulevard of the Allies and Forbes Avenue 160 m, Parkway East and William Penn Highway 120 m, California Avenue and Ohio River Boulevard 120 m, Route 28 and East Ohio Street 80 m, Forbes Avenue and Beechwood Boulevard 70 m. Tightest bends: Parkway East 25.5 m, Crosstown 37.8 m, Parkway West 43.0 m, Parkway North 64.0 m.
+
+- [ ] **Step 1, dead ends:** each of the three goes on by Census rows to the next road of the map: South Negley by Aylesboro Avenue to Murray Avenue, or to Forbes if that is nearer; Bates by South Bouquet to Forbes (it stops being a pin); Beechwood over the Greenfield Bridge into Schenley Park. Test: neither end of any road of kind `main` or `boulevard` is a dead end, but those listed by id with a reason.
+- [ ] **Step 2, room:** new check `roads_apart`: no two car roads within 12 m of each other's line for more than 60 m, away from a shared junction. Move the lesser road by hand, 40 m (game) at most, keeping it on its own side. A pair with no room goes in `exceptions` with its metres and reason. The GASP Trail beside the parkway on the Mon Wharf stays: it is settled in 3D.
+- [ ] **Step 3, bends:** new check `bends`: a parkway's tightest bend is 75 m or more. That is 26.8² / 9.81 = 73 m, what the Stage 1 car's tire grip of 1.0 holds at the parkway's speed. Ease by moving points 30 m at most. A bend that cannot be eased is listed with the speed it can be taken at.
+- [ ] **Step 4:** the 12 drives compared, checks, commit after each step.
+
+### Task 5: More city steps
+
+The owner: "City steps use your judgment to create an engaging environment." Seventeen flights today, three in the South Side Slopes.
+
+- [ ] **Step 1, tests first:** 40 flights or more on the map. South Side Slopes 8 or more; Troy Hill, Fineview, Polish Hill, Beechview, Mount Washington and Spring Hill 3 or more each where the ground allows. Each flight joins two streets or a street and a path, at its foot and its head. Half or more are worth taking: the way round by street is at least three times as long.
+- [ ] **Step 2:** real flights first, by name. Then made ones, picked by how much way they save, not by where they fit first. `MADE_IN_AREA` gives way to a number for each area in `areas.json` (`streets.steps`).
+- [ ] **Step 3:** the count for each area in the report; checks, commit.
+
+### Task 6: A landmark for every neighborhood
+
+**Input:** `downloads/mapref/wikidata_places/wikidata_places.csv`, one Wikidata query: id, name, kind and place of everything it lists between 40.31, -80.25 and 40.62, -79.70. About 2,700 rows, under 3 MB, public domain. Without the owner's yes, a landmark is placed by the crossing of two Census streets instead.
+
+- [ ] **Step 1, reference:** `places.json` holds only the rows used, as `{"id": "wd:Q…", "at": [lat, lon]}`. The real name is not stored.
+- [ ] **Step 2, tests first:** every area has a landmark, a ground or a station inside it or within 60 m of it, and each of the 14 full neighborhoods has a landmark of its own. New check `landmarks_each` says which has none. Each is dry, 6 m clear of every road and side street, and clear of every other. Each label is a real place name, a plain description, or an entry of `names.json`.
+- [ ] **Step 3:** the entries of the table below. Kinds `tower`, `church`, `hall`, `works`, `overlook`, `monument`, `mall` join those there are; each has a footprint of about half the real size, a rough height and a bearing. Side streets are kept out of a footprint.
+- [ ] **Step 4:** a row whose place cannot be found gets the plain stand-in of the last row, and is listed for the owner.
+
+**The landmarks. The owner may swap any.** Existing ones stay. New parody names are candidates.
+
+| Neighborhood | Landmark |
+|---|---|
+| Downtown | Bony Melon tower; UPayMC tower; the Glass Castle; the old courthouse; the fountain at the Point |
+| Strip District | The produce terminal |
+| North Shore | The two stadiums (there) |
+| South Side Flats | The old brewery clock |
+| Oakland | University of Picksburg tower; "Dinosaurs N'at Museum" |
+| Lawrenceville | Allegheny Cemetery (there); the soldier statue where Butler meets Penn |
+| Squirrel Hill | The clock at Forbes and Murray; Carnegie Melon |
+| Shadyside | The stone church with the square tower |
+| Bloomfield | The hospital |
+| East Liberty | The great stone church |
+| Mount Washington, Duquesne Heights | The Grandview overlook; the incline stations (there) |
+| Mexican War Streets | "The Box Spring Factory", the museum of odd rooms |
+| Deutschtown | The old priory |
+| Highland Park | The Yinzoo and the reservoir (there); the park's entry garden |
+| Hill District, Uptown | The old jazz theater; "Wet Paint Arena", the hockey arena |
+| Station Square | The old railroad station |
+| Polish Hill, Troy Hill | The green-domed church; the chapel of relics |
+| Garfield, Friendship | The glassblowers' studio; Friendship Park |
+| Greenfield, Hazelwood | The church in the Run; the long mill shell |
+| Beechview | Canton Avenue, the steepest street in the city: a pinned street with a sign at its foot |
+| Point Breeze, Homewood | The industrialist's mansion; the big library |
+| Allegheny West, Allegheny Center | The Ridge Avenue mansions; the apartments and museum (there) |
+| Manchester and Chateau | "Lose Rivers Casino" |
+| South Side Slopes, West End | The church on the slope; the West End overlook |
+| Brookline, Carrick | The cannon on the Boulevard; the hilltop cemetery |
+| Perry North, Perry South | Riverview Park (there) and its observatory; Uniondale Cemetery |
+| Allentown, Beltzhoover | Grandview Park; McKinley Park |
+| Sheraden, Marshall-Shadeland | Sheraden Park; Highwood Cemetery |
+| Regent Square, Squirrel Hill's edge | Frick Park (there) |
+| Dormont, Mt. Lebanon | The big swimming pool; the stone church on Washington Road |
+| Homestead, West Mifflin | The row of mill smokestacks; "Kennywouldn't" |
+| Millvale, Sharpsburg, Aspinwall | The church with the murals; the riverside church; the waterworks |
+| Monroeville, McKnight Road, Robinson | "The Monroeville Maul"; a mall each |
+| Mt. Oliver (borough) | The clock tower on Brownsville Road |
+| All the rest | A plain stand-in on the main street: a fire hall, a school, a water tank or a corner church |
+
+### Task 7: The side streets in a file, and the layer tidied
+
+- [ ] **Step 1:** heights, blocks and nodes move from `map_street_making.gd` to `map_street_heights.gd`; one method for the pieces of a road that are on the ground. No street moves: the layer is the same to the last digit.
+- [ ] **Step 2:** rule and test: no side street lies lower than the lowest road by the water (about 70 do today).
+- [ ] **Step 3:** `MapStreetFile.save(streets, path)` and `load(path) -> MapStreets`; `bash tools/map.sh lay` writes `game/data/map/streets.json`. It holds a hash of the map file, the reference and the layer's code. `MapBuild` reads the file; when the hash does not match, `check` fails with "the side streets are out of date: run tools/map.sh lay".
+- [ ] **Step 4, tests:** save and load give back the same layer; one changed point in `roads.json` makes the check fail; reading takes under 2 s. Street ids do not depend on a count: laying after a change to one area leaves the ids of areas that it does not touch.
+- [ ] **Step 5:** the layer's own rules in `tools/map.sh check`. Checks, commit.
+
+### Task 8: The page draws them
+
+- [ ] **Step 1:** landmarks have a sign for each kind and a name, shown from the zoom at which side streets are named; full neighborhoods' landmarks from one zoom earlier. No name covers a main road's name. The drives list gains Route 28's end.
+- [ ] **Step 2:** `try_page.mjs` holds all it held, and finds each kind of landmark. Panning is no slower than round 3's by more than 10 %. Commit.
+
+### Task 9: The round 4 drawing (controller)
+
+- [ ] Full suite, `check --round 1` to `4`, the page tried by hand in a browser, at note places first.
+- [ ] `docs/map/round-04/map.html` and `changes.md`; the log of notes; `docs/stage2a-round4-decisions.md`; the record 2b needs (§11), marked as waiting for the owner's approval of the map.
+- [ ] Whole-branch review, one fix wave, one re-review. Scan, push, hand over.
