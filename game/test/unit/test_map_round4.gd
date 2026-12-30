@@ -868,11 +868,11 @@ func test_carson_street_has_a_way_onto_the_trail_where_the_two_are_level() -> vo
 
 # --- Task 4: roads keep apart ---
 
-## The pairs of roads that lay on each other at the end of round 3, each as [the road that gave way, the other], and
-## the road that was moved first. Second Avenue has the river in its way for 107 m, and there the parkway was moved.
-## Wherever California Avenue is moved, the side streets of Brighton Heights are laid anew and Riverview Park loses
-## its paths, so the boulevard was moved. Forbes Avenue gives way to no road, and the Boulevard of the Allies has Fifth
-## Avenue on its other side there, 25 m from Forbes: that pair is the one listed exception.
+## The pairs of roads that lay on each other at the end of round 3 and were moved apart, each as [the road that was
+## moved, the other]. Second Avenue has the river in its way for 107 m, and there the parkway was moved. Wherever
+## California Avenue is moved, the side streets of Brighton Heights are laid anew and Riverview Park loses its paths,
+## so the boulevard was moved. Forbes Avenue gives way to no road, and the Boulevard of the Allies has Fifth Avenue on
+## its other side there, 25 m from Forbes: that pair is the one listed exception.
 const MOVED_APART: Array[Array] = [
 	[&"second_ave", &"blvd_of_the_allies"], [&"second_ave", &"parkway_east"], [&"parkway_east", &"second_ave"],
 	[&"ohio_river_blvd", &"california_ave"]]
@@ -925,6 +925,7 @@ func test_a_road_moved_off_another_stays_within_40_m_of_its_row_and_out_of_the_r
 			farthest = maxf(farthest, MapGeo.distance_to_polyline(at, row))
 			if not road.in_span(MapStreets.metres_on(road.line, at)):
 				wettest = maxf(wettest, MapRoadChecks.out_from_shore(_built, at))
+		# The least of them is Ohio River Boulevard, three of whose points were moved, by 7 m at most.
 		assert_gt(farthest, 3.0, "%s: metres that it was moved off its row" % id)
 		assert_lte(farthest, MOVED_MOST_M, "%s: metres that it lies off its row at most" % id)
 		assert_eq(wettest, 0.0, "%s: metres that it lies out in a river" % id)
@@ -949,6 +950,8 @@ func test_a_road_moved_off_another_keeps_its_own_side_of_it() -> void:
 			var other_m := other.nearest_m(at, 0.0, other.length())
 			var heading := other.at(minf(other_m + 1.0, other.length())) - other.at(maxf(other_m - 1.0, 0.0))
 			assert_eq(signf(heading.cross(at - other.at(other_m))), sides[name][4], "%s at %.0f m: the side of the other road that it is on" % [name, along])
+			# The rule allows two roads to run nearer than APART_M for 60 m: Ohio River Boulevard still runs 10 m from
+			# California Avenue for 28 m, between two of the points that were moved.
 			assert_gte(at.distance_to(other.at(other_m)), MapRoadChecks.APART_M - 2.5, "%s at %.0f m: metres from the other road" % [name, along])
 			along += 20.0
 
