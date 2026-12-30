@@ -14,10 +14,10 @@ directory, out of version control and out of the game. Treat every file as untru
 | `neighborhoods` | `neighborhoods.geojson` | https://data.wprdc.org/dataset/neighborhoods2 (GeoJSON resource) | 1092656 | `4d0d660f59c0fc2507d7ec99fe4a3bd47a6fd5e3da2036794ea6e1d7cf8c1f0a` |
 | `wikidata` | `wikidata_crossings.json` | https://query.wikidata.org/sparql, the query below | 421319 | `17dff79ac3af59f7185e10af4c56ae0ca5cc243d230b7a4da62744bde208bb99` |
 | `wikidata_places` | `wikidata_places.csv` | https://query.wikidata.org/sparql, the second query below | 384358 | `f81917e054be1c244cab157767db35f7e67fbb974c95dd4b9d01b85d9e7c375b` |
-| `city_pools` | `city_pools.geojson` | https://data.wprdc.org/, the city's file of its pools (the address of the file itself is not on record) | 44870 | `3407690de396d34379e6ffefe6f63997b9742e0409e8535baa69b80f553aff38` |
-| `city_courts` | `city_courts.geojson` | https://data.wprdc.org/, the city's file of its courts (the address of the file itself is not on record) | 315355 | `922b2cd51eb27b5d26cffc32d76caeb2bde05e44e23ed1206aeaad748c0bfa4a` |
-| `city_facilities` | `city_facilities.geojson` | https://data.wprdc.org/, the city's file of its buildings (the address of the file itself is not on record) | 731375 | `85c5528260bdbfcdc962f68368f30eebdf30d3dffb6492768d327d3057237f11` |
-| `aerial_highland_park` | `lake_drive.jpg` | aerial imagery of the U.S. Geological Survey, cut to west -79.9150, east -79.9080, south 40.4730, north 40.4850 | 378913 | `48f75f90c1cbbd2f195ed9150a2daa4f373268fbc034a46c817a3144a64e03cc` |
+| `city_pools` | `city_pools.geojson` | https://data.wprdc.org/dataset/f7067c4e-0c1e-420c-8c31-f62769fcd29a/resource/77288f26-54a1-4c0c-bc59-7873b1109e76/download/pools_img.geojson (the city's file of its pools) | 44870 | `3407690de396d34379e6ffefe6f63997b9742e0409e8535baa69b80f553aff38` |
+| `city_courts` | `city_courts.geojson` | https://data.wprdc.org/dataset/8da92664-22a4-42b8-adae-1950048d70aa/resource/96d327a8-fb12-4174-a30d-7ec9a9920237/download/courts_img.geojson (the city's file of its courts) | 315355 | `922b2cd51eb27b5d26cffc32d76caeb2bde05e44e23ed1206aeaad748c0bfa4a` |
+| `city_facilities` | `city_facilities.geojson` | https://data.wprdc.org/dataset/e33e12d9-1268-45ed-ae47-ae3a76dcc0aa/resource/fd532423-b0ec-4028-98ff-5d414c47e01a/download/facilities_img.geojson (the city's file of its buildings) | 731375 | `85c5528260bdbfcdc962f68368f30eebdf30d3dffb6492768d327d3057237f11` |
+| `aerial_highland_park` | `lake_drive.jpg` | https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/export?bbox=-79.9150,40.4730,-79.9080,40.4850&bboxSR=4326&imageSR=3857&size=980,1600&format=jpg&f=image | 378913 | `48f75f90c1cbbd2f195ed9150a2daa4f373268fbc034a46c817a3144a64e03cc` |
 
 Each Census archive unpacks beside itself to `.shp`, `.shx`, `.dbf`, `.prj`, `.cpg` and two
 `.xml` files. Each height tile unpacks to a 25,934,402-byte `.hgt` (3601 x 3601 samples,
