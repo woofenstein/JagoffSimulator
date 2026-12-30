@@ -84,6 +84,7 @@
 {"id":"pin:hazelwood-glenwood-avenue","of":"nb:Hazelwood","name":"Glenwood Avenue","kind":"street","line":[[40.410933,-79.94074],[40.409422,-79.940174],[40.406828,-79.939808],[40.404379,-79.939171],[40.402631,-79.937766],[40.401008,-79.939412]]},
 {"id":"pin:beechview-crane-avenue","of":"nb:Beechview","name":"Crane Avenue","kind":"street","line":[[40.416972,-80.015523],[40.416805,-80.017544],[40.41708,-80.019778],[40.41691,-80.024076],[40.417321,-80.02691],[40.417068,-80.029265],[40.416743,-80.029638],[40.415986,-80.029764],[40.415979,-80.030022]]},
 {"id":"pin:beechview-sebring-avenue","of":"nb:Beechview","name":"Sebring Avenue","kind":"street","line":[[40.411926,-80.011439],[40.412628,-80.015232],[40.413256,-80.016165],[40.412924,-80.026666]]},
+{"id":"pin:beechview-canton-avenue","of":"nb:Beechview","name":"Canton Avenue","kind":"street","line":[[40.411088,-80.030148],[40.409091,-80.030014]]},
 {"id":"pin:point-breeze-reynolds-street","of":"nb:Point Breeze","name":"Reynolds Street","kind":"street","line":[[40.452996,-79.915167],[40.450609,-79.914629],[40.449724,-79.913006],[40.445237,-79.899555]]},
 {"id":"pin:point-breeze-south-dallas-avenue","of":"nb:Point Breeze","name":"South Dallas Avenue","kind":"street","line":[[40.451487,-79.908192],[40.446696,-79.91165],[40.437915,-79.913096]]},
 {"id":"pin:point-breeze-north-thomas-street","of":"nb:Point Breeze North","name":"Thomas Street","kind":"street","line":[[40.453222,-79.906933],[40.450409,-79.898559],[40.450621,-79.898415],[40.449598,-79.896229],[40.448477,-79.892678]]},

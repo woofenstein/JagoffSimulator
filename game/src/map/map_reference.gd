@@ -6,8 +6,8 @@ extends RefCounted
 ## The arrays handed out are the table's own: do not change them.
 
 const FILES: Array[String] = ["neighborhoods", "municipalities", "landmarks", "points", "roads", "water"]
-## A table may do without these. They come after FILES, whose places the last two name.
-const OPTIONAL_FILES: Array[String] = ["lanes", "patterns", "pins"]
+## A table may do without these. They come after FILES, whose places the patterns and the pins name.
+const OPTIONAL_FILES: Array[String] = ["lanes", "patterns", "pins", "places"]
 const PIN_KINDS: Array[String] = ["street", "steps", "drive"]
 const MICRO := 1000000.0
 
@@ -117,7 +117,7 @@ func farthest_place() -> Dictionary:
 			out = {"id": id, "metres": metres}
 	return out
 
-## The centroid of a neighborhood, municipality or landmark, or the place of a crossing.
+## The centroid of a neighborhood, municipality or landmark, or the place of a crossing or of a thing of places.json.
 func real(id: StringName) -> Vector2:
 	if not _points_real.has(id):
 		push_error("MapReference.real: no position for %s (unknown, or project() not called)" % id)
@@ -254,7 +254,7 @@ func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 		errors.append("%s: the id is used twice" % where)
 		return
 	_ids[id] = true
-	if file == "points":
+	if file == "points" or file == "places":
 		_take_point(item, "at", id, where)
 	elif file == "roads" or file == "lanes":
 		_lines[id] = _flat(item.get("line"), 2, where + ": line")

@@ -2,12 +2,13 @@
 
     python -I tools/mapref/extract.py --downloads downloads/mapref --out game/data/map/reference
 
-Reads the eight downloads listed in SOURCES.md and road_list.json, and writes the small table of
+Reads the nine downloads listed in SOURCES.md and road_list.json, and writes the small table of
 real positions and heights that the map is placed from. Every name in the table is the source's
-own, but for those of pins.json, which are written out in full words. Coordinates are written as
+own, but for those of pins.json, which are written out in full words, and places.json has none. Coordinates are written as
 [lat, lon]; inside this file points are (lon, lat), as geom and shapefile have them.
 """
 import argparse
+import csv
 import heapq
 import json
 import math
@@ -946,6 +947,35 @@ def points(downloads: str, crossings: list, lines: dict) -> list:
     return items
 
 
+def places(downloads: str, listed: list, rings: dict) -> list:
+    """The listed things of the file of places: for each its id and where it is, and nothing else, as many a name
+    there is one that the game does not use. A row that is not of the kind listed for it, or not in the
+    neighborhood or municipality listed, whose outlines are in `rings` by id, is some other thing and raises. So does
+    one that the file puts in several places, unless the entry says which of them is `at`."""
+    found = {}
+    with open(os.path.join(downloads, "wikidata_places", "wikidata_places.csv"), encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            place = re.fullmatch(r"Point\((\S+) (\S+)\)", row["c"])
+            found.setdefault(row["item"].rsplit("/", 1)[1], []).append(
+                (row["kindLabel"], (float(place[1]), float(place[2]))))
+    items = []
+    for entry in listed:
+        label = f"{entry['wd']} ({entry['for']})"
+        rows = found.get(entry["wd"], [])
+        spots = {spot for _, spot in rows}
+        if "at" in entry:
+            spots &= {(entry["at"][1], entry["at"][0])}
+        if len(spots) != 1:
+            raise ValueError(f"{label}: expected one place, found {sorted({spot for _, spot in rows})}")
+        if entry["kind"] not in [kind for kind, _ in rows]:
+            raise ValueError(f"{label}: it is no {entry['kind']}, but {sorted(kind for kind, _ in rows)}")
+        (lon, lat), = spots
+        if not any(_inside((lon, lat), ring) for ring in rings[entry["in"]]):
+            raise ValueError(f"{label}: [{lat}, {lon}] is not in {entry['in']}")
+        items.append({"id": "wd:" + entry["wd"], "at": [round(lat, 6), round(lon, 6)]})
+    return items
+
+
 def landmarks(downloads: str, listed: list) -> tuple[list, dict]:
     """(items, each outline unsimplified by id) of the named area landmarks of the county: the
     largest ring filed under each name. One listed as {"name", "slug"} has its id from the slug.
@@ -1027,6 +1057,7 @@ def main() -> int:
     point_items = points(args.downloads, listed["crossings"], lines)
     landmark_items, grounds = landmarks(args.downloads, listed["landmarks"])
     landmark_items += basins(args.downloads, listed["basins"])
+    landmark_items += landmarks(args.downloads, listed["grounds"])[0]
     lane_items = lanes(unnamed_streets(args.downloads), grounds, listed["lanes"])
     hoods = neighborhood_rings(args.downloads)
     hood_items = neighborhoods(hoods)
@@ -1042,6 +1073,7 @@ def main() -> int:
     pin_items = pins(street_rows, city, listed["pins"], "street")
     pin_items += pins(street_rows, {ground: [ring] for ground, ring in grounds.items()}, listed["drives"], "drive")
     pin_items += steps(street_rows, city)
+    place_items = places(args.downloads, listed["places"], {**city, **town_rings})
 
     covered = [p for item in hood_items + town_items + landmark_items for p in item["outline"]]
     covered += [p for item in hood_items + town_items for ring in item.get("more", []) for p in ring]
@@ -1058,6 +1090,7 @@ def main() -> int:
     _write(args.out, "lanes.json", lane_items, SOURCES["census"])
     _write(args.out, "points.json", point_items, SOURCES["wikidata"])
     _write(args.out, "landmarks.json", landmark_items, SOURCES["census"])
+    _write(args.out, "places.json", place_items, SOURCES["wikidata"])
     _write(args.out, "patterns.json", pattern_items, SOURCES["census"])
     _write(args.out, "pins.json", pin_items, SOURCES["census"])
     with open(os.path.join(args.out, "heights.json"), "w", encoding="utf-8", newline="\n") as f:
@@ -1071,8 +1104,8 @@ def main() -> int:
     for name, count in (("neighborhoods.json", len(hood_items)), ("municipalities.json", len(town_items)),
                         ("water.json", len(river_items)), ("roads.json", len(road_items)),
                         ("lanes.json", len(lane_items)), ("points.json", len(point_items)),
-                        ("landmarks.json", len(landmark_items)), ("patterns.json", len(pattern_items)),
-                        ("pins.json", len(pin_items)),
+                        ("landmarks.json", len(landmark_items)), ("places.json", len(place_items)),
+                        ("patterns.json", len(pattern_items)), ("pins.json", len(pin_items)),
                         ("heights.json", 1), ("heights.bin", about["cols"] * about["rows"])):
         size = os.path.getsize(os.path.join(args.out, name))
         total += size

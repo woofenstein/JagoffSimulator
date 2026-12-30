@@ -13,6 +13,7 @@ directory, out of version control and out of the game. Treat every file as untru
 | `hgt_n40w081` | `N40W081.hgt.gz` | https://s3.amazonaws.com/elevation-tiles-prod/skadi/N40/N40W081.hgt.gz | 9713469 | `4e9f032eb95b456fbfe1ef77558b08821bd14046979ba9f7dcb2d066e9611844` |
 | `neighborhoods` | `neighborhoods.geojson` | https://data.wprdc.org/dataset/neighborhoods2 (GeoJSON resource) | 1092656 | `4d0d660f59c0fc2507d7ec99fe4a3bd47a6fd5e3da2036794ea6e1d7cf8c1f0a` |
 | `wikidata` | `wikidata_crossings.json` | https://query.wikidata.org/sparql, the query below | 421319 | `17dff79ac3af59f7185e10af4c56ae0ca5cc243d230b7a4da62744bde208bb99` |
+| `wikidata_places` | `wikidata_places.csv` | https://query.wikidata.org/sparql, fetched 2026-12-30 | 384358 | `f81917e054be1c244cab157767db35f7e67fbb974c95dd4b9d01b85d9e7c375b` |
 
 Each Census archive unpacks beside itself to `.shp`, `.shx`, `.dbf`, `.prj`, `.cpg` and two
 `.xml` files. Each height tile unpacks to a 25,934,402-byte `.hgt` (3601 x 3601 samples,
@@ -57,3 +58,10 @@ SELECT ?item ?itemLabel ?kind ?kindLabel ?coord ?length WHERE {
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
 }
 ```
+
+## The Wikidata file of places
+
+Fetched on 2026-12-30 with the owner's yes, for the landmarks of round 4: the id, the name, the kind and the
+place of everything Wikidata lists between 40.31, -80.25 and 40.62, -79.70, one row for each kind a thing is
+filed under. 3,620 rows. `places.json` takes the ids and places of the rows listed in `road_list.json` under
+`places` and none of the names, as many of them are ones that the game does not use.

@@ -16,6 +16,8 @@ DOWNLOADS = os.path.join(ROOT, "downloads", "mapref")
 TABLE = os.path.join(ROOT, "game", "data", "map", "reference")
 ROAD_LIST = os.path.join(os.path.dirname(HERE), "road_list.json")
 AREAS = os.path.join(ROOT, "game", "data", "map", "areas.json")
+LANDMARKS = os.path.join(ROOT, "game", "data", "map", "landmarks.json")
+GROUNDS = os.path.join(ROOT, "game", "data", "map", "grounds.json")
 MAP_ROADS = os.path.join(ROOT, "game", "data", "map", "roads.json")
 
 LAT, LON = 40.44, -80.0
@@ -639,6 +641,50 @@ class PinRowsTest(unittest.TestCase):
         self.assertAlmostEqual(length_m(found["line"]), 400, delta=1)
 
 
+class PlacesTest(unittest.TestCase):
+    """The rows of places.json from a made-up file of places."""
+
+    RINGS = {"nb:West End": [line((0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 0))]}
+    TOWER = {"wd": "Q1", "kind": "skyscraper", "in": "nb:West End", "for": "a tower"}
+
+    def places(self, rows, *listed):
+        with tempfile.TemporaryDirectory() as downloads:
+            os.mkdir(os.path.join(downloads, "wikidata_places"))
+            with open(os.path.join(downloads, "wikidata_places", "wikidata_places.csv"), "w", encoding="utf-8") as f:
+                f.write("item,itemLabel,kindLabel,c\n")
+                for item, kind, (lon, lat) in rows:
+                    f.write(f'http://www.wikidata.org/entity/{item},"A Name, Inc.",{kind},Point({lon} {lat})\n')
+            return extract.places(downloads, list(listed), self.RINGS)
+
+    def test_a_place_is_its_id_and_where_it_is_and_no_name(self):
+        spot = at(500, 500)
+        found = self.places([("Q1", "skyscraper", spot), ("Q2", "park", at(100, 100))], self.TOWER)
+        self.assertEqual(found, [{"id": "wd:Q1", "at": [round(spot[1], 6), round(spot[0], 6)]}])
+
+    def test_a_thing_filed_under_several_kinds_is_one_place(self):
+        self.assertEqual(len(self.places([("Q1", "tower block", at(500, 500)), ("Q1", "skyscraper", at(500, 500))], self.TOWER)), 1)
+
+    def test_a_thing_with_two_places_or_none_fails(self):
+        for rows in ([("Q1", "skyscraper", at(500, 500)), ("Q1", "skyscraper", at(600, 500))], [("Q2", "skyscraper", at(500, 500))]):
+            with self.assertRaisesRegex(ValueError, "Q1 .*expected one place"):
+                self.places(rows, self.TOWER)
+
+    def test_of_two_places_the_list_may_say_which(self):
+        spots = [at(500, 500), at(600, 500)]
+        rows = [("Q1", "skyscraper", spot) for spot in spots]
+        for lon, lat in spots:
+            found = self.places(rows, {**self.TOWER, "at": [lat, lon], "why": "It stands there."})
+            self.assertEqual(found[0]["at"], [round(lat, 6), round(lon, 6)])
+        with self.assertRaisesRegex(ValueError, "Q1 .*expected one place"):
+            self.places(rows, {**self.TOWER, "at": [LAT, LON], "why": "It stands there."})
+
+    def test_a_thing_of_another_kind_or_outside_its_neighborhood_fails(self):
+        with self.assertRaisesRegex(ValueError, "Q1 .*skyscraper"):
+            self.places([("Q1", "park", at(500, 500))], self.TOWER)
+        with self.assertRaisesRegex(ValueError, "Q1 .*nb:West End"):
+            self.places([("Q1", "skyscraper", at(1500, 500))], self.TOWER)
+
+
 class ShownNameTest(unittest.TestCase):
     def test_a_census_name_comes_out_in_full_words(self):
         for census, shown in (("N Euclid Ave", "North Euclid Avenue"), ("S 18th St", "South 18th Street"),
@@ -988,6 +1034,48 @@ class SideStreetsTest(unittest.TestCase):
             self.assertGreaterEqual(length_m(pin["line"]), 59, pin["id"])
 
 
+class Round4PlacesTest(unittest.TestCase):
+    """What the landmarks of round 4 are placed by, in the committed table."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(ROAD_LIST, encoding="utf-8") as f:
+            cls.listed = json.load(f)
+        with open(LANDMARKS, encoding="utf-8") as f:
+            cls.sources = [landmark["source"] for landmark in json.load(f)]
+        with open(GROUNDS, encoding="utf-8") as f:
+            cls.sources += [ground["source"] for ground in json.load(f)]
+        cls.places = load("places.json")["items"]
+
+    def test_the_table_holds_the_places_that_the_map_uses_and_no_other(self):
+        self.assertEqual([place["id"] for place in self.places], ["wd:" + entry["wd"] for entry in self.listed["places"]])
+        for place in self.places:
+            self.assertTrue(any(source.startswith(place["id"] + ":") for source in self.sources), place["id"])
+
+    def test_a_place_has_no_name(self):
+        for place in self.places:
+            self.assertEqual(list(place), ["id", "at"], place["id"])
+
+    def test_each_place_lies_in_the_neighborhood_listed_for_it(self):
+        outlines = {**by_id("neighborhoods.json"), **by_id("municipalities.json")}
+        for entry, place in zip(self.listed["places"], self.places):
+            self.assertTrue(inside(place["at"], outlines[entry["in"]]["outline"]), entry["wd"])
+            self.assertGreater(len(entry["for"]), 5, entry["wd"])
+            self.assertEqual("at" in entry, len(entry.get("why", "")) > 40, entry["wd"])
+
+    def test_the_parks_and_cemeteries_have_their_outlines(self):
+        rows = by_id("landmarks.json")
+        for ground, area in (("grandview-park", 0.143), ("mckinley-park", 0.616), ("sheraden-park", 0.298),
+                             ("uniondale-cemetery", 0.421), ("highwood-cemetery", 0.349), ("saint-peters-cemetery", 0.0265),
+                             ("saint-peter-cemetery", 0.128), ("south-side-cemetery", 0.253)):
+            self.assertAlmostEqual(area_km2(rows["lm:" + ground]["outline"]), area, delta=0.05 * area, msg=ground)
+
+    def test_canton_avenue_is_a_pin_of_beechview(self):
+        pin, = [pin for pin in load("pins.json")["items"] if pin["id"] == "pin:beechview-canton-avenue"]
+        self.assertEqual((pin["of"], pin["name"], pin["kind"]), ("nb:Beechview", "Canton Avenue", "street"))
+        self.assertAlmostEqual(length_m(pin["line"]), 223, delta=4)
+
+
 class CemeteryLanesTest(unittest.TestCase):
     """The lanes of Allegheny Cemetery in the committed table."""
 
@@ -1217,10 +1305,10 @@ class TableTest(unittest.TestCase):
     def test_the_airport_and_the_large_parks_are_present(self):
         landmarks = by_id("landmarks.json")
         names = [listed if isinstance(listed, str) else listed["name"] for listed in self.listed["landmarks"]]
-        self.assertEqual([landmark["name"] for landmark in landmarks.values()], names + self.listed["basins"])
+        self.assertEqual([landmark["name"] for landmark in landmarks.values()], names + self.listed["basins"] + [ground["name"] for ground in self.listed["grounds"]])
         for landmark in landmarks.values():
-            # East Park bends round two sides of a square, so that the middle of it lies outside it.
-            self.assertEqual(inside(landmark["centroid"], landmark["outline"]), landmark["id"] != "lm:east-park", landmark["id"])
+            # East Park bends round two sides of a square, and McKinley Park is bent as well, so that the middle of each lies outside it.
+            self.assertEqual(inside(landmark["centroid"], landmark["outline"]), landmark["id"] not in ("lm:east-park", "lm:mckinley-park"), landmark["id"])
 
     def test_the_height_grid_covers_everything_and_2_km_more(self):
         box = load("heights.json")

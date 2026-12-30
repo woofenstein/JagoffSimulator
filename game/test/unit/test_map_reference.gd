@@ -202,6 +202,18 @@ func test_a_bad_entry_is_reported_and_the_rest_still_loads() -> void:
 	assert_true(_has_error(ref.errors, ["points.json", "wd:B", "twice"]))
 	assert_true(ref.has(&"wd:B"))
 
+func test_a_place_of_a_landmark_has_its_position_and_no_name() -> void:
+	var ref := MapReference.from_tables({"places": {"items": [{"id": "wd:Q7", "at": [40.0, -79.99]}, {"id": "wd:Q8", "at": 40.0}]}})
+	assert_eq(ref.errors.size(), 1, str(ref.errors))
+	assert_true(_has_error(ref.errors, ["places.json", "wd:Q8", "at"]))
+	ref.project(40.0, -80.0)
+	assert_true(ref.has(&"wd:Q7"))
+	assert_almost_eq(ref.real(&"wd:Q7"), MapGeo.to_real(40.0, -79.99, 40.0, -80.0), Vector2(0.01, 0.01))
+
+func test_a_table_may_do_without_the_places_of_landmarks() -> void:
+	assert_eq(MapReference.load_from("res://test/fixtures/map_small/reference").errors, PackedStringArray())
+	assert_gt(MapReference.load_from("res://data/map/reference").ids("wd:Q").size(), 60, "the crossings and the places")
+
 func _neighborhood(id: String, more: Dictionary) -> Dictionary:
 	return {"id": id, "centroid": [40.005, -79.995], "outline": _square(0, 0)}.merged(more)
 
@@ -329,7 +341,7 @@ func test_the_real_table_has_a_pattern_for_every_area_s_places_and_the_pins() ->
 	var counts := {}
 	for pin in ref.pins():
 		counts[pin["kind"]] = counts.get(pin["kind"], 0) + 1
-	assert_eq(counts, {&"street": 197, &"drive": 6, &"steps": 24}, "198 streets until round 4, when South Bouquet Street became a road")
+	assert_eq(counts, {&"street": 198, &"drive": 6, &"steps": 24}, "in round 4 South Bouquet Street became a road and left, and Canton Avenue came")
 	assert_eq(ref.pins()[0]["name"], "Fort Duquesne Boulevard")
 	assert_between(MapGeo.polyline_length(ref.line_real(&"pin:central-lawrenceville-44th-street")), 1230.0, 1260.0)
 
