@@ -510,6 +510,147 @@ func test_note_3_what_lies_past_7_km_is_listed_and_the_rule_stays() -> void:
 		assert_true(listed.has(key), "%s is listed" % key)
 		assert_almost_eq(float(listed.get(key, 0.0)), past[key], 0.1, "%s: its limit is its own distance" % key)
 
+# --- "Add the Panther Hollow bridge." ---
+
+const BRIDGE := &"panther_hollow_bridge"
+const SCHENLEY_DRIVE := "pin:schenley-park-schenley-drive"
+const PANTHER_HOLLOW_ROAD := "pin:schenley-park-panther-hollow-road"
+## Where the bridge's road comes to the Boulevard of the Allies: the one of its points where it turns back.
+const AT_BOULEVARD: Array[float] = [40.435104, -79.947264]
+## The deck is this far above the lowest ground under it, at the least, and climbs no more than this in a hundred.
+const DECK_LEAST_M := 10.0
+const DECK_PCT := 8.0
+## A walker needs this much room under the deck.
+const HEADROOM_M := 3.0
+
+func test_the_panther_hollow_bridge_is_the_whole_of_its_row_with_one_bridge_between_the_edges_of_the_hollow() -> void:
+	if not _is_loaded():
+		return
+	var entry := _road(BRIDGE)
+	if entry.is_empty():
+		return
+	assert_eq([entry["name"], entry["kind"]], ["Panther Hollow Bridge", &"local"])
+	assert_string_starts_with(entry["source"], "road:wilmot-rd")
+	var row := _built.ref.line_real(&"road:wilmot-rd")
+	var points: PackedVector2Array = entry["points_real"]
+	assert_almost_eq(MapGeo.polyline_length(points), MapGeo.polyline_length(row), 1.0, "metres of it, and of its row")
+	for p in row:
+		assert_lt(MapGeo.distance_to_polyline(p, points), 1.0, "metres from a point of the row to it")
+	assert_eq(entry["spans"].size(), 1, "bridges on it")
+	var link := _entry(_built.data.links, BRIDGE, "link")
+	assert_eq([link.get("name"), link.get("kind"), link.get("road")], ["Panther Hollow Bridge", &"bridge", BRIDGE])
+
+## The hollow lies under it, and the deck does not follow the ground down into it.
+func test_the_deck_of_the_panther_hollow_bridge_stands_10_m_over_the_hollow_and_is_nearly_level() -> void:
+	if not _is_loaded():
+		return
+	var road := _built_road_of(_built, BRIDGE)
+	if road == null or road.spans.size() != 1:
+		return
+	var span := road.spans[0]
+	var lowest := INF
+	var lowest_m := 0.0
+	var steepest := 0.0
+	for metres in range(ceili(span[0]), floori(span[1]) + 1):
+		var ground := _built.heights.height_at(road.at(metres))
+		if ground < lowest:
+			lowest = ground
+			lowest_m = metres
+		if metres > ceili(span[0]):
+			steepest = maxf(steepest, 100.0 * absf(_built.roads.height_at(BRIDGE, metres) - _built.roads.height_at(BRIDGE, metres - 1.0)))
+	gut.p("The deck is at %.1f m over ground of %.1f m, %.0f m along a road of %.0f; its steepest is %.1f %%" % [
+		_built.roads.height_at(BRIDGE, lowest_m), lowest, lowest_m, road.length(), steepest])
+	assert_gte(_built.roads.height_at(BRIDGE, lowest_m) - lowest, DECK_LEAST_M, "metres from the lowest ground under the deck up to it")
+	assert_lte(steepest, DECK_PCT, "percent, at the steepest of the deck")
+	for end in 2:    # it lands on the ground, and not on a bank or in a cut
+		assert_almost_eq(_built.roads.height_at(BRIDGE, span[end]), _built.heights.height_at(road.at(span[end])), 2.0, "metres over the river, of an end and of the ground there")
+
+func test_a_car_drives_from_forbes_avenue_by_schenley_drive_over_the_bridge_to_the_boulevard_and_to_panther_hollow_road() -> void:
+	if not _is_loaded():
+		return
+	var road := _built_road_of(_built, BRIDGE)
+	if road == null or road.spans.size() != 1:
+		return
+	var on_deck := road.at((road.spans[0][0] + road.spans[0][1]) / 2.0)
+	var forbes := _built.roads.line(&"forbes_ave")
+	var from := MapStreets.place_on(forbes, MapStreets.metres_on(forbes, road.at(road.length())))    # the place on Forbes Avenue nearest the park's end of the road
+	var into_park := Ways.street_way(_built, from, on_deck)
+	assert_gt(into_park.size(), 2, "there is a way: %s" % [into_park])
+	if into_park.size() > 2:
+		assert_eq(into_park[0], "forbes_ave")
+		assert_eq(into_park.slice(into_park.size() - 2), PackedStringArray([SCHENLEY_DRIVE, String(BRIDGE)]))
+	var boulevard := _built_road_of(_built, &"blvd_of_the_allies")
+	var on_boulevard := boulevard.at(MapStreets.metres_on(boulevard.line, _game(AT_BOULEVARD[0], AT_BOULEVARD[1])) + 60.0)
+	assert_eq(Ways.street_way(_built, on_deck, on_boulevard), PackedStringArray([String(BRIDGE), "blvd_of_the_allies"]))
+	assert_eq(Ways.street_way(_built, on_boulevard, on_deck), PackedStringArray(["blvd_of_the_allies", String(BRIDGE)]), "and back")
+	var drive := _entry_of_drive(PANTHER_HOLLOW_ROAD)
+	if drive == null:
+		return
+	var in_hollow_road := MapStreets.place_on(drive.line, 60.0)
+	assert_eq(Ways.street_way(_built, on_boulevard, in_hollow_road), PackedStringArray(["blvd_of_the_allies", String(BRIDGE), PANTHER_HOLLOW_ROAD]))
+	assert_eq(Ways.street_way(_built, in_hollow_road, on_boulevard), PackedStringArray([PANTHER_HOLLOW_ROAD, String(BRIDGE), "blvd_of_the_allies"]), "and back")
+
+func _entry_of_drive(id: String) -> MapStreets.Street:
+	for street in _built.streets.streets:
+		if street.id == StringName(id):
+			return street
+	fail_test("there is no drive %s" % id)
+	return null
+
+## Its road turns back at the Boulevard, as the real one does. The ways that a car takes there turn gently.
+func test_a_car_turns_no_more_than_100_degrees_between_the_boulevard_and_either_leg_of_the_bridges_road() -> void:
+	if not _is_loaded():
+		return
+	var road := _built_road_of(_built, BRIDGE)
+	var meetings := _meetings_of(BRIDGE, &"blvd_of_the_allies")
+	assert_eq(meetings.size(), 1, "places where it meets the Boulevard of the Allies")
+	if road == null or meetings.size() != 1:
+		return
+	var at: float = meetings[0]["m"]
+	assert_false(meetings[0]["interchange"], "a plain junction")
+	assert_lt(road.at(at).distance_to(_game(AT_BOULEVARD[0], AT_BOULEVARD[1])), 1.0, "metres from where they should meet")
+	var boulevard := _built_road_of(_built, &"blvd_of_the_allies")
+	var on: float = _meetings_of(&"blvd_of_the_allies", BRIDGE)[0]["m"]
+	assert_lt(on, 1.0, "metres along the Boulevard: they meet at its end")
+	var out := boulevard.at(on + 8.0) - boulevard.at(on)
+	for leg: float in [-8.0, 8.0]:
+		assert_lte(rad_to_deg(absf((-out).angle_to(road.at(at + leg) - road.at(at)))), 100.0, "degrees from the Boulevard onto the leg %s" % ("to Panther Hollow Road" if leg < 0.0 else "to the bridge"))
+
+## A walker goes under the deck and has no way up onto it.
+func test_a_path_of_schenley_park_passes_under_the_panther_hollow_bridge_and_does_not_join_it() -> void:
+	if not _is_loaded():
+		return
+	var road := _built_road_of(_built, BRIDGE)
+	if road == null or road.spans.size() != 1:
+		return
+	var under := PackedStringArray()
+	for i in _built.streets.streets.size():
+		var street := _built.streets.streets[i]
+		for k in range(1, street.line.size()):
+			for j in range(1, road.line.size()):
+				var at: Variant = MapGeo.segment_crossing(street.line[k - 1], street.line[k], road.line[j - 1], road.line[j])
+				if at == null or not road.in_span(MapStreets.metres_on(road.line, at)):
+					continue
+				var room := _built.roads.height_at(BRIDGE, MapStreets.metres_on(road.line, at)) - MapFootWays.height_on(street, MapStreets.metres_on(street.line, at))
+				assert_eq([street.kind, street.ground], [&"path", &"schenley_park"], "%s goes under the bridge" % street.id)
+				assert_gte(room, HEADROOM_M, "metres from %s up to the deck" % street.id)
+				under.append(String(street.id))
+	gut.p("under the bridge: %s" % ", ".join(under))
+	assert_gt(under.size(), 0, "paths under the bridge")
+	for join in _built.streets.joins:
+		if join.with_road == BRIDGE:
+			assert_false(road.in_span(join.with_m, MapRoads.TOUCH_M), "%s joins the road on its bridge" % _built.streets.streets[join.street].id)
+
+func test_no_listed_drive_changes_when_the_panther_hollow_bridge_is_taken_out() -> void:
+	if not _is_loaded():
+		return
+	var tables := _tables()
+	var roads: Array = tables["roads"].filter(func(road: Dictionary) -> bool: return StringName(road["id"]) != BRIDGE)
+	assert_eq(roads.size(), tables["roads"].size() - 1, "roads without it")
+	tables["roads"] = roads
+	tables["map"]["links"] = tables["map"]["links"].filter(func(link: Dictionary) -> bool: return StringName(link["id"]) != BRIDGE)
+	_assert_drives_are_those_of(tables)
+
 # --- What the two notes leave as it was ---
 
 func test_no_listed_drive_changes_when_the_roads_of_notes_1_and_2_are_taken_out() -> void:
@@ -522,11 +663,15 @@ func test_no_listed_drive_changes_when_the_roads_of_notes_1_and_2_are_taken_out(
 			road["points_real"] = road["points_real"].slice(0, 3)
 		for field: String in ["joins", "passes"]:
 			road[field] = road.get(field, []).filter(func(entry: Dictionary) -> bool: return not StringName(entry["with"]) in PARK_ROADS)
+	assert_eq(tables["roads"].size(), _built.roads.roads.size() - PARK_ROADS.size(), "roads without the three")
+	_assert_drives_are_those_of(tables)
+
+## The listed drives take as long on the map as on one built from these tables.
+func _assert_drives_are_those_of(tables: Dictionary) -> void:
 	var without := MapBuild.build_from(MapData.from_tables(tables, _built.ref), _built.ref, false)
 	assert_eq(without.data.errors, PackedStringArray())
 	if not without.data.errors.is_empty():
 		return
-	assert_eq(without.roads.roads.size(), _built.roads.roads.size() - PARK_ROADS.size(), "roads without the three")
 	assert_eq(_built.data.targets.size(), 13, "listed drives: 12 until note 3")
 	for target in _built.data.targets:
 		assert_almost_eq(_built.roads.drive_time(target["from"], target["to"], target["kinds"]),

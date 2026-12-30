@@ -37,6 +37,8 @@ const A5_LINKS: Dictionary = {"Fort Pitt Tunnel": &"tunnel", "Liberty Tunnel": &
 	"Highland Park Bridge": &"bridge"}
 ## The bridges that round 2 added to the list: the owner's round 1 note 5, and two known gaps.
 const ROUND_2_LINKS: Dictionary = {"31st Street Bridge": &"bridge", "West End Bridge": &"bridge", "10th Street Bridge": &"bridge"}
+## The bridge that round 4 added, for the owner's message with the round 3 notes: "Add the Panther Hollow bridge."
+const ROUND_4_LINKS: Dictionary = {"Panther Hollow Bridge": &"bridge"}
 ## The bridges that carry the Great Allegheny Passage and no road, for the owner's round 1 note 7. They are spans of
 ## a trail, and no part of the owner's list of links.
 const TRAIL_LINKS: Dictionary = {"Hot Metal Bridge (trail)": &"bridge", "Riverton Bridge": &"bridge"}
@@ -458,7 +460,7 @@ func test_the_ends_of_bridges_tunnels_and_inclines_say_where_they_stand_and_stan
 					if other != id and _built.data.anchors[other]["name"] == anchor["name"]:
 						assert_almost_eq(float(_built.data.anchors[other]["height_real_m"]), float(anchor["height_real_m"]), 1.0, "%s and %s stand level" % [id, other])
 		held += 1
-	assert_eq(held, 54, "two ends of 23 bridges and tunnels, of 2 inclines and of 2 spans of a trail")
+	assert_eq(held, 56, "two ends of 24 bridges and tunnels, of 2 inclines and of 2 spans of a trail")
 
 ## Such an end is the row's point as far off as its source says, stands on the river bank, and is an end of a span
 ## of a trail.
@@ -485,7 +487,7 @@ func _assert_is_an_end_of_a_trail_s_span(id: StringName, said: RegExMatch) -> vo
 func test_every_bridge_and_tunnel_runs_between_its_two_ends() -> void:
 	if not _is_loaded():
 		return
-	assert_eq(_built.data.links.size(), 27, "23 bridges and tunnels, 2 inclines and 2 spans of a trail")
+	assert_eq(_built.data.links.size(), 28, "24 bridges and tunnels, 2 inclines and 2 spans of a trail")
 	for link in _built.data.links:
 		var ends: Array = _built.data.anchors.keys().filter(func(id: StringName) -> bool:
 			return _built.data.anchors[id]["name"] == link["name"] and _built.data.anchors[id]["kind"] in LINK_ENDS)
@@ -523,9 +525,11 @@ func test_every_link_of_a5_is_listed() -> void:
 		assert_eq(kinds.get(name), A5_LINKS[name], name)
 	for name: String in ROUND_2_LINKS:
 		assert_eq(kinds.get(name), ROUND_2_LINKS[name], name)
+	for name: String in ROUND_4_LINKS:
+		assert_eq(kinds.get(name), ROUND_4_LINKS[name], name)
 	for name: String in TRAIL_LINKS:
 		assert_eq(kinds.get(name), TRAIL_LINKS[name], name)
-	assert_eq(kinds.size(), 27, "links, each with a name of its own")
+	assert_eq(kinds.size(), 28, "links, each with a name of its own")
 	var roads := _built.data.roads.map(func(road: Dictionary) -> String: return road["name"])
 	for name in A5_ROADS:
 		assert_has(roads, name)

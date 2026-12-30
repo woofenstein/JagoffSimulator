@@ -236,6 +236,14 @@ class SelectRoadTest(unittest.TestCase):
             extract.select_road({"Main St": [hooked]}, ["Main St"], BOX)
         self.assertIn("comes back beside itself", str(caught.exception))
 
+    def test_a_line_that_ends_in_a_hook_is_kept_whole_when_it_is_listed_as_hooked(self):
+        hooked = line((0, 0), (1000, 0), (1000, 100), (950, 100), (950, 10))
+        entry = {"slug": "main-st", "names": ["Main St"], "box": BOX}
+        with self.assertRaises(ValueError):
+            extract.select_listed({"Main St": [hooked]}, entry)
+        chosen, dropped, beyond = extract.select_listed({"Main St": [hooked]}, {**entry, "hooked": True})
+        self.assertEqual((chosen, dropped, beyond), (hooked, 0, 0.0))
+
     def test_a_continuation_that_does_not_join_fails_with_it(self):
         # The record runs 40 m past the fork, so the road's way on cannot join end to end. It
         # lies outside the box.
@@ -772,6 +780,11 @@ class Round2Test(unittest.TestCase):
         self.assertLess(min(apart_m(street[0], end) for end in (bridge[0], bridge[-1])), 5)
         self.assertLess(distance_to_line_m(bridge[-1], self.roads["road:second-ave"]), 10)
 
+    def test_the_way_over_panther_hollow_runs_from_panther_hollow_road_past_the_boulevard_to_schenley_drive(self):
+        road, boulevard = self.roads["road:wilmot-rd"], self.roads["road:blvd-of-the-allies"]
+        self.assert_runs("road:wilmot-rd", (40.435067, -79.945057), (40.438748, -79.946353), 656)
+        self.assertLess(min(apart_m(place, end) for place in road for end in (boulevard[0], boulevard[-1])), 5)
+
     def test_ohio_river_boulevard_runs_from_the_west_end_bridge_to_the_edge_of_the_city(self):
         road, bridge = self.roads["road:ohio-river-blvd"], self.roads["road:west-end-bridge"]
         by_the_bridge, far = sorted((road[0], road[-1]))
@@ -1048,10 +1061,12 @@ class TableTest(unittest.TestCase):
             if not entry.get("closed"):  # a loop comes back to where it began, and is no carriageway
                 self.assertFalse(doubles_back(self.roads["road:" + entry["slug"]]["line"]), entry["slug"])
 
-    def test_no_road_ends_in_a_hook(self):
+    def test_no_road_ends_in_a_hook_but_the_one_listed_as_hooked(self):
+        self.assertEqual([entry["slug"] for entry in self.listed["roads"] if entry.get("hooked")], ["wilmot-rd"])
         for entry in self.listed["roads"]:
             if not entry.get("closed"):
-                self.assertFalse(ends_in_a_hook(self.roads["road:" + entry["slug"]]["line"]), entry["slug"])
+                self.assertEqual(ends_in_a_hook(self.roads["road:" + entry["slug"]]["line"]), entry.get("hooked", False),
+                                 entry["slug"])
 
     def test_every_road_runs_through_the_places_listed_for_it(self):
         outlines = {**by_id("neighborhoods.json"), **by_id("municipalities.json")}
@@ -1085,6 +1100,8 @@ class TableTest(unittest.TestCase):
                 self.assertGreater(len(settled["why"]), 40, entry["slug"])
             if "closed" in entry:
                 self.assertGreater(len(entry["why_closed"]), 40, entry["slug"])
+            if "hooked" in entry:
+                self.assertGreater(len(entry["why_hooked"]), 40, entry["slug"])
 
     def test_bigelow_boulevard_reaches_oakland_and_forbes_avenue(self):
         bigelow, forbes = self.roads["road:bigelow-blvd"]["line"], self.roads["road:forbes-ave"]["line"]
@@ -1131,7 +1148,7 @@ class TableTest(unittest.TestCase):
         kinds = {(point["kind"], point["name"]) for point in points}
         self.assertIn(("bridge", "Fort Pitt Bridge"), kinds)
         self.assertIn(("tunnel", "Fort Pitt Tunnel"), kinds)
-        for name in ("West End Bridge", "31st Street Bridge", "South Tenth Street Bridge"):
+        for name in ("West End Bridge", "31st Street Bridge", "South Tenth Street Bridge", "Panther Hollow Bridge"):
             self.assertIn(("bridge", name), kinds)
         # The two bridges that carry the Great Allegheny Passage on from the Monongahela's south bank.
         for name in ("McKeesport Connecting Railroad Bridge", "Fifteenth Avenue Bridge"):
@@ -1258,9 +1275,9 @@ class DownloadsTest(unittest.TestCase):
             self.assertEqual(stored[0], [round(chosen[0][1], 6), round(chosen[0][0], 6)], entry["slug"])
             self.assertEqual(stored[-1], [round(chosen[-1][1], 6), round(chosen[-1][0], 6)], entry["slug"])
 
-    def test_round_2_s_roads_are_as_long_as_the_census_has_them(self):
+    def test_round_2_s_roads_and_the_way_over_panther_hollow_are_as_long_as_the_census_has_them(self):
         lengths = {"lake-dr": 1886, "reservoir-dr": 1798, "thirty-first-street-bridge": 520, "thirty-first-st": 512,
-                   "rialto-st": 378, "west-commons": 387}
+                   "rialto-st": 378, "west-commons": 387, "wilmot-rd": 656}
         listed = {entry["slug"]: entry for entry in self.listed["roads"]}
         for slug, length in lengths.items():
             line, _, _ = extract.select_listed(self.pieces, listed[slug])

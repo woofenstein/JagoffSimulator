@@ -73,7 +73,7 @@ SOURCES = {
 }
 
 
-def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out=()) -> tuple[list, float]:
+def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out=(), hooked=False) -> tuple[list, float]:
     """The one line of these names that enters the box, and the metres dropped from beside it.
 
     Every piece under the names is joined, county-wide, and the box only picks among the lines
@@ -89,6 +89,9 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
     One in forks is where a record runs through a fork of the road: the record is split there,
     so that the way on can join. One in left_out is an end of a line that is not the road. A
     point that settles nothing raises too.
+
+    A kept line that comes back beside itself near an end raises, unless it is said to be `hooked`: then it is
+    kept as it is.
     """
     label = " / ".join(names)
     south, west, north, east = box
@@ -115,7 +118,7 @@ def select_road(pieces_by_name: dict, names: list, box: list, forks=(), left_out
         raise ValueError(f"{label}: {len(strays) + 1} lines in the box {box} that do not join: {candidates}")
     if _length_m(kept) < SHORTEST_ROAD_M:
         raise ValueError(f"{label}: the line in the box {box} is too short to be a road: {_described(kept)}")
-    if _ends_in_a_hook(kept):
+    if not hooked and _ends_in_a_hook(kept):
         raise ValueError(f"{label}: the line comes back beside itself within {HOOK_WITHIN_M} m of an end: "
                          f"{_described(kept)}")
 
@@ -174,7 +177,7 @@ def select_listed(pieces_by_name: dict, entry: dict) -> tuple[list, float, float
                        for key in ("forks", "left_out"))
     if entry.get("closed"):
         return select_closed(pieces_by_name, entry["names"], entry["box"], left_out), 0, 0.0
-    kept, dropped = select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out)
+    kept, dropped = select_road(pieces_by_name, entry["names"], entry["box"], forks, left_out, entry.get("hooked", False))
     if "stretch" not in entry:
         return kept, dropped, 0.0
     stretch = _stretch(kept, entry["stretch"], entry["slug"])

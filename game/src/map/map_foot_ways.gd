@@ -34,6 +34,10 @@ const MADE_IN_AREA := 3
 ## below it, they make up over so many metres from their end.
 const TREAD_M := 5.0
 const FADE_M := 15.0
+## A path or a drive may pass under a bridge where the deck is this far above the ground. A walker needs less: the rest
+## is for the depth of the deck, which the map does not draw. The places are looked at this far apart.
+const HIGH_DECK_M := 5.0
+const DECK_STEP_M := 2.0
 ## What a note calls a street of the pattern, which has no name.
 const UNNAMED := "a side street"
 ## A flight left out is said to lie by a street or a road of a name that is no farther from its middle than this.
@@ -49,6 +53,8 @@ var near: Array[Rect2] = []
 ## stretch or a block of it is gone.
 var drive_notes: Dictionary = {}
 var drive_is_cut: Dictionary = {}
+## Whether this work may pass under a high bridge: paths and drives may, and steps, which lie on their own real line, do not.
+var goes_under := false
 ## The trails, where they are in no tunnel: a walker could step from the end of a path to one.
 var trails := Net.new()
 
@@ -76,6 +82,7 @@ func _run_paths() -> void:
 
 ## The roads, the streets there are by now, and what to keep out of, as far as they come near a park with paths.
 func _take_all() -> void:
+	goes_under = true
 	streets_before = out.streets.size()
 	for ground in map.data.grounds:
 		if ground.has("paths_m"):
@@ -112,9 +119,34 @@ func _is_near(line: PackedVector2Array) -> bool:
 func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool, is_on_ground: bool = true) -> void:
 	var built := map.roads.roads[index]
 	if near.is_empty() or _is_near(built.line):
+		if goes_under and not is_on_ground and not MapStreetField.NOT_FOLLOWED.has(built.kind):
+			beside.add(built.piece(from_m, to_m))    # under it, not along under it
+			beside_name.append(map.data.roads[index]["name"] if map.data.roads[index]["name"] != "" else String(built.id))
+			for low in _low_parts(built, from_m, to_m):
+				_keep_out(built.piece(low.x, low.y))
+			return
 		super(index, from_m, to_m, is_kept_out, is_on_ground)
 		if built.kind == &"trail":
 			trails.add(built.piece(from_m, to_m))
+
+## The parts of a bridge, from x to y metres along its road, where the deck is less than HIGH_DECK_M above the ground:
+## by its ends, where nobody could pass under it. Under the rest the ground is open. The bridges of parkways, ramps
+## and trails are not asked about: they are kept out of whole.
+func _low_parts(built: MapRoads.Road, from_m: float, to_m: float) -> Array[Vector2]:
+	var parts: Array[Vector2] = []
+	var count := maxi(ceili((to_m - from_m) / DECK_STEP_M), 1)
+	for i in count:
+		var part := Vector2(lerpf(from_m, to_m, float(i) / count), lerpf(from_m, to_m, float(i + 1) / count))
+		var is_low := map.heights == null
+		for metres: float in [part.x, part.y]:
+			is_low = is_low or map.roads.height_at(built.id, metres) - map.heights.height_at(built.at(metres)) < HIGH_DECK_M
+		if not is_low:
+			continue
+		if not parts.is_empty() and parts[parts.size() - 1].y == part.x:
+			parts[parts.size() - 1].y = part.y
+		else:
+			parts.append(part)
+	return parts
 
 func _keep_out(line: PackedVector2Array) -> void:
 	if near.is_empty() or _is_near(line):

@@ -1810,11 +1810,13 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1319
-const SIDE_METRES := 267893.3
-const SIDE_JOINS := 2724
+const SIDE_STREETS := 1318
+const SIDE_METRES := 267645.0
+const SIDE_JOINS := 2723
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
-const SIDE_HASH := "12cf32c7baf939eeb90a44e9f37bcde9a34bcbd920bacf0abfc833529a153193"
+## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
+## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
+const SIDE_HASH := "2347ae7f47d9e7cadeab699b8b0a8c6ab4a09afa9f2575e5c5e61ef8758238b7"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -2855,16 +2857,27 @@ func test_a_path_lies_in_its_park_or_goes_just_beyond_it_to_a_street() -> void:
 			most = maxf(most, outside)
 		assert_lte(most, PATH_OUT_M + STEP_M, "metres on end that %s is outside its park" % street.id)
 
-func test_a_path_enters_no_water_no_other_ground_and_no_landmark_and_meets_no_parkway_trail_or_bridge() -> void:
+func test_a_path_enters_no_water_no_other_ground_and_no_landmark_and_meets_no_parkway_trail_or_bridge_but_a_high_one() -> void:
 	if not _has_layer():
 		return
+	var under: Array[StringName] = []
 	var bars := _bars_in_a_park()
 	for i in _later(&"path") + _later(&"steps"):
 		var street := _built.streets.streets[i]
 		var is_path := street.kind == &"path"
 		var box := _box_of(street.line).grow(1.0)
-		for bar: PackedVector2Array in bars if is_path else _barred + _no_go:
+		var not_here := bars if is_path else _barred + _no_go
+		for k in not_here.size():
+			var bar := not_here[k]
 			if not _box_of(bar).intersects(box):
+				continue
+			if is_path and k < _barred.size() and _barred_name[k].begins_with("the bridge of ") and not MapStreetField.NOT_FOLLOWED.has(_barred_kind[k]):
+				# Since round 4's Panther Hollow Bridge a path may pass under the bridge of a street, where the deck is high.
+				var road := _built_road_of(_built, StringName(_barred_name[k].trim_prefix("the bridge of ")))
+				for at in _crossings_of(street.line, bar):
+					var room := _built.roads.height_at(road.id, MapStreets.metres_on(road.line, at)) - _built.heights.height_at(at)
+					assert_gte(room, MapFootWays.HIGH_DECK_M - 0.5, "metres from the ground up to %s where %s passes under it" % [_barred_name[k], street.id])
+					under.append(road.id)
 				continue
 			if bar[0] != bar[bar.size() - 1]:
 				assert_eq(_crossings_of(street.line, bar).size(), 0, "%s crosses nothing it may not, near %s" % [street.id, box.get_center().round()])
@@ -2873,6 +2886,27 @@ func test_a_path_enters_no_water_no_other_ground_and_no_landmark_and_meets_no_pa
 				if MapGeo.point_in_polygon(p, bar) and MapGeo.distance_to_polyline(p, bar) > ALONG_M + 0.01:
 					fail_test("%s is in what it may not enter, at %s" % [street.id, p.round()])
 					break
+	assert_eq(under.filter(func(id: StringName) -> bool: return id != &"panther_hollow_bridge"), [] as Array[StringName], "bridges that a path passes under, but the Panther Hollow Bridge")
+	assert_gt(under.size(), 0, "paths under that one")
+
+func test_the_ground_is_open_to_paths_under_the_high_part_of_a_bridge_alone() -> void:
+	if not _has_layer():
+		return
+	var road := _built_road_of(_built, &"panther_hollow_bridge")
+	if road == null:
+		return
+	var span := road.spans[0]
+	var low := MapFootWays.new(_built, MapStreets.new())._low_parts(road, span[0], span[1])
+	assert_eq(low.size(), 2, "it is low by its two ends: %s" % [low])
+	if low.size() != 2:
+		return
+	assert_almost_eq(low[0].x, float(span[0]), 0.01)
+	assert_almost_eq(low[1].y, float(span[1]), 0.01)
+	assert_gt(low[1].x - low[0].y, 40.0, "metres of open ground between them")
+	for metres in range(ceili(span[0]), floori(span[1]) + 1):
+		var room := _built.roads.height_at(road.id, metres) - _built.heights.height_at(road.at(metres))
+		if room < MapFootWays.HIGH_DECK_M:
+			assert_true(low.any(func(part: Vector2) -> bool: return metres >= part.x and metres <= part.y), "%d m along, %.1f m up, is kept out of" % [metres, room])
 
 func test_drives_paths_and_steps_cross_a_road_a_street_or_each_other_only_at_a_join() -> void:
 	if not _has_layer():

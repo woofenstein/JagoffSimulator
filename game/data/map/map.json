@@ -150,6 +150,8 @@
 		{"id": "hot_metal_trail_bridge_south", "name": "Hot Metal Bridge (trail)", "kind": "crossing", "ref": "wd:Q5910164", "real": [40.427350, -79.961682], "height_real_m": 219.0, "source": "wd:Q5910164, 129 m from it: the south end of the trail's span, on the river bank 30 m upstream along it from where road:hot-metal-bridge meets it"},
 		{"id": "riverton_bridge_west", "name": "Riverton Bridge", "kind": "crossing", "ref": "wd:Q14629074", "real": [40.358126, -79.847864], "height_real_m": 223.0, "source": "wd:Q14629074, 142 m from it: the west end of the trail's span, the place on the south bank of the Monongahela nearest the row's point"},
 		{"id": "riverton_bridge_east", "name": "Riverton Bridge", "kind": "crossing", "ref": "wd:Q14629074", "real": [40.356440, -79.847684], "height_real_m": 221.0, "source": "wd:Q14629074, 57 m from it: the east end of the trail's span, the place on the far bank of the Monongahela nearest the row's point"},
+		{"id": "panther_hollow_bridge_south", "name": "Panther Hollow Bridge", "kind": "crossing", "ref": "wd:Q7131793", "real": [40.435839, -79.946726], "height_real_m": 283.7, "source": "wd:Q7131793, 118 m from it: the south end, the edge of the hollow: the last place where the ground along road:wilmot-rd is at 284 m, before it falls away"},
+		{"id": "panther_hollow_bridge_north", "name": "Panther Hollow Bridge", "kind": "crossing", "ref": "wd:Q7131793", "real": [40.438329, -79.946780], "height_real_m": 284.0, "source": "wd:Q7131793, 159 m from it: the north end, the edge of the hollow: where the ground along road:wilmot-rd stops rising, at the 284 m it has at the other end"},
 		{"id": "duquesne_incline_lower", "name": "Duquesne Incline", "kind": "station", "ref": "wd:Q1266663", "real": [40.439913, -80.017369], "height_real_m": 231.0, "source": "wd:Q1266663, 101 m from it: the lower station, the place on road:carson-st nearest the row's point"},
 		{"id": "duquesne_incline_upper", "name": "Duquesne Incline", "kind": "station", "ref": "wd:Q1266663", "real": [40.438163, -80.018966], "height_real_m": 346.6, "source": "wd:Q1266663, 136 m from it: the upper station, the place on road:grandview-ave nearest the row's point"},
 		{"id": "monongahela_incline_lower", "name": "Monongahela Incline", "kind": "station", "ref": "wd:Q6901799", "real": [40.432685, -80.004827], "height_real_m": 225.2, "source": "wd:Q6901799, 103 m from it: the lower station, the place on road:carson-st nearest the row's point"},
@@ -235,6 +237,7 @@
 		{"id": "tenth_street_bridge", "name": "10th Street Bridge", "kind": "bridge", "road": "south_tenth_st"},
 		{"id": "hot_metal_trail_bridge", "name": "Hot Metal Bridge (trail)", "kind": "bridge", "road": "great_allegheny_passage"},
 		{"id": "riverton_bridge", "name": "Riverton Bridge", "kind": "bridge", "road": "great_allegheny_passage_south"},
+		{"id": "panther_hollow_bridge", "name": "Panther Hollow Bridge", "kind": "bridge", "road": "panther_hollow_bridge"},
 		{"id": "duquesne_incline", "name": "Duquesne Incline", "kind": "incline", "anchors": ["duquesne_incline_lower", "duquesne_incline_upper"]},
 		{"id": "monongahela_incline", "name": "Monongahela Incline", "kind": "incline", "anchors": ["monongahela_incline_lower", "monongahela_incline_upper"]}
 	],
