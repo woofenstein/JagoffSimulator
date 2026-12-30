@@ -3269,7 +3269,7 @@ func test_a_flight_of_the_table_joins_two_lines_and_its_end_with_the_shorter_way
 	gut.p("Mary Street: %s m to Josephine Street, %s m to another line" % [to_josephine, to_another])
 	assert_almost_eq(MapGeo.polyline_length(laid[mary].line), MapGeo.polyline_length(line) + to_josephine[1 - moves] + to_another[moves], 0.5, "the end with the shorter way to another line goes there")
 
-func test_of_more_blocks_than_three_in_an_area_the_three_steepest_are_made_into_steps() -> void:
+func test_of_more_blocks_than_an_area_asks_for_the_steepest_are_made_into_steps() -> void:
 	var layer := MapStreets.new()
 	# Two streets 50 m apart: the one level, the other rises from 10 m above it to 40 m, which is 20 to 80 in a hundred.
 	for one: Array in [[0.0, 0.0, 0.0], [50.0, 10.0, 40.0]]:
@@ -3278,13 +3278,20 @@ func test_of_more_blocks_than_three_in_an_area_the_three_steepest_are_made_into_
 		street.line = PackedVector2Array([Vector2(0, one[0]), Vector2(600, one[0])])
 		street.heights = PackedFloat32Array([one[1], one[2]])
 		layer.streets.append(street)
-	# Blocks from the one to the other, where they rise 30, 60, 20, 40, 70 and 50 in a hundred; and one of another area.
-	for one: Array in [[100.0, &"hill"], [400.0, &"hill"], [0.0, &"hill"], [200.0, &"hill"], [500.0, &"hill"], [300.0, &"hill"], [150.0, &"flats"]]:
+	# Blocks from the one to the other, where they rise 30, 60, 20, 40, 70 and 50 in a hundred; and one in each of two
+	# other areas. The hill has a flight of the reference already, and the vale asks for none.
+	for one: Array in [[100.0, &"hill"], [400.0, &"hill"], [0.0, &"hill"], [200.0, &"hill"], [500.0, &"hill"], [300.0, &"hill"], [150.0, &"flats"], [350.0, &"vale"]]:
 		layer.left_out.append({"id": StringName("out:%.0f" % one[0]), "name": "", "area": one[1], "what": &"block", "why": "", "pct": 30.0, "is_joined": true,
 			"length_m": 50.0, "line": PackedVector2Array([Vector2(one[0], 0), Vector2(one[0], 50)])})
 	var ways := MapFootWays.new(null, layer)
 	ways.map = BuiltMap.new()
 	ways.map.heights = _hillside(0.0, 0.0)
+	ways.map.data = MapData.new()
+	ways.map.data.areas = [{"id": &"hill", "streets": {"steps": 4}}, {"id": &"flats", "streets": {"steps": 2}}, {"id": &"vale", "streets": {}}]
+	var real := MapStreets.Street.new()
+	real.kind = &"steps"
+	real.area = &"hill"
+	layer.streets.append(real)
 	for i in 2:
 		ways._add_way(layer.streets[i].line, MapFootWays.NONE, i, 0.0)
 	ways._make_steps()
@@ -3293,21 +3300,16 @@ func test_of_more_blocks_than_three_in_an_area_the_three_steepest_are_made_into_
 		if entry.has("steps"):
 			made[entry["id"]] = entry["steps"]
 	assert_eq(made, {&"out:500": &"steps:hill:0", &"out:400": &"steps:hill:1", &"out:300": &"steps:hill:2", &"out:150": &"steps:flats:0"})
-	assert_eq(layer.streets.slice(2).map(func(street: MapStreets.Street) -> StringName: return street.id),
+	assert_eq(layer.streets.slice(3).map(func(street: MapStreets.Street) -> StringName: return street.id),
 		[&"steps:hill:0", &"steps:hill:1", &"steps:hill:2", &"steps:flats:0"])
 
-func test_the_steepest_blocks_left_out_are_steps_and_no_more_than_three_in_an_area() -> void:
+func test_a_block_left_out_for_its_slope_that_became_steps_tells_of_them() -> void:
 	if not _has_layer():
 		return
 	var by_id := {}
-	var made := {}
 	for i in _later(&"steps"):
 		var steps := _built.streets.streets[i]
 		by_id[steps.id] = steps
-		if not String(steps.id).begins_with("pin:"):
-			made[steps.area] = made.get(steps.area, 0) + 1
-	for area: StringName in made:
-		assert_lte(made[area], 3, "flights made in %s" % area)
 	var told := 0
 	for entry in _built.streets.left_out:
 		if not entry.has("steps"):
@@ -3322,14 +3324,104 @@ func test_the_steepest_blocks_left_out_are_steps_and_no_more_than_three_in_an_ar
 		assert_almost_eq(MapGeo.polyline_length(steps.line), float(entry["length_m"]), 0.5, "the steps are as long as %s" % entry["id"])
 		for p in line:
 			assert_lt(MapGeo.distance_to_polyline(p, steps.line), 0.05, "the steps lie on %s" % entry["id"])
-	assert_eq(told, made.values().reduce(func(sum: int, one: int) -> int: return sum + one, 0), "each flight that was made tells of its block")
 	assert_gt(told, 4, "there are such blocks")
+
+## Two streets of 600 m, one 60 m up the hill from the other, that meet only by a third at their west ends. The area
+## round them asks for so many flights.
+func _two_streets_on_a_hill(asked: int) -> MapFootWays:
+	var ways := MapFootWays.new(null, MapStreets.new())
+	ways.map = BuiltMap.new()
+	ways.map.heights = _hillside(50.0, 180.0)
+	ways.map.roads = MapRoads.new()
+	ways.map.data = MapData.new()
+	ways.map.data.areas = [{"id": &"hill", "streets": {"steps": asked}}]
+	ways.map.areas_game = {&"hill": [PackedVector2Array([Vector2(-50, -50), Vector2(650, -50), Vector2(650, 110), Vector2(-50, 110), Vector2(-50, -50)])]}
+	for line: PackedVector2Array in [PackedVector2Array([Vector2(0, 0), Vector2(600, 0)]), PackedVector2Array([Vector2(0, 60), Vector2(600, 60)]), PackedVector2Array([Vector2(0, 0), Vector2(0, 60)])]:
+		var street := MapStreets.Street.new()
+		street.kind = &"local"
+		street.line = line
+		for p in line:
+			street.heights.append(ways.map.heights.height_at(p))
+		ways.out.streets.append(street)
+		ways._add_way(line, MapFootWays.NONE, ways.out.streets.size() - 1, 0.0)
+	for i in 2:
+		ways._join(i, 0.0, &"", 2, 60.0 * i)
+	return ways
+
+func test_of_the_flights_that_could_be_made_the_one_that_saves_the_most_way_comes_first_and_the_next_not_beside_it() -> void:
+	var ways := _two_streets_on_a_hill(2)
+	ways._make_steps_that_save_way()
+	var made := ways.out.streets.slice(3)
+	assert_eq(made.map(func(steps: MapStreets.Street) -> StringName: return steps.id), [&"steps:hill:0", &"steps:hill:1"])
+	if made.size() != 2:
+		return
+	# At the far ends, where the way round is 1,260 m; and then in the middle, where it is 660 m by either end.
+	for one: Array in [[0, 600.0], [1, 300.0]]:
+		var line: PackedVector2Array = made[one[0]].line
+		assert_eq([line[0], line[line.size() - 1]], [Vector2(one[1], 0), Vector2(one[1], 60)], "from its foot to its head")
+	assert_eq(ways.out.joins.size(), 2 + 4, "each joins both streets")
+
+func test_no_flight_is_made_that_saves_too_little_however_many_are_asked_for() -> void:
+	var ways := _two_streets_on_a_hill(50)
+	ways._make_steps_that_save_way()
+	var made := ways.out.streets.slice(3)
+	# One at 600 m, one at 300 m, two between those and the west end, and four between them all: the next would be 75 m
+	# from two others at the most, with a way round of 135 m to its 60.
+	assert_eq(made.size(), 8)
+	for i in made.size():
+		for k in i:
+			assert_gte(absf(made[i].line[0].x - made[k].line[0].x), 60.0, "metres between two flights")
+
+func test_no_flight_is_made_where_none_is_asked_for_or_the_hill_is_too_gentle() -> void:
+	var ways := _two_streets_on_a_hill(2)
+	ways.map.data.areas[0]["streets"] = {}
+	ways._make_steps_that_save_way()
+	assert_eq(ways.out.streets.size(), 3, "none is asked for")
+	ways.map.data.areas[0]["streets"] = {"steps": 2}
+	for k in 2:
+		ways.out.streets[1].heights[k] = ways.out.streets[0].heights[k] + 14.0
+	ways._make_steps_that_save_way()
+	assert_eq(ways.out.streets.size(), 3, "14 m in 60 is 23 in a hundred")
+
+func test_the_way_round_goes_by_the_flights_that_are_there_and_ends_at_its_limit() -> void:
+	var ways := _two_streets_on_a_hill(1)
+	var walk := MapFootWays.Walk.new(ways.map.roads, ways.out)
+	var round_from := func(metres: float) -> float: return walk.round_m(Vector2(0, metres), [Vector2(1, metres)])[0]
+	assert_almost_eq(round_from.call(450.0), 960.0, 0.01, "450 m to the west end, 60 m up and 450 m back")
+	assert_almost_eq(round_from.call(0.0), 60.0, 0.01, "at the west end itself")
+	ways._make_steps_that_save_way()
+	assert_eq(ways.out.streets.size(), 4, "a flight at the east end")
+	assert_almost_eq(round_from.call(450.0), 960.0, 0.01, "it is not yet taken")
+	walk.take_new()
+	assert_almost_eq(round_from.call(450.0), 360.0, 0.01, "150 m to the flight, 60 m up it and 150 m back")
+	assert_almost_eq(round_from.call(200.0), 460.0, 0.01, "by the west end as before")
+	# A street that nothing joins.
+	var alone := MapStreets.Street.new()
+	alone.kind = &"local"
+	alone.line = PackedVector2Array([Vector2(0, 120), Vector2(600, 120)])
+	ways.out.streets.append(alone)
+	walk.take_new()
+	assert_eq(walk.round_m(Vector2(0, 0.0), [Vector2(4, 0.0), Vector2(1, 0.0)]), PackedFloat32Array([MapFootWays.ROUND_MOST_M, 60.0]))
+
+func test_a_made_flight_climbs_all_the_way() -> void:
+	var ways := _two_streets_on_a_hill(2)
+	var line := PackedVector2Array([Vector2(300, 0), Vector2(300, 60)])
+	assert_true(ways._climbs(line))
+	# The lower street on a wall 10 m high: from it the flight would go down first.
+	for k in 2:
+		ways.out.streets[0].heights[k] += 10.0
+	assert_false(ways._climbs(line))
+	# And in a cut 10 m deep: the first metres would be steeper than steps may be.
+	for k in 2:
+		ways.out.streets[0].heights[k] -= 20.0
+	assert_false(ways._climbs(line))
 
 func test_the_drives_paths_and_steps_come_out_the_same_again_in_no_more_than_ten_seconds() -> void:
 	if not _has_layer():
 		return
 	var again := MapStreets.new()
 	again.streets.assign(_side.streets)
+	again.joins.assign(_side.joins)
 	for entry in _side.left_out:
 		var copy := entry.duplicate()
 		copy.erase("steps")
@@ -3344,7 +3436,7 @@ func test_the_drives_paths_and_steps_come_out_the_same_again_in_no_more_than_ten
 		assert_eq(again.streets[i].id, _built.streets.streets[i].id)
 		assert_eq(again.streets[i].line, _built.streets.streets[i].line, "the line of %s" % again.streets[i].id)
 		assert_eq(again.streets[i].heights, _built.streets.streets[i].heights, "the heights of %s" % again.streets[i].id)
-	assert_eq(again.joins.size(), _built.streets.joins.size() - _side.joins.size())
+	assert_eq(again.joins.size(), _built.streets.joins.size())
 
 func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception() -> void:
 	if not _has_layer():

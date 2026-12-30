@@ -1380,10 +1380,14 @@ func test_the_report_gives_the_city_steps_by_area_and_the_flights_left_out() -> 
 		built.streets.streets[built.streets.streets.size() - 1].id = id
 	built.streets.left_out = [{"id": &"pin:b", "name": "Birch Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street"}]
 	assert_eq(MapCli.steps_lines(built.streets, built.data), PackedStringArray(["",
-		"City steps: 1 flight of the reference table, and 2 made of blocks too steep for a street",
+		"City steps: 1 flight of the reference table, and 2 made",
 		"  The Hill: 1 of the table, 2 made",
 		"  1 of the table left out:",
 		"    Birch Street, The Hill: it would cross a side street"]))
+	# What the map file asks for is told where the area has fewer.
+	for asked: int in [3, 4]:
+		built.data.areas[0]["streets"] = {"steps": asked}
+		assert_eq(MapCli.steps_lines(built.streets, built.data)[2], "  The Hill: 1 of the table, 2 made%s" % (" <- 4 ASKED FOR" if asked == 4 else ""))
 
 func test_the_report_tells_two_flights_of_one_name_in_one_area_apart_by_what_they_lie() -> void:
 	var built := _field()

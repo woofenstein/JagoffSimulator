@@ -211,7 +211,8 @@ func _report_streets(built: BuiltMap) -> void:
 	for line in steps_lines(layer, built.data) + park_lines(built):
 		print(line)
 
-## The city steps in words: how many flights each area has, and the flights of the reference table that are not laid.
+## The city steps in words: how many flights each area has, with those the map file asks for when it has fewer, and the
+## flights of the reference table that are not laid.
 static func steps_lines(layer: MapStreets, data: MapData) -> PackedStringArray:
 	var from_table := {}    # an area -> how many it has
 	var made := {}
@@ -219,14 +220,17 @@ static func steps_lines(layer: MapStreets, data: MapData) -> PackedStringArray:
 		if street.kind == &"steps":
 			var counts := from_table if String(street.id).begins_with("pin:") else made
 			counts[street.area] = counts.get(street.area, 0) + 1
-	var out := PackedStringArray(["", "City steps: %s of the reference table, and %d made of blocks too steep for a street" % [
+	var out := PackedStringArray(["", "City steps: %s of the reference table, and %d made" % [
 		MapFindings.count(from_table.values().reduce(func(sum: int, one: int) -> int: return sum + one, 0), "flight"),
 		made.values().reduce(func(sum: int, one: int) -> int: return sum + one, 0)]])
 	var names := {}
 	for area in data.areas:
 		names[area["id"]] = area["name"]
-		if from_table.has(area["id"]) or made.has(area["id"]):
-			out.append("  %s: %d of the table, %d made" % [area["name"], from_table.get(area["id"], 0), made.get(area["id"], 0)])
+		var asked: int = area["streets"].get("steps", 0)
+		var has: int = from_table.get(area["id"], 0) + made.get(area["id"], 0)
+		if has > 0 or asked > 0:
+			out.append("  %s: %d of the table, %d made%s" % [area["name"], from_table.get(area["id"], 0), made.get(area["id"], 0),
+				" <- %d ASKED FOR" % asked if has < asked else ""])
 	var not_laid := PackedStringArray()
 	for entry in layer.left_out:
 		if entry["what"] == &"steps":

@@ -1033,3 +1033,106 @@ func test_the_parkway_east_ends_where_it_first_comes_to_william_penn_highway() -
 		"the join is a plain one")
 	var seconds := _built.roads.drive_time(&"downtown_centre", &"monroeville_centre")
 	assert_almost_eq(seconds, 253.865, 3.0, "seconds from Downtown to Monroeville, which were 253.865 before Task 4")
+
+# --- More city steps: "City steps use your judgment to create an engaging environment" ---
+
+## The flights there were before, each with its foot or head, its other end and its metres. They keep their places.
+const FIRST_FLIGHTS: Dictionary = {
+	&"pin:south-side-slopes-south-30th-street-steps": [Vector2(1537.2, 826.0), Vector2(1588.1, 799.0), 83.1],
+	&"pin:elliott-elbon-street-steps": [Vector2(-1185.2, 37.7), Vector2(-1203.9, 74.8), 41.9],
+	&"pin:mount-washington-halpin-street-steps": [Vector2(102.2, 670.8), Vector2(117.4, 703.7), 36.3],
+	&"pin:beltzhoover-laverne-street-steps": [Vector2(265.2, 1198.6), Vector2(251.7, 1157.3), 43.5],
+	&"pin:spring-hill-city-view-steine-street-steps": [Vector2(778.3, -1160.5), Vector2(797.3, -1149.9), 26.8],
+	&"pin:beechview-belasco-avenue-steps": [Vector2(-463.9, 1504.4), Vector2(-463.3, 1540.9), 44.1],
+	&"pin:south-side-slopes-lauer-way-steps": [Vector2(881.6, 830.8), Vector2(908.5, 768.5), 69.3],
+	&"pin:south-side-slopes-mary-street-steps": [Vector2(1576.5, 869.8), Vector2(1635.5, 852.5), 74.5],
+	&"steps:lincoln_lemington_belmar:0": [Vector2(2891.8, -1066.0), Vector2(2947.5, -1074.8), 56.4],
+	&"steps:mount_washington:0": [Vector2(-153.6, 911.9), Vector2(-201.6, 964.5), 71.2],
+	&"steps:overbrook:0": [Vector2(578.7, 2142.4), Vector2(541.8, 2160.1), 40.9],
+	&"steps:mount_washington:1": [Vector2(-137.2, 794.3), Vector2(-100.3, 817.0), 43.5],
+	&"steps:mount_washington:2": [Vector2(-32.4, 1094.1), Vector2(-96.4, 1114.2), 67.4],
+	&"steps:perry_north:0": [Vector2(-359.2, -1978.3), Vector2(-307.2, -2019.9), 67.1],
+	&"steps:west_mifflin:0": [Vector2(2646.2, 3021.1), Vector2(2662.6, 3118.0), 100.0]}
+## How many flights an area has at least.
+const FLIGHTS_IN: Dictionary = {&"south_side_slopes": 8, &"troy_hill": 3, &"fineview": 3, &"polish_hill": 3, &"beechview": 3, &"mount_washington": 3, &"spring_hill": 3}
+## A flight is worth taking when the way round by street is so many times as long, or there is none.
+const WORTH := 3.0
+
+func _flights() -> Array[MapStreets.Street]:
+	return _built.streets.streets.filter(func(street: MapStreets.Street) -> bool: return street.kind == &"steps")
+
+func test_there_are_40_flights_of_steps_or_more_and_the_hills_have_their_share() -> void:
+	if not _is_loaded():
+		return
+	var flights := _flights()
+	assert_gte(flights.size(), 40, "flights on the map")
+	var in_area := {}
+	for steps in flights:
+		in_area[steps.area] = in_area.get(steps.area, 0) + 1
+	for area: StringName in FLIGHTS_IN:
+		assert_gte(in_area.get(area, 0), FLIGHTS_IN[area], "flights in %s" % area)
+	# Each area has as many as the map file asks for, and where it asks for none only those of the reference are laid.
+	for area in _built.data.areas:
+		if area["streets"].has("steps"):
+			assert_eq(in_area.get(area["id"], 0), area["streets"]["steps"], "flights in %s, of those asked for" % area["id"])
+		else:
+			assert_false(flights.any(func(steps: MapStreets.Street) -> bool: return steps.area == area["id"] and not String(steps.id).begins_with("pin:")),
+				"%s asks for no flights, and none is made there" % area["id"])
+
+func test_the_flights_that_were_there_before_keep_their_names_and_places() -> void:
+	if not _is_loaded():
+		return
+	var by_id := {}
+	for steps in _flights():
+		by_id[steps.id] = steps
+	for id: StringName in FIRST_FLIGHTS:
+		assert_true(by_id.has(id), "%s is there" % id)
+		if by_id.has(id):
+			var line: PackedVector2Array = by_id[id].line
+			assert_lt(line[0].distance_to(FIRST_FLIGHTS[id][0]), 0.2, "%s starts where it did" % id)
+			assert_lt(line[line.size() - 1].distance_to(FIRST_FLIGHTS[id][1]), 0.2, "%s ends where it did" % id)
+			assert_almost_eq(MapGeo.polyline_length(line), FIRST_FLIGHTS[id][2], 0.2, "metres of %s" % id)
+
+func test_half_the_flights_or_more_and_every_new_one_save_a_way_round_three_times_their_length() -> void:
+	if not _is_loaded():
+		return
+	var streets := Ways.Streets.new(_built)
+	var worth := 0
+	var flights := _flights()
+	for steps in flights:
+		var length := MapGeo.polyline_length(steps.line)
+		var round_m := streets.metres(steps.line[0], steps.line[steps.line.size() - 1])
+		var is_worth := round_m >= WORTH * length
+		worth += int(is_worth)
+		assert_true(is_worth or FIRST_FLIGHTS.has(steps.id), "%s, %.0f m, with a way round of %.0f m" % [steps.id, length, round_m])
+	assert_gte(worth, ceili(flights.size() / 2.0), "flights worth taking, of %d" % flights.size())
+	gut.p("%d of %d flights are worth taking" % [worth, flights.size()])
+
+## The streets and roads for cars that a flight joins at one of its ends. Another flight may begin or end there too.
+func _joined_at(steps: int, metres: float) -> Array:
+	var out := []
+	for join in _built.streets.joins:
+		for here: Array in [[join.street, join.street_m, join.with_road if join.with_road != &"" else join.with_street], [join.with_street, join.with_m, join.street]]:
+			if here[0] == steps and absf(here[1] - metres) <= MapStreets.SAME_JOIN_M:
+				if here[2] is StringName or _built.streets.streets[here[2]].kind == &"local":
+					out.append(here[2])
+	return out
+
+func test_a_flight_leads_from_one_street_or_road_to_another() -> void:
+	if not _is_loaded():
+		return
+	for i in _built.streets.streets.size():
+		var steps := _built.streets.streets[i]
+		if steps.kind != &"steps":
+			continue
+		var first := _joined_at(i, 0.0)
+		var last := _joined_at(i, MapGeo.polyline_length(steps.line))
+		assert_false(first.is_empty(), "%s joins a street or a road at its first end" % steps.id)
+		assert_false(last.is_empty(), "%s joins a street or a road at its last end" % steps.id)
+		assert_false(first.any(func(way: Variant) -> bool: return last.has(way)), "%s does not come back to the street it leaves" % steps.id)
+
+func test_street_ways_gives_the_metres_of_a_way() -> void:
+	var built := _two_roads_and(&"local", false)
+	assert_almost_eq(Ways.Streets.new(built).metres(Vector2(20, 0), Vector2(180, 100)), 260.0, 0.01, "80 m, 100 m and 80 m")
+	built.streets.joins.pop_back()
+	assert_eq(Ways.Streets.new(built).metres(Vector2(20, 0), Vector2(180, 100)), INF, "no way")

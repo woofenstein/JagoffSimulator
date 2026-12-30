@@ -66,7 +66,8 @@ const LINK_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "road": [ID
 const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT, "limit": [NUMBER, null]}
 const AREA_FIELDS: Dictionary = {"id": ID, "name": TEXT, "level": ID, "members": [IDS, []],
 	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID, "streets": [OBJECT, {}]}
-const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null], "why": [TEXT, null], "keep_beside": [OBJECT, null]}
+const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null], "why": [TEXT, null], "keep_beside": [OBJECT, null],
+	"steps": [COUNT, null]}
 const ROAD_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "source": TEXT,
 	"lanes_each_way": COUNT, "points_real": LINE, "joins": [LIST, []], "passes": [LIST, []], "spans": [LIST, []], "y_overrides": [OBJECT, {}]}
 const JOIN_FIELDS: Dictionary = {"with": ID, "interchange": [FLAG, false]}
@@ -96,7 +97,8 @@ var required_places: Array[Dictionary] = []
 ## sentence that says what the value is for. `keep_beside` names streets of the reference that lie in the area and are
 ## neither moved nor cut for running beside a road or another street, down to MapStreets.KEPT_NEAR_M: the id of each
 ## pin -> why it is kept. An end of one may still be bent to a junction nearer than MapStreetLaying.JUNCTION_M, as every
-## street's may, and what then lies nearer to the line than that is cut off.
+## street's may, and what then lies nearer to the line than that is cut off. `steps` is how many flights of city steps the
+## area is to have, those of the reference among them; without it those are all it has.
 var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []

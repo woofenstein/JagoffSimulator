@@ -507,6 +507,16 @@ func test_the_streets_of_an_area_are_checked_like_every_other_field() -> void:
 	_area("downtown")["streets"] = {"bearing": 28.0}
 	_assert_one_error(["areas.json: area downtown: streets", "unknown field \"bearing\""])
 
+func test_an_area_may_say_how_many_flights_of_steps_it_has_and_needs_no_reason_for_it() -> void:
+	_area("downtown")["streets"] = {"steps": 4}
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq(data.errors, PackedStringArray())
+	assert_eq(data.areas[0]["streets"], {"steps": 4})
+	assert_typeof(data.areas[0]["streets"]["steps"], TYPE_INT)
+	for bad: Variant in [0, -1, 2.5, "4", null]:
+		_area("downtown")["streets"] = {"steps": bad}
+		_assert_one_error(["areas.json: area downtown: streets: steps", "a whole number, 1 or more"])
+
 func test_an_id_used_twice_is_reported() -> void:
 	_files["rivers"][1]["id"] = "north_river"
 	_assert_one_error(["rivers.json", "north_river", "twice"])
