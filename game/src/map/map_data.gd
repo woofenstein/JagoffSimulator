@@ -15,6 +15,8 @@ const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium",
 const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead"]
 ## What grows in a park: woods with a few clearings, woods and fields, or grass all over.
 const COVERS: Array[StringName] = [&"woods", &"mixed", &"open"]
+## The paths of a park are at least so many metres apart, and at most.
+const PATHS_M := Vector2(40.0, 200.0)
 const FILES: Array[String] = ["map", "areas", "roads", "rivers", "heights"]
 ## A map may do without these.
 const OPTIONAL_FILES: Array[String] = ["grounds", "landmarks"]
@@ -74,7 +76,7 @@ const RIVER_FIELDS: Dictionary = {"id": ID, "name": TEXT, "ref": ID}
 const HEIGHT_FIELDS: Dictionary = {"kind": ID, "centre_real": PLACE, "radius_real_m": POSITIVE,
 	"by_m": [POSITIVE, null], "to_m": [NUMBER, null], "reason": TEXT}
 const GROUND_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "ref": [ID, &""],
-	"outline_real": [OUTLINE, []], "cover": [ID, &""], "source": TEXT}
+	"outline_real": [OUTLINE, []], "cover": [ID, &""], "paths_m": [NUMBER, null], "source": TEXT}
 const LANDMARK_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "real": PLACE,
 	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "source": TEXT}
 
@@ -95,7 +97,9 @@ var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []
 var height_edits: Array[Dictionary] = []
-var grounds: Array[Dictionary] = []      # likewise; `cover` is one of COVERS for a park, and &"" for the rest
+## Likewise. `cover` is one of COVERS for a park, and &"" for the rest. A park that is to have paths has `paths_m`,
+## about how far apart they are in metres of the game, and no other ground has it.
+var grounds: Array[Dictionary] = []
 ## Likewise. `footprint_m` is a Vector2, in metres of the game: how long it is along its `bearing_deg`, and how wide
 ## across that. One that gives no bearing has 90: its length runs from west to east.
 var landmarks: Array[Dictionary] = []
@@ -418,6 +422,13 @@ func _check_ground(e: Dictionary, where: String) -> void:
 			_check_one_of(e, "cover", COVERS, where)
 		elif e["cover"] != &"":
 			errors.append("%s: cover: only a park has one" % where)
+	if e.has("paths_m") and e["paths_m"] == null:
+		e.erase("paths_m")
+	if e.has_all(["kind", "paths_m"]):
+		if e["kind"] != &"park":
+			errors.append("%s: paths_m: only a park has them" % where)
+		elif e["paths_m"] < PATHS_M.x or e["paths_m"] > PATHS_M.y:
+			errors.append("%s: paths_m must be from %.0f to %.0f, and is %s" % [where, PATHS_M.x, PATHS_M.y, e["paths_m"]])
 
 func _check_landmark(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", LANDMARK_KINDS, where)

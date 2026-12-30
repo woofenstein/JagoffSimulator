@@ -588,3 +588,15 @@ func test_the_four_trailheads_each_have_a_lot_beside_a_street_and_a_path_two_to_
 		for ground: StringName in _built.grounds_game:
 			assert_eq(_shared(lot, _built.grounds_game[ground]), 0.0, "square metres of %s on %s" % [id, ground])
 	assert_eq(on_trail, {&"strip_trail": 2, &"great_allegheny_passage": 2}, "trailheads on each trail")
+
+# --- Note 4 again: many paths ---
+
+## What the paths come to on the map is tested in test_map_streets.gd, which builds the side streets.
+func test_note_4_frick_park_has_its_paths_closer_together_than_any_other_park() -> void:
+	if not _is_loaded():
+		return
+	var apart := {}
+	for ground in _built.data.grounds:
+		if ground.has("paths_m"):
+			apart[ground["id"]] = ground["paths_m"]
+	assert_eq(apart, {&"highland_park": 90.0, &"schenley_park": 90.0, &"frick_park": 60.0, &"riverview_park": 80.0})

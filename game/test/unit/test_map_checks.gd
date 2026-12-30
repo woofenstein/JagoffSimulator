@@ -1357,6 +1357,18 @@ func test_the_report_puts_the_pins_that_are_not_laid_whole_in_three_groups_by_na
 		PackedStringArray(["Dogwood Street, Downtown: no road can be reached from it", "Yew Street, Downtown: it runs beside Main Street"]),
 	])
 
+func test_the_report_gives_the_city_steps_by_area_and_the_flights_left_out() -> void:
+	var built := _field()
+	for id: StringName in [&"pin:a", &"steps:the_hill:0", &"steps:the_hill:1"]:
+		_put_street(built, 0.0, &"steps")
+		built.streets.streets[built.streets.streets.size() - 1].id = id
+	built.streets.left_out = [{"id": &"pin:b", "name": "Birch Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street"}]
+	assert_eq(MapCli.steps_lines(built.streets, built.data), PackedStringArray(["",
+		"City steps: 1 flight of the reference table, and 2 made of blocks too steep for a street",
+		"  The Hill: 1 of the table, 2 made",
+		"  1 of the table left out:",
+		"    Birch Street, The Hill: it would cross a side street"]))
+
 func test_the_report_tells_two_pins_of_one_name_in_one_neighborhood_apart_by_the_part_they_lie_in() -> void:
 	var built := _built()
 	var layer := MapStreets.new()

@@ -1055,6 +1055,10 @@ func _ground_under(block: int) -> PackedFloat32Array:
 func _beyond(block: int, from_h: float, to_h: float) -> float:
 	return MapStreets.beyond_of(PackedVector2Array([Vector2(0.0, from_h), Vector2(_length(block), to_h)]), _ground_under(block), _cap(block))
 
+## The height of the road at a node that has one.
+func _road_height(node: int) -> float:
+	return map.roads.height_at(map.roads.roads[node_road[node]].id, node_road_m[node])
+
 ## A join with a road is at the road's height. Any other is at the ground's. Where a block is then beyond what
 ## it may be, its ends that are no joins with a road are tried MapStreets.HEIGHT_STEP_M at a time up to MapStreets.SHIFT_M above and
 ## below the ground, and each takes the height nearest the ground at which the blocks that meet there are least
@@ -1066,8 +1070,7 @@ func _set_heights() -> void:
 		at_node[_first(block)].append(block)
 		at_node[_last(block)].append(block)
 	for node in node_at.size():
-		node_height[node] = node_ground[node] if node_road[node] == NONE \
-			else map.roads.height_at(map.roads.roads[node_road[node]].id, node_road_m[node])
+		node_height[node] = node_ground[node] if node_road[node] == NONE else _road_height(node)
 	for again in MapStreets.HEIGHT_SWEEPS:
 		var changed := false
 		for block in block_line.size():
@@ -1151,14 +1154,14 @@ func _file() -> void:
 		var is_first := block_from[block] == 0 or alive[i][block_from[block] - 1] == 0
 		if is_first:
 			var street := MapStreets.Street.new()
-			street.kind = &"local"
+			street.kind = _kind_of(i)
 			street.area = area[i]
 			street.name = pin_name[i] if kind[i] == PIN else ""
 			if kind[i] == PIN:
 				count[pin_id[i]] = count.get(pin_id[i], 0) + 1
 				street.id = pin_id[i] if count[pin_id[i]] == 1 else StringName("%s:%d" % [pin_id[i], count[pin_id[i]]])
 			else:
-				street.id = StringName("st:%s:%d" % [area[i], count.get(area[i], 0)])
+				street.id = StringName("%s:%s:%d" % ["st" if street.kind == &"local" else String(street.kind), area[i], count.get(area[i], 0)])
 				count[area[i]] = count.get(area[i], 0) + 1
 			street.line.append(points[i][stop_point[i][block_from[block]]])
 			street.heights.append(node_height[_first(block)])
@@ -1189,7 +1192,7 @@ func _file() -> void:
 		for k in at_node[node].size():
 			var here: Array = at_node[node][k]
 			if node_road[node] != NONE:
-				_join(here[0], here[1], map.roads.roads[node_road[node]].id, NONE, node_road_m[node])
+				_join_road(here[0], here[1], node)
 			for other: Array in at_node[node].slice(k + 1):
 				_join(here[0], here[1], &"", other[0], other[1])
 	for entry in out.left_out:
@@ -1198,6 +1201,14 @@ func _file() -> void:
 			entry["is_joined"] = (node_lines[ends.x] > 0 or node_road[ends.x] != NONE) and (node_lines[ends.y] > 0 or node_road[ends.y] != NONE)
 			entry.erase("ends")
 	_settle_pins(count)
+
+## What the streets made of a line of the net are.
+func _kind_of(_line: int) -> StringName:
+	return &"local"
+
+## Files the join of a street with the road at a node.
+func _join_road(street: int, street_m: float, node: int) -> void:
+	_join(street, street_m, map.roads.roads[node_road[node]].id, NONE, node_road_m[node])
 
 ## Makes the lists true of the pins as they are in the end. A pin that lost blocks is laid in part, and says so
 ## in `changed`. One with no block left is left out, with the reasons of its blocks, and is in `changed` no more;

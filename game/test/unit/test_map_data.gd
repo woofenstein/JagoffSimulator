@@ -390,6 +390,21 @@ func test_a_park_has_its_cover_and_is_open_ground_unless_it_says_so() -> void:
 	_ground("highland_park")["cover"] = "swamp"
 	_assert_one_error(["grounds.json: ground highland_park: cover", "swamp is not one of woods, mixed, open"])
 
+func test_a_park_may_say_how_far_apart_its_paths_are() -> void:
+	assert_false(MapData.from_tables(_files, _ref).grounds.any(func(ground: Dictionary) -> bool: return ground.has("paths_m")), "a ground that says nothing has no paths")
+	for metres: float in [40.0, 90.0, 200.0]:
+		_ground("highland_park")["paths_m"] = metres
+		var data := MapData.from_tables(_files, _ref)
+		assert_eq(data.errors, PackedStringArray())
+		assert_eq(data.grounds[0]["paths_m"], metres)
+	for metres: float in [39.0, 201.0]:
+		_ground("highland_park")["paths_m"] = metres
+		_assert_one_error(["grounds.json: ground highland_park: paths_m", "from 40 to 200"])
+
+func test_only_a_park_has_paths() -> void:
+	_ground("zoo")["paths_m"] = 90
+	_assert_one_error(["grounds.json: ground zoo: paths_m", "only a park"])
+
 func test_a_ground_that_is_no_park_takes_no_cover() -> void:
 	assert_eq(MapData.from_tables(_files, _ref).grounds.slice(1).map(func(ground: Dictionary) -> StringName: return ground["cover"]), [&"", &"", &""])
 	_ground("zoo")["cover"] = "woods"

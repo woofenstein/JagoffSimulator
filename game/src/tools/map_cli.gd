@@ -179,13 +179,19 @@ func _report(dir: String) -> void:
 
 func _report_streets(built: BuiltMap) -> void:
 	var layer := built.streets
+	var area_ids := {}
+	for area in built.data.areas:
+		area_ids[area["id"]] = true
+	var count := 0
 	var metres := 0.0
 	var pins := {}    # the id of each pin that has a street of its own -> true
 	for street in layer.streets:
-		metres += MapGeo.polyline_length(street.line)
-		if street.name != "":
-			pins[street.id] = true
-	print("\nSide streets: %d, %.1f km together, with %d joins" % [layer.streets.size(), metres / 1000.0, layer.joins.size()])
+		if street.kind == &"local" and area_ids.has(street.area):    # and no drive of a park
+			count += 1
+			metres += MapGeo.polyline_length(street.line)
+			if street.name != "":
+				pins[street.id] = true
+	print("\nSide streets: %d, %.1f km together. With the drives, paths and steps they have %d joins" % [count, metres / 1000.0, layer.joins.size()])
 	print("  The fill is the share of an area's usable ground that lies within %.0f m of a road or a street. Usable is what is dry, in no" % MapStreets.FILL_NEAR_M)
 	print("  park or other ground and under no landmark, and climbs no more than %.0f %%; in a suburb, only within %.0f m of its roads." % [
 		MapStreets.FILL_PCT, MapStreets.SUBURB_REACH_M])
@@ -202,6 +208,51 @@ func _report_streets(built: BuiltMap) -> void:
 		print("  %d %s%s" % [groups[i].size(), titles[i], ":" if groups[i].size() > 0 else ""])
 		for line in groups[i]:
 			print("    ", line)
+	for line in steps_lines(layer, built.data) + park_lines(built):
+		print(line)
+
+## The city steps in words: how many flights each area has, and the flights of the reference table that are not laid.
+static func steps_lines(layer: MapStreets, data: MapData) -> PackedStringArray:
+	var from_table := {}    # an area -> how many it has
+	var made := {}
+	for street in layer.streets:
+		if street.kind == &"steps":
+			var counts := from_table if String(street.id).begins_with("pin:") else made
+			counts[street.area] = counts.get(street.area, 0) + 1
+	var out := PackedStringArray(["", "City steps: %s of the reference table, and %d made of blocks too steep for a street" % [
+		MapFindings.count(from_table.values().reduce(func(sum: int, one: int) -> int: return sum + one, 0), "flight"),
+		made.values().reduce(func(sum: int, one: int) -> int: return sum + one, 0)]])
+	var names := {}
+	for area in data.areas:
+		names[area["id"]] = area["name"]
+		if from_table.has(area["id"]) or made.has(area["id"]):
+			out.append("  %s: %d of the table, %d made" % [area["name"], from_table.get(area["id"], 0), made.get(area["id"], 0)])
+	var not_laid := PackedStringArray()
+	for entry in layer.left_out:
+		if entry["what"] == &"steps":
+			not_laid.append("    %s, %s: %s" % [entry["name"], names[entry["area"]], entry["why"]])
+	not_laid.sort()
+	out.append("  %d of the table left out%s" % [not_laid.size(), ":" if not_laid.size() > 0 else ""])
+	out.append_array(not_laid)
+	return out
+
+## The parks that have paths or drives, in words, and what became of the drives.
+static func park_lines(built: BuiltMap) -> PackedStringArray:
+	var out := PackedStringArray(["", "Paths and drives of the parks:"])
+	for ground in built.data.grounds:
+		if not ground.has("paths_m"):
+			continue
+		var has := MapFootWays.of_park(built, ground["id"])
+		out.append("  %s: %.0f m of paths in %s, which meet roads, streets and drives in %s and end free %s; %.0f m of drives" % [ground["name"], has["paths_m"],
+			MapFindings.count(has["pieces"], "piece"), MapFindings.count(has["meetings"], "place"), MapFindings.count(has["free_ends"], "time"), has["drives_m"]])
+	var ids := built.data.areas.map(func(area: Dictionary) -> StringName: return area["id"])
+	for entry in built.streets.changed:
+		if not ids.has(entry["area"]):
+			out.append("    %s: %s%s" % [entry["name"], "in part: " if entry["is_part"] else "", entry["what"]])
+	for entry in built.streets.left_out:
+		if entry["what"] == &"drive":
+			out.append("    %s: left out: %s" % [entry["name"], entry["why"]])
+	return out
 
 ## One area of the map file and its side streets, in words. `fill` is what MapStreets.Filling gives for it. A mark
 ## follows when that is too little.
@@ -242,6 +293,8 @@ static func pin_groups(layer: MapStreets, data: MapData, pins: Array[Dictionary]
 		area_of[street.id] = street.area
 	var out: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray(), PackedStringArray()]
 	for entry in layer.changed:
+		if not area_names.has(entry["area"]):
+			continue    # a drive of a park: see park_lines()
 		var pin := "%s, %s%s: " % [entry["name"], area_names[entry["area"]], labels.get(entry["id"], "")]
 		if entry.has("street"):
 			var with: StringName = area_of[entry["street"]]

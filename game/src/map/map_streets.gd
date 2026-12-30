@@ -4,7 +4,8 @@ extends RefCounted
 ## make() lays it on a built map: first the streets pinned by name, each where the reference table has it, then
 ## the pattern, area by area, grown from the roads, the pins and the streets laid before. Then it finds where they
 ## all meet, gives every join a height, and leaves out each block that is too steep or too far from the ground,
-## with what that leaves hanging. MapStreetMaking does that work.
+## with what that leaves hanging. MapStreetMaking does that work. After them, and without moving any, come the drives of
+## a park, the paths of the parks that ask for them, and the city steps: MapFootWays does that.
 ##
 ## lay() fills one piece of ground with streets, outward from the roads and streets that are there already, the
 ## seeds. MapStreetLaying does that work and says how.
@@ -82,10 +83,13 @@ const CUT_STEP_M := 1.0
 
 ## One side street of the built map.
 class Street:
-	var id: StringName          # "st:<area>:<n>", or the pin's id
-	var kind: StringName        # &"local", &"steps", &"path"
+	## "st:<area>:<n>", "path:<ground>:<n>", "steps:<area>:<n>", or the pin's id
+	var id: StringName
+	## Who may use it. &"local": cars, bikes and feet, a side street or a drive of a park. &"path": bikes and feet.
+	## &"steps": feet alone, and a bike that is carried.
+	var kind: StringName
 	var name: String            # "" for all but a pin
-	var area: StringName        # an area, or a ground for a path
+	var area: StringName        # an area, or a ground for a path or a drive: the two may have the same id
 	var line: PackedVector2Array
 	var heights: PackedFloat32Array   # one for each point of line
 
@@ -114,6 +118,8 @@ class Ground:
 	## No street is laid where the ground rises more steeply than this along it, in metres to the hundred, as the
 	## field measures the rise, over 40 m.
 	var most_pct: float = 25.0
+	## Where the ground is steeper than `most_pct`, streets do not stop: they climb it slantwise. For paths.
+	var slants := false
 	## With a `within_m` above 0, streets are laid only where one of the lines `within_of` is no farther than that.
 	var within_of: Array[PackedVector2Array] = []
 	var within_m: float = 0.0
@@ -193,7 +199,7 @@ class Filling:
 var streets: Array[Street] = []
 ## Each place where a street meets a road, once, and each where two streets meet, once: with the earlier street as
 ## `street`. Where several lines meet at one place there is one for each street with the road, and one for each two
-## streets. Where two roads meet there, the join names one of them.
+## streets. Where two roads meet there, the join names one of them. Drives, paths and steps have joins as streets do.
 var joins: Array[Join] = []
 ## What was not laid, as {id, name, area, why, what}. `what` is &"pin" for a pin of the reference table of which
 ## nothing is laid, with its id and name: one that could not be laid, or one that was laid and then lost every
@@ -201,20 +207,24 @@ var joins: Array[Join] = []
 ## id of its own ("out:<area>:<n>"), and with the name of its pin and that pin's id as `pin` ("" and &"" for a
 ## street of the pattern). A block also has `line`, `length_m`, and `is_joined`: whether both its ends lie on a
 ## road or on a street that is left. One left out for its slope has `pct`, its rise in metres to the hundred
-## between the heights of its ends.
+## between the heights of its ends, and has `steps`, the id of the steps, when it was made into steps.
+## A flight of steps of the table that is not laid is here with &"steps" as `what`, and a drive with &"drive", whose
+## `area` is a ground. No path is: one that cannot be is not told of.
 var left_out: Array[Dictionary] = []
 ## The pins that are laid, but not as the reference table has them, as {id, name, area, what, is_part}.
 ## `is_part` is true when less of the pin is laid than the table has: a stretch of it was cut off, a block of
 ## it was left out, or its streets are more than PIN_SHORT_M shorter than its line in the table (an end fitted
 ## to a junction may take that much, and is not counted). A pin that is laid as one street with another of its name has `street`, the id of the pin
 ## whose street carries it, and no street of its own. Every street pin of the table whose area is on the map is
-## in one place alone: it has a street and no entry here (laid whole), or one entry here, or one in `left_out`.
+## in one place alone: it has a street and no entry here (laid whole), or one entry here, or one in `left_out`. So has
+## every drive whose park is on the map; its `area` is that park.
 var changed: Array[Dictionary] = []
 
 ## The layer of a built map. Its roads are not touched, and know nothing of it.
 static func make(map: BuiltMap) -> MapStreets:
 	var out := MapStreets.new()
 	MapStreetMaking.new(map, out).run()
+	MapFootWays.new(map, out).run()
 	return out
 
 ## The length and depth of the blocks of an area of the map file: what the file gives, or else what its level has.

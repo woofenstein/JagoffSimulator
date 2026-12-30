@@ -38,6 +38,28 @@ const OTHER_GRID_DEG := 33.0
 const AHEAD_M := 30.0
 ## A street leaves a line in the field's direction, if that is no further than this from the right angle.
 const AIM_DEG := 30.0
+## On ground whose streets may slant, which are paths, other limits stand in for some of those of a street: how near a
+## path may come to the end of a line, and to a line that goes its way, to within how many degrees; how sharply it
+## may be bent to a junction; how far from the right angle it may leave a line; and how far beyond the edge it goes.
+## A path that climbs a hillside of 45 in a hundred comes to a level road above it at 17 degrees: at a greater
+## SLANT_BESIDE_DEG it would run beside every such road and join none.
+const SLANT_NEAR_M := 20.0
+const SLANT_BESIDE_M := 15.0
+const SLANT_BESIDE_DEG := 15.0
+const SLANT_BEND_DEG := 60.0
+const SLANT_AIM_DEG := 55.0
+const SLANT_REACH_M := 40.0
+## A path climbs at this share of what the ground allows, to have some to spare when it is bent.
+const SLANT_SHARE := 0.9
+## It turns by this much a step toward the way it wants. Where all that is too steep, it turns farther, tried so many
+## degrees at a time, up to a limit.
+const SLANT_TURN_DEG := 20.0
+const SLANT_TRY_DEG := 5.0
+const SLANT_MOST_DEG := 75.0
+## A path is bent to a junction only where that keeps it this near the ground.
+const SLANT_CUT_M := 4.0
+## A path that comes beside a line may join it this far along, either way.
+const SLANT_ALONG_M := 80.0
 const MOST_M := 4000.0
 ## A street stops this far short of what it must keep out of.
 const KEEP_CLEAR_M := 8.0
@@ -108,6 +130,13 @@ var ground: MapStreets.Ground
 var field: MapStreetField
 var block: Vector2
 var seed_count := 0
+## The limits this ground has: those of streets, or of paths where it slants.
+var near_m := NEAR_M
+var beside_m := BESIDE_M
+var beside_deg := BESIDE_DEG
+var bend_deg := BEND_DEG
+var aim_deg := AIM_DEG
+var edge_reach_m := EDGE_REACH_M
 ## For each line, seeds first: its points, the metres to each, and the stretch that each piece of it is.
 var lines: Array[PackedVector2Array] = []
 var along: Array[PackedFloat32Array] = []
@@ -142,6 +171,13 @@ func _init(of: MapStreets.Ground) -> void:
 	ground = of
 	field = of.field
 	block = of.block
+	if of.slants:
+		near_m = SLANT_NEAR_M
+		beside_m = SLANT_BESIDE_M
+		beside_deg = SLANT_BESIDE_DEG
+		bend_deg = SLANT_BEND_DEG
+		aim_deg = SLANT_AIM_DEG
+		edge_reach_m = SLANT_REACH_M
 	for ring in ground.outlines:
 		rings.append(MapGeo.Ring.new(ring))
 		known = rings[0].box if rings.size() == 1 else known.merge(rings[rings.size() - 1].box)
@@ -437,6 +473,10 @@ func _runs_along(p: Vector2, way: Vector2) -> bool:
 
 ## The direction of the field's four at `p` that is nearest to `way`, or `way` itself where nothing pulls.
 func _wanted(way: Vector2, p: Vector2) -> Vector2:
+	if ground.slants:
+		var hill := _hillside(p)
+		if hill.z > ground.most_pct * SLANT_SHARE:
+			return _slant(way, Vector2(hill.x, hill.y), hill.z)
 	var wanted := field.direction(p)
 	if wanted == Vector2.ZERO:
 		return way
@@ -446,7 +486,37 @@ func _wanted(way: Vector2, p: Vector2) -> Vector2:
 			best = other
 	return best
 
+## The way nearest to `way` that climbs a hillside of `pct` in a hundred, whose line is `level`, at SLANT_SHARE of what
+## the ground allows: one of the two that slant across that line, either way along. Where those are far enough from
+## the hillside's line for a street to leave it, that line is one of the ways too.
+func _slant(way: Vector2, level: Vector2, pct: float) -> Vector2:
+	var off := asin(ground.most_pct * SLANT_SHARE / pct)
+	var best := Vector2.ZERO
+	for turn: float in [off, -off, 0.0] if off > deg_to_rad(beside_deg) else [off, -off]:
+		for one: Vector2 in [level.rotated(turn), -level.rotated(turn)]:
+			if best == Vector2.ZERO or one.dot(way) > best.dot(way):
+				best = one
+	return best
+
+## Whether the ground between two places near each other rises more than it may, along the way from one to the other.
+func _too_steep(p: Vector2, q: Vector2, way: Vector2) -> bool:
+	return ground.most_pct > 0.0 and absf(field.rise((p + q) / 2.0).dot(way)) * 100.0 > ground.most_pct
+
 # --- Growing a street ---
+
+## Which way a street that may slant goes on from `p`: turned toward the way that the ground there wants, by
+## SLANT_TURN_DEG at the most, or all the way to it where it would be too steep otherwise. At its start it turns
+## only for that.
+func _turned_on_foot(p: Vector2, way: Vector2, at_start: bool) -> Vector2:
+	var wanted := _wanted(way, p + way * STEP_M / 2.0)
+	var off := way.angle_to(wanted)
+	var turned := way if at_start else way.rotated(clampf(off, -deg_to_rad(SLANT_TURN_DEG), deg_to_rad(SLANT_TURN_DEG)))
+	for step in 2 * roundi(SLANT_MOST_DEG / SLANT_TRY_DEG) + 1:
+		# No farther, then a little one way, a little the other, and so on: the first of them that is not too steep.
+		var tried := turned.rotated(deg_to_rad(SLANT_TRY_DEG) * ceili(step / 2.0) * (1.0 if step % 2 == 1 else -1.0))
+		if absf(field.rise(p + tried * STEP_M / 2.0).dot(tried)) * 100.0 <= ground.most_pct * SLANT_SHARE + 0.01:
+			return tried
+	return turned
 
 ## The first line that the way from `p` to `q` crosses, as {stretch, at, m}: `m` the metres from `p`. Empty when
 ## it crosses none. Crossings nearer `p` than `clear` do not count, of the line `left` alone or of every line when
@@ -482,10 +552,10 @@ func _way_out_of_ground(p: Vector2, q: Vector2) -> Vector2:
 ## -1 when there is none. x: one it would run beside, within BESIDE_M of it and level with `q`, not only ahead of
 ## it or behind. y: one whose end is within NEAR_M, ahead of it or behind: that may last a few steps.
 func _beside(q: Vector2, way: Vector2) -> Vector2i:
-	var same_way := cos(deg_to_rad(BESIDE_DEG))
+	var same_way := cos(deg_to_rad(beside_deg))
 	var out := Vector2i(-1, -1)
-	var least := BESIDE_M
-	for stretch in _near(Rect2(q, Vector2.ZERO).grow(BESIDE_M)):
+	var least := beside_m
+	for stretch in _near(Rect2(q, Vector2.ZERO).grow(beside_m)):
 		if line_of[stretch] < 0 or gone[stretch] == 1:
 			continue
 		var run := to[stretch] - from[stretch]
@@ -499,7 +569,7 @@ func _beside(q: Vector2, way: Vector2) -> Vector2i:
 				or (level > length and starts_m[stretch] + length > _length(line) - 0.01 and not free[line] & 2)
 		if past_join or level < -STEP_M / 2.0 or level > length + STEP_M / 2.0:
 			var tip := from[stretch] if level < 0.0 else to[stretch]
-			if q.distance_to(tip) < NEAR_M + SPARE_M / 2.0:
+			if q.distance_to(tip) < near_m + SPARE_M / 2.0:
 				out.y = line_of[stretch]
 			continue
 		var apart := absf((q - from[stretch]).cross(run)) / length
@@ -513,7 +583,7 @@ func _beside(q: Vector2, way: Vector2) -> Vector2i:
 ## filed yet. Beside is within NEAR_M + SPARE_M of a part ITSELF_M or more away along the street that goes the
 ## same way to within BESIDE_DEG.
 func _meets_itself(half: Half, twin: Half, p: Vector2, q: Vector2, way: Vector2, walked: float) -> bool:
-	var same_way := cos(deg_to_rad(BESIDE_DEG))
+	var same_way := cos(deg_to_rad(beside_deg))
 	for part: Half in [half, twin]:
 		# A twin that came to nothing is not laid. The half's own end is not known while it grows.
 		if part == null or part.points.size() < 2 or (part != half and part.end == EMPTY):
@@ -526,7 +596,7 @@ func _meets_itself(half: Half, twin: Half, p: Vector2, q: Vector2, way: Vector2,
 			if crossing != null and (part == half or (crossing as Vector2).distance_to(twin.points[0]) > SAME_M):
 				return true
 			var apart := walked + STEP_M - part.at_m[k] if part == half else walked + STEP_M + part.at_m[k - 1]
-			if apart >= ITSELF_M and q.distance_to(Geometry2D.get_closest_point_to_segment(q, a, b)) < NEAR_M + SPARE_M \
+			if apart >= ITSELF_M and q.distance_to(Geometry2D.get_closest_point_to_segment(q, a, b)) < near_m + SPARE_M \
 					and absf((b - a).normalized().dot(way)) > same_way:
 				return true
 	return false
@@ -547,7 +617,10 @@ func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 	var bends := false    # whether it is turning to the field's direction
 	var steps := 0
 	while walked < MOST_M and steps < 1000:
-		if steps > 0:
+		if ground.slants:
+			left = -2 if left == -1 and steps > 0 else left
+			way = _turned_on_foot(p, way, steps == 0)
+		elif steps > 0:
 			left = -2 if left == -1 else left    # past its first step, no line but the one it met last
 			var wanted := _wanted(way, p)
 			var off := absf(way.angle_to(wanted))
@@ -568,7 +641,7 @@ func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 		steps += 1
 		var clear := 0.5 if steps == 1 else 0.05
 		var q := p + way * STEP_M
-		if ground.most_pct > 0.0 and absf(field.rise((p + q) / 2.0).dot(way)) * 100.0 > ground.most_pct:
+		if _too_steep(p, q, way):
 			return _end_free(half, walked, last_m, way)
 		if _meets_itself(half, twin, p, q, way, walked):
 			return _end_free(half, walked, last_m, way)
@@ -592,7 +665,7 @@ func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 			out_m = p.distance_to(leaves)
 		elif not entered:
 			entered = _inside(q)
-			if not entered and walked + STEP_M > EDGE_REACH_M:
+			if not entered and walked + STEP_M > edge_reach_m:
 				return _cut_back(half)
 		if not crossing.is_empty() and crossing_m <= minf(barred_m, out_m):
 			var met := _meet(half, crossing, way, walked + crossing_m, last_m, false)
@@ -640,7 +713,7 @@ func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 			return _end_free(half, walked + stop, last_m, way, p + way * stop)
 		if out_m < INF:
 			# It may go a little farther to end on a road or a street just outside.
-			var ahead := _first_crossing(leaves, leaves + way * EDGE_REACH_M, 0.0, false)
+			var ahead := _first_crossing(leaves, leaves + way * edge_reach_m, 0.0, false)
 			if not ahead.is_empty() and _open_to(leaves, ahead["at"]):
 				var met := _meet(half, ahead, way, walked + out_m + ahead["m"], last_m, true)
 				if met.is_empty():
@@ -655,8 +728,10 @@ func _grow(start: Vector2, way: Vector2, twin: Half = null) -> Half:
 			return _end_free(half, walked + maxf(out_m - 0.5, 0.0), last_m, way, p + way * maxf(out_m - 0.5, 0.0))
 		var near := _beside(q, way)
 		passing = passing + 1 if near.y >= 0 else 0
-		if near.x >= 0 or passing * STEP_M > NEAR_M:
+		if near.x >= 0 or passing * STEP_M > near_m:
 			var met := _join_end(half, near.x if near.x >= 0 else near.y, q, way, walked + STEP_M, last_m)
+			if met.is_empty() and ground.slants:
+				met = _join_beside(half, near.x if near.x >= 0 else near.y, q, way, walked, last_m)
 			if met.is_empty():
 				return _cut_back(half)
 			half.cut_to(met["bend_from"])
@@ -691,7 +766,7 @@ func _meet(half: Half, crossing: Dictionary, way: Vector2, own_m: float, last_m:
 	var other := line_of[stretch]
 	var at: Vector2 = crossing["at"]
 	var run := (to[stretch] - from[stretch]).normalized()
-	if absf(run.dot(way)) > cos(deg_to_rad(BESIDE_DEG)) or own_m - last_m < JUNCTION_M + SPARE_M:
+	if absf(run.dot(way)) > cos(deg_to_rad(beside_deg)) or own_m - last_m < JUNCTION_M + SPARE_M:
 		return {}
 	var metres := starts_m[stretch] + from[stretch].distance_to(at)
 	var met := {"how": ENDS if must_end else CROSSES, "line": other, "m": metres, "at": at, "own_m": own_m,
@@ -740,10 +815,12 @@ func _bend(half: Half, met: Dictionary, own_m: float, last_m: float, way: Vector
 	var target: Vector2 = met["at"]
 	var bent := target - start
 	var length := bent.length()
-	if length < JUNCTION_M + SPARE_M or bent.normalized().dot(way) < cos(deg_to_rad(BEND_DEG)):
+	if length < JUNCTION_M + SPARE_M or bent.normalized().dot(way) < cos(deg_to_rad(bend_deg)):
 		return false
 	var run := _way(met["line"], met["m"])
 	if _is_sharp(target, -bent / length):
+		return false
+	if ground.slants and not _is_walkable(start, target):
 		return false
 	# The bent piece must not run beside a line either.
 	var along_m := STEP_M
@@ -759,10 +836,24 @@ func _bend(half: Half, met: Dictionary, own_m: float, last_m: float, way: Vector
 	met["side"] = _side(run, -bent)
 	return true
 
+## Whether a straight piece of path keeps its slope from end to end, and stays within SLANT_CUT_M of the ground.
+func _is_walkable(a: Vector2, b: Vector2) -> bool:
+	var from_h := field.height_at(a)
+	var to_h := field.height_at(b)
+	var length := a.distance_to(b)
+	if absf(to_h - from_h) * 100.0 > ground.most_pct * SLANT_SHARE * length:
+		return false
+	var metres := STEP_M / 2.0
+	while metres < length:
+		if absf(lerpf(from_h, to_h, metres / length) - field.height_at(a.lerp(b, metres / length))) > SLANT_CUT_M:
+			return false
+		metres += STEP_M / 2.0
+	return true
+
 ## Whether a street that leaves `at` in the direction `way` would leave it beside a line that is there already:
 ## no further from its direction than BESIDE_DEG.
 func _is_sharp(at: Vector2, way: Vector2) -> bool:
-	var same_way := cos(deg_to_rad(BESIDE_DEG))
+	var same_way := cos(deg_to_rad(beside_deg))
 	for stretch in _near(Rect2(at, Vector2.ZERO).grow(SAME_M)):
 		if line_of[stretch] < 0 or gone[stretch] == 1:
 			continue
@@ -789,6 +880,49 @@ func _join_end(half: Half, other: int, q: Vector2, way: Vector2, own_m: float, l
 			return met
 	return {}
 
+## A path that comes beside a line ends on it, a little ahead: on a junction of that line, or far enough from all of
+## them, wherever the path turns least to reach it. Gives what it meets, as _meet() does, or nothing.
+func _join_beside(half: Half, other: int, q: Vector2, way: Vector2, own_m: float, last_m: float) -> Dictionary:
+	var nearest := _metres_at(other, q)
+	var places := PackedFloat32Array()
+	var reach := roundi(SLANT_ALONG_M / STEP_M)
+	for step in range(-reach, reach + 1):
+		places.append(clampf(nearest + step * STEP_M, 0.0, _length(other)))
+	for m in join_m[other]:
+		if absf(m - nearest) <= SLANT_ALONG_M:
+			places.append(m)
+	var tries: Array[Array] = []
+	for m in places:
+		var apart := _to_join(other, m)
+		if (apart > SAME_M and apart < JUNCTION_M + SPARE_M) or (apart > SAME_M and minf(m, _length(other) - m) < FREE_END_M + SPARE_M):
+			continue
+		tries.append([(_place(other, m) - half.place(maxf(last_m, half.length() - BEND_BACK_M))).normalized().dot(way), m])
+	tries.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for one in tries:
+		var m: float = one[1]
+		var met := {"how": ENDS, "line": other, "m": m, "at": _place(other, m), "own_m": own_m}
+		if _bend(half, met, own_m, last_m, way):
+			return met
+	return {}
+
+## A path that can go no farther ends on the nearest line about it that it can be bent to, no farther off than the
+## paths are apart. Gives what it meets, as _meet() does, or nothing.
+func _join_near(half: Half, way: Vector2, last_m: float) -> Dictionary:
+	var end := half.points[half.points.size() - 1]
+	var apart := {}
+	for stretch in _near(Rect2(end, Vector2.ZERO).grow(block.y)):
+		if line_of[stretch] >= 0 and gone[stretch] == 0:
+			var metres := end.distance_to(Geometry2D.get_closest_point_to_segment(end, from[stretch], to[stretch]))
+			if metres <= block.y and metres < apart.get(line_of[stretch], INF):
+				apart[line_of[stretch]] = metres
+	var near: Array = apart.keys()
+	near.sort_custom(func(a: int, b: int) -> bool: return apart[a] < apart[b])
+	for other: int in near:
+		var met := _join_beside(half, other, end, way, half.length(), last_m)
+		if not met.is_empty():
+			return met
+	return {}
+
 ## A street whose free end points at the step from `p` to `q`, from no farther than CARRY_M, is carried on to
 ## it: gives the meeting, as _meet() does, or nothing.
 func _carried_to(half: Half, p: Vector2, q: Vector2, way: Vector2, walked: float, last_m: float) -> Dictionary:
@@ -808,7 +942,7 @@ func _carried_to(half: Half, p: Vector2, q: Vector2, way: Vector2, walked: float
 				if not _first_crossing(tip, at, 0.05, false).is_empty() or not _first_crossing(tip, at, 0.0, true).is_empty():
 					continue    # something lies between the two
 				var own_m := walked + p.distance_to(at)
-				if absf(out.dot(way)) > cos(deg_to_rad(BESIDE_DEG)) or own_m - last_m < JUNCTION_M + SPARE_M or p.distance_to(at) < 0.05:
+				if absf(out.dot(way)) > cos(deg_to_rad(beside_deg)) or own_m - last_m < JUNCTION_M + SPARE_M or p.distance_to(at) < 0.05:
 					# It cannot be joined here, and would stop just short of this street: it loses its free end.
 					if other >= seed_count:
 						if not _can_drop(other, which):
@@ -827,7 +961,19 @@ func _carried_to(half: Half, p: Vector2, q: Vector2, way: Vector2, walked: float
 	return {}
 
 ## The half ends where it is, meeting nothing, if that is far enough from its last junction; else at that junction.
+## A path does so only when it can be joined to nothing near.
 func _end_free(half: Half, metres: float, last_m: float, way: Vector2, at: Variant = null) -> Half:
+	if ground.slants:
+		half.cut_to(minf(metres, half.length()))
+		var met := _join_near(half, way, last_m)
+		if met.is_empty():
+			return _cut_back(half)
+		half.cut_to(met["bend_from"])
+		met["own_m"] = half.length() + half.points[half.points.size() - 1].distance_to(met["at"])
+		half.add(met["at"], met["own_m"])
+		half.met.append(met)
+		half.end = JOINED
+		return half
 	if metres - last_m < FREE_END_M + SPARE_M:
 		return _cut_back(half)
 	if at != null and metres > half.length():
@@ -871,8 +1017,18 @@ func _is_by_a_free_end(p: Vector2) -> bool:
 					return true
 	return false
 
-## The half ends on the last line it met, or comes to nothing if it met none.
+## The half ends on the last line it met, or comes to nothing if it met none. A path ends at the farthest place of it
+## that is well clear of every line, if there is one far enough from the last line it met.
 func _cut_back(half: Half) -> Half:
+	if ground.slants:
+		var last_m: float = half.met[half.met.size() - 1]["own_m"] if not half.met.is_empty() else 0.0
+		var metres := half.length()
+		while metres - last_m >= FREE_END_M + SPARE_M:
+			if _is_clear(half.place(metres)):
+				half.cut_to(metres)
+				half.end = FREE
+				return half
+			metres -= STEP_M
 	if half.met.is_empty():
 		half.end = EMPTY
 		half.drops.clear()    # it is not laid: no street loses its tail to it
@@ -884,19 +1040,59 @@ func _cut_back(half: Half) -> Half:
 	half.end = JOINED
 	return half
 
+## Whether every line is SHORT_OF_M or more from a place.
+func _is_clear(p: Vector2) -> bool:
+	for stretch in _near(Rect2(p, Vector2.ZERO).grow(SHORT_OF_M + SPARE_M)):
+		if line_of[stretch] >= 0 and gone[stretch] == 0 \
+				and p.distance_to(Geometry2D.get_closest_point_to_segment(p, from[stretch], to[stretch])) < SHORT_OF_M + SPARE_M:
+			return false
+	return true
+
 # --- Setting streets out ---
 
 ## Lays a street on from the free end of a seed.
 func _carry_on(index: int, which: int) -> void:
 	var start := _end(index, which)
 	var way := _way_out(index, which)
-	if not (_inside(start) or _inside(start + way * EDGE_REACH_M)) or _kept_out(start + way) or _on_keep_out(start):
+	if not (_inside(start) or _inside(start + way * edge_reach_m)) or _kept_out(start + way) or _on_keep_out(start):
 		return
 	if _to_join(index, 0.0 if which == 1 else _length(index)) < JUNCTION_M + SPARE_M:
 		return    # the seed ends just past a junction: a street from its end would make another too near
-	var half := _grow(start, way)
+	var half := _grow(start, way) if not ground.slants else _best_of(start, way, Vector2.ZERO)
 	if half.end != EMPTY:
 		_commit(index, 0.0 if which == 1 else _length(index), 3, half, Half.new())
+
+## The best path that can be grown from `start` about the way `out`: in that way itself, or in one of those that the
+## hillside there wants, on the same side of the line `along` it leaves and no nearer to its direction than one path
+## may meet another. The longest that comes to a line is best, or else the longest.
+func _best_of(start: Vector2, out: Vector2, along: Vector2, twin: Half = null) -> Half:
+	var ways: Array[Vector2] = [out]
+	var hill := _hillside(start + out * STEP_M)
+	var level := Vector2(hill.x, hill.y)
+	var off := asin(minf(ground.most_pct * SLANT_SHARE / maxf(hill.z, 0.001), 1.0))
+	for turn: float in [0.0, off, -off]:
+		for one: Vector2 in [level.rotated(turn), -level.rotated(turn)]:
+			if one.dot(out) > cos(deg_to_rad(SLANT_MOST_DEG)) and absf(one.dot(along)) < cos(deg_to_rad(beside_deg)):
+				ways.append(one)
+	ways.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.dot(out) > b.dot(out))
+	var best := Half.new()
+	for one in ways:
+		var half := _grow(start, one, twin)
+		if half.end != EMPTY and not _strays(half) and (best.end == EMPTY or (half.end == JOINED and best.end != JOINED) \
+				or (half.length() > best.length() and (half.end == JOINED or best.end != JOINED))):
+			best = half
+	return best
+
+## Whether a path is outside the ground for more than SLANT_REACH_M on end.
+func _strays(half: Half) -> bool:
+	var outside := 0.0
+	var metres := 0.0
+	while metres <= half.length():
+		outside = 0.0 if _inside(half.place(metres)) else outside + STEP_M / 2.0
+		if outside > SLANT_REACH_M:
+			return true
+		metres += STEP_M / 2.0
+	return false
 
 ## Lays a street across the end of a street that climbed a hillside and met nothing.
 func _lay_across(index: int, which: int) -> void:
@@ -1042,12 +1238,13 @@ func _set_out(index: int, metres: float, mask: int) -> int:
 		var across := way.orthogonal() if _side(way, way.orthogonal()) == side else -way.orthogonal()
 		# It leaves in the field's direction half a block out, if that is near enough to the right angle.
 		var aim := _wanted(across, start + across * block.y / 2.0)
-		if absf(across.angle_to(aim)) <= deg_to_rad(AIM_DEG):
+		if absf(across.angle_to(aim)) <= deg_to_rad(aim_deg):
 			across = aim
-		if mask & side and not (_inside(start) or _inside(start + across * EDGE_REACH_M)):
+		if mask & side and not (_inside(start) or _inside(start + across * edge_reach_m)):
 			outside |= side
 		elif mask & side and not _kept_out(start + across):
-			halves[side - 1] = _grow(start, across, halves[0] if side == 2 else null)
+			halves[side - 1] = _grow(start, across, halves[0] if side == 2 else null) if not ground.slants \
+				else _best_of(start, across, way, halves[0] if side == 2 else null)
 	var sides := (1 if halves[0].end != EMPTY else 0) | (2 if halves[1].end != EMPTY else 0)
 	if sides != 0:
 		_commit(index, metres, sides, halves[0], halves[1])
