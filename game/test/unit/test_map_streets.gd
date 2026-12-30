@@ -1284,6 +1284,14 @@ func test_a_pin_whose_end_is_not_clear_when_drawn_back_20_m_is_not_laid() -> voi
 	assert_eq(notes[notes.size() - 1], "it runs beside First Street however it is cut")
 
 ## Whether a path's free end is by another line does not hang on how the metres of its own last stop are rounded.
+func test_an_end_of_a_path_drawn_by_hand_is_set_on_the_line_it_comes_to_within_2_m() -> void:
+	var ways := MapFootWays.new(null, MapStreets.new())
+	ways._add(_line([Vector2(0, 0), Vector2(100, 0)]), MapStreetMaking.ROAD, &"")
+	ways._add(_line([Vector2(50, 30), Vector2(50, 90)]), MapStreetMaking.LAID, &"a_park")
+	assert_eq(ways._set_on_a_line(Vector2(20, 1.5)), Vector2(20, 0), "onto the road")
+	assert_eq(ways._set_on_a_line(Vector2(48.5, 60)), Vector2(50, 60), "onto a path that is there already")
+	assert_eq(ways._set_on_a_line(Vector2(20, 2.5)), Vector2(20, 2.5), "and it stays where no line is that near")
+
 func test_the_free_end_of_a_path_is_never_by_the_path_itself_and_is_by_a_line_20_m_away() -> void:
 	for i in 50:
 		var end := Vector2(100.0 + 1.37 * i, 60.0 + 0.73 * i)

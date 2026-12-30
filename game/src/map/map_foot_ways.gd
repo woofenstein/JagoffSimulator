@@ -50,6 +50,8 @@ const HIGH_DECK_M := 5.0
 const DECK_STEP_M := 2.0
 ## What a note calls a street of the pattern, which has no name.
 const UNNAMED := "a side street"
+## An end of a path drawn by hand that is this near a line or nearer is set on it.
+const HAND_REACH_M := 2.0
 ## A flight left out is said to lie by a street or a road of a name that is no farther from its middle than this.
 const BY_REACH_M := 200.0
 
@@ -315,10 +317,17 @@ func _drive(line: PackedVector2Array, its_name: String, where: StringName, notes
 		joins_on[crossing["line"]].append(crossing["line_m"])
 	return best
 
+## The paths drawn by hand go in first, each end of one set on the road or the path that it comes to. The paths that
+## are laid start from them as from the roads, and the rules for paths hold for them as for the rest.
 func _lay_paths() -> void:
 	for entry in map.data.grounds:
 		if not entry.has("paths_m"):
 			continue
+		for path: Dictionary in entry.get("paths", []):
+			var drawn := map.warp.line_to_game(path["points_real"])
+			drawn[0] = _set_on_a_line(drawn[0])
+			drawn[drawn.size() - 1] = _set_on_a_line(drawn[drawn.size() - 1])
+			_add(drawn, LAID, entry["id"])
 		var ground := MapStreets.Ground.new()
 		ground.outlines = [_ring_of(entry["id"])]
 		var known := _box_of(ground.outlines[0]).grow(MapStreetLaying.KNOWN_M)
@@ -334,6 +343,18 @@ func _lay_paths() -> void:
 		ground.slants = true
 		for line in MapStreets.lay(ground):
 			_add(line, LAID, entry["id"])
+
+## The place on the nearest line of the net, where one is within HAND_REACH_M, and else the place itself.
+func _set_on_a_line(at: Vector2) -> Vector2:
+	var best := at
+	var least := HAND_REACH_M
+	for line in net.lines:
+		for i in range(1, line.size()):
+			var on := Geometry2D.get_closest_point_to_segment(at, line[i - 1], line[i])
+			if at.distance_to(on) < least:
+				least = at.distance_to(on)
+				best = on
+	return best
 
 ## A path or a drive is of the park it was laid for, and of no area.
 func _put_in(street: MapStreets.Street, where: StringName) -> void:

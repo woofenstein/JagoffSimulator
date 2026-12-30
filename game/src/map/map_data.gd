@@ -10,9 +10,11 @@ const ANCHOR_KINDS: Array[StringName] = [&"centre", &"landmark", &"crossing", &"
 const LINK_KINDS: Array[StringName] = [&"bridge", &"tunnel", &"incline"]
 const AREA_LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
 const GROUND_KINDS: Array[StringName] = [&"park", &"cemetery", &"zoo", &"basin"]
-const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall"]
+const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall",
+	&"court", &"pool", &"dog_park", &"track", &"playground", &"garden", &"statue", &"car_park"]
 ## The landmarks that must say which way they lie.
-const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall"]
+const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall",
+	&"court", &"pool", &"dog_park", &"track", &"playground", &"garden", &"car_park"]
 ## What grows in a park: woods with a few clearings, woods and fields, or grass all over.
 const COVERS: Array[StringName] = [&"woods", &"mixed", &"open"]
 ## The paths of a park are at least so many metres apart, and at most.
@@ -77,7 +79,9 @@ const RIVER_FIELDS: Dictionary = {"id": ID, "name": TEXT, "ref": ID}
 const HEIGHT_FIELDS: Dictionary = {"kind": ID, "centre_real": PLACE, "radius_real_m": POSITIVE,
 	"by_m": [POSITIVE, null], "to_m": [NUMBER, null], "reason": TEXT}
 const GROUND_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "ref": [ID, &""],
-	"outline_real": [OUTLINE, []], "cover": [ID, &""], "paths_m": [NUMBER, null], "source": TEXT}
+	"outline_real": [OUTLINE, []], "cover": [ID, &""], "paths_m": [NUMBER, null], "paths": [LIST, []], "source": TEXT}
+## A foot path of a park that is drawn by hand. The paths that are laid for the park start from it.
+const PATH_FIELDS: Dictionary = {"points_real": LINE, "source": TEXT}
 const LANDMARK_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "real": PLACE,
 	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "source": TEXT}
 
@@ -464,6 +468,14 @@ func _check_ground(e: Dictionary, where: String) -> void:
 			errors.append("%s: paths_m: only a park has them" % where)
 		elif e["paths_m"] < PATHS_M.x or e["paths_m"] > PATHS_M.y:
 			errors.append("%s: paths_m must be from %.0f to %.0f, and is %s" % [where, PATHS_M.x, PATHS_M.y, e["paths_m"]])
+	if e.has("paths"):
+		if not e["paths"].is_empty() and not e.has("paths_m"):
+			errors.append("%s: paths: only a park with paths_m has paths drawn by hand" % where)
+		e["paths"] = _entries(e["paths"], where + ": path", PATH_FIELDS, func(path: Dictionary, at: String) -> void:
+			_check_source(path, at)
+			if path.has("points_real"):
+				_check_near(path["points_real"], at + ": points_real")
+				path["points_real"] = _places(path["points_real"]))
 
 func _check_landmark(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", LANDMARK_KINDS, where)

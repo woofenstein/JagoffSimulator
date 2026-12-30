@@ -348,7 +348,7 @@ func test_an_unknown_kind_of_ground_or_landmark_is_reported() -> void:
 	_ground("highland_park")["kind"] = "park"
 	_landmark("bank_tower")["kind"] = "castle"
 	_assert_one_error(["landmarks.json: landmark bank_tower: kind",
-		"castle is not one of building, monument, stadium, trailhead, tower, church, hall, works, overlook, mall"])
+		"castle is not one of building, monument, stadium, trailhead, tower, church, hall, works, overlook, mall, court, pool, dog_park, track, playground, garden, statue, car_park"])
 
 func test_a_road_a_ground_or_a_landmark_has_a_name_or_a_parody_and_not_both() -> void:
 	for case: Array in [[_road("main_st"), "roads.json: road main_st"], [_ground("highland_park"), "grounds.json: ground highland_park"],
@@ -402,9 +402,38 @@ func test_a_park_may_say_how_far_apart_its_paths_are() -> void:
 		_ground("highland_park")["paths_m"] = metres
 		_assert_one_error(["grounds.json: ground highland_park: paths_m", "from 40 to 200"])
 
+func test_a_statue_like_a_building_need_not_say_which_way_it_lies() -> void:
+	_landmark("bank_tower")["kind"] = "statue"
+	_landmark("bank_tower").erase("bearing_deg")
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq(data.errors, PackedStringArray())
+	assert_eq(data.landmarks[0]["kind"], &"statue")
+
 func test_only_a_park_has_paths() -> void:
 	_ground("zoo")["paths_m"] = 90
 	_assert_one_error(["grounds.json: ground zoo: paths_m", "only a park"])
+
+func test_a_park_with_paths_may_have_some_drawn_by_hand() -> void:
+	assert_eq(MapData.from_tables(_files, _ref).grounds[0]["paths"], [] as Array[Dictionary], "a park that says nothing has none")
+	var drawn := {"points_real": [[40.0301, -79.9502], [40.0305, -79.9502], [40.0309, -79.9499]], "source": "hand: round the pond"}
+	_ground("highland_park").merge({"paths_m": 90, "paths": [drawn]})
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq(data.errors, PackedStringArray())
+	assert_eq(data.grounds[0]["paths"].size(), 1)
+	assert_eq(data.grounds[0]["paths"][0]["source"], "hand: round the pond")
+	var line: PackedVector2Array = data.grounds[0]["paths"][0]["points_real"]
+	assert_eq(line.size(), 3)
+	assert_almost_eq(line[0], MapGeo.to_real(40.0301, -79.9502, data.origin_lat, data.origin_lon), Vector2(0.01, 0.01))
+	drawn["source"] = "round the pond"
+	_assert_one_error(["grounds.json: ground highland_park: path 1", "source must begin with an id of the reference, or be hand:"])
+	drawn["source"] = "hand: round the pond"
+	drawn["points_real"] = [[40.0301, -79.9502]]
+	_assert_one_error(["grounds.json: ground highland_park: path 1: points_real", "at least 2"])
+	drawn["points_real"] = [[40.0301, -79.9502], [40.0305, 79.9502]]
+	_assert_one_error(["grounds.json: ground highland_park: path 1: points_real", "km from the origin"])
+	drawn["points_real"] = [[40.0301, -79.9502], [40.0305, -79.9502]]
+	_ground("highland_park").erase("paths_m")
+	_assert_one_error(["grounds.json: ground highland_park: paths", "only a park with paths_m"])
 
 func test_a_ground_that_is_no_park_takes_no_cover() -> void:
 	assert_eq(MapData.from_tables(_files, _ref).grounds.slice(1).map(func(ground: Dictionary) -> StringName: return ground["cover"]), [&"", &"", &""])
@@ -412,7 +441,7 @@ func test_a_ground_that_is_no_park_takes_no_cover() -> void:
 	_assert_one_error(["grounds.json: ground zoo: cover", "only a park"])
 
 func test_every_landmark_but_a_building_and_a_monument_says_which_way_it_lies() -> void:
-	for kind: String in ["stadium", "trailhead", "tower", "church", "hall", "works", "overlook", "mall"]:
+	for kind: String in ["stadium", "trailhead", "tower", "church", "hall", "works", "overlook", "mall", "court", "pool", "dog_park", "track", "playground", "garden", "car_park"]:
 		_landmark("bank_tower").merge({"kind": kind, "bearing_deg": 66.5}, true)
 		var data := MapData.from_tables(_files, _ref)
 		assert_eq(data.errors, PackedStringArray())
