@@ -549,6 +549,10 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 				if run.x - at > best.y - best.x:
 					best = Vector2(at, run.x)
 				at = maxf(at, run.y)
+			# Another pin may run beside the very end of this one: then no length of this one is beside it, and that end
+			# is drawn back a step.
+			if best.y - best.x > length - 0.01:
+				best = Vector2(MapStreets.PIN_STEP_M if runs[0].y < 0.01 else 0.0, length - (MapStreets.PIN_STEP_M if runs[runs.size() - 1].x > length - 0.01 else 0.0))
 			if best.y - best.x < MapStreets.PIN_PIECE_M:
 				if best.y - best.x < 0.5:
 					notes.append("all of it runs beside %s" % near["name"])

@@ -1203,6 +1203,42 @@ func test_the_part_of_a_pin_that_runs_beside_a_road_is_cut_off_and_the_rest_is_l
 	assert_eq(short.fit(_line([Vector2(0, 10), Vector2(300, 10), Vector2(380, 68)]), "Slant Street", notes).size(), 0, "under 100 m are left")
 	assert_string_contains(notes[notes.size() - 1], "100 m")
 
+## The earlier pin is near the later one's end and at no other place of it, so there is no stretch to cut off: the end is
+## drawn back until the earlier pin runs beside it no more.
+func test_a_pin_whose_very_end_an_earlier_pin_runs_beside_is_laid_a_step_shorter() -> void:
+	var making := MapStreetMaking.new(null, MapStreets.new())
+	var way := Vector2.from_angle(deg_to_rad(44.0))
+	var start := Vector2(100, 22)
+	for side: float in [1.0, -1.0]:    # it cannot be moved aside
+		making.keep_out_line(_line([start + way * 100.0 + way.orthogonal() * side * 3.0, start + way * 100.0 + way.orthogonal() * side * 17.0]))
+	var notes := PackedStringArray()
+	assert_eq(making.fit(_line([Vector2(0, 0), Vector2(300, 0)]), "First Street", notes).size(), 2)
+	notes.clear()
+	var laid := making.fit(_line([start, start + way * 220.0]), "Second Street", notes)
+	assert_gt(laid.size(), 1, "it is laid: %s" % ", ".join(notes))
+	if laid.size() < 2:
+		return
+	assert_between(MapGeo.polyline_length(laid), 210.0, 219.0, "metres of its 220")
+	assert_true(making.is_last_in_part)
+	assert_string_contains(", ".join(notes), "cut off where it runs beside First Street")
+
+## Whether a path's free end is by another line does not hang on how the metres of its own last stop are rounded.
+func test_the_free_end_of_a_path_is_never_by_the_path_itself_and_is_by_a_line_20_m_away() -> void:
+	for i in 50:
+		var end := Vector2(100.0 + 1.37 * i, 60.0 + 0.73 * i)
+		var ways := MapFootWays.new(null, MapStreets.new())
+		var line := _line([Vector2.ZERO, Vector2(40.3, 11.7), end])
+		ways._add(line, MapStreetMaking.LAID, &"a_park")
+		ways.node_at = _line([line[0], end])
+		ways.block_line = PackedInt32Array([0])
+		ways.block_from = PackedInt32Array([0])
+		ways.block_to = PackedInt32Array([1])
+		ways.stop_m = [PackedFloat32Array([0.0, MapGeo.polyline_length(line)])]
+		ways.alive = [PackedByteArray([1])]
+		assert_false(ways._is_by_a_line(1, 0), "a path of %.6f m, alone" % MapGeo.polyline_length(line))
+		ways._add(_line([end + Vector2(20, -50), end + Vector2(20, 50)]), MapStreetMaking.ROAD, &"")
+		assert_true(ways._is_by_a_line(1, 0), "and with a street 20 m from its end")
+
 func test_a_pin_that_cannot_be_bent_to_the_junction_it_passes_ends_short_of_the_road_there() -> void:
 	var road := _line([Vector2(-300, 0), Vector2(300, 0)])
 	var making := _among([[road, "Main Road"], [_line([Vector2(0, 0), Vector2(-200, -200)]), "Its Side Road"],

@@ -415,7 +415,8 @@ func _is_by_a_line(node: int, block: int) -> bool:
 		if kind[line] == ROAD:
 			return true
 		var metres := net.starts_m[stretch] + net.from[stretch].distance_to(on)
-		if line == block_line[block] and metres >= stop_m[line][block_from[block]] and metres <= stop_m[line][block_to[block]]:
+		# The metres of a line's own end come out a hair off those of its last stop, which are kept in fewer digits.
+		if line == block_line[block] and metres >= stop_m[line][block_from[block]] - MapStreets.TOUCH_M and metres <= stop_m[line][block_to[block]] + MapStreets.TOUCH_M:
 			continue
 		var k := clampi(stop_m[line].bsearch(metres) - 1, 0, alive[line].size() - 1)
 		if alive[line][k] == 1:
