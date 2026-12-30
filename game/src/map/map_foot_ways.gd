@@ -176,7 +176,7 @@ func _run_drives() -> void:
 	for pin in _drive_pins():
 		var notes: PackedStringArray = best.drive_notes[pin["id"]]
 		var table := MapGeo.polyline_length(pin["line"])
-		var entry := {"id": pin["id"], "name": pin["name"], "area": pin["area"]}
+		var entry := {"id": pin["id"], "name": pin["name"], "area": &"", "ground": pin["area"]}
 		if not best_m.has(pin["id"]):
 			entry.merge({"what": &"drive", "why": ", ".join(notes)})
 			out.left_out.append(entry)
@@ -290,6 +290,10 @@ func _lay_paths() -> void:
 		ground.slants = true
 		for line in MapStreets.lay(ground):
 			_add(line, LAID, entry["id"])
+
+## A path or a drive is of the park it was laid for, and of no area.
+func _put_in(street: MapStreets.Street, where: StringName) -> void:
+	street.ground = where
 
 func _kind_of(line: int) -> StringName:
 	return &"local" if kind[line] == PIN else &"path"
@@ -784,23 +788,19 @@ func _join_end(street: int, street_m: float, at: Vector2) -> void:
 ## meet nothing.
 static func of_park(built: BuiltMap, ground: StringName) -> Dictionary:
 	var layer := built.streets
-	var drives := {}    # by their ids: a park and a neighborhood may have one id, and its area does not tell a drive
-	for pin in built.ref.pins():
-		if pin["kind"] == &"drive":
-			drives[pin["id"]] = true
 	var paths_m := 0.0
 	var drives_m := 0.0
 	var piece := {}    # each path -> the first path of its piece
 	var length := {}
 	for i in layer.streets.size():
 		var street := layer.streets[i]
-		if street.area != ground:
+		if street.ground != ground:
 			continue
 		if street.kind == &"path":
 			piece[i] = i
 			length[i] = MapGeo.polyline_length(street.line)
 			paths_m += length[i]
-		elif drives.has(_pin_of(street.id)):
+		else:    # a drive: nothing else is of a park
 			drives_m += MapGeo.polyline_length(street.line)
 	var places := PackedVector2Array()
 	var joined := {}    # [a path, whether it is its start] of each end that has a join

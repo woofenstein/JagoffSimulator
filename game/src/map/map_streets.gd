@@ -141,7 +141,9 @@ class Street:
 	## &"steps": feet alone, and a bike that is carried.
 	var kind: StringName
 	var name: String            # "" for all but a pin
-	var area: StringName        # an area, or a ground for a path or a drive: the two may have the same id
+	var area: StringName        # the area it is in, or &"" for a path or a drive of a park
+	var ground: StringName      # the park that a path or a drive lies in, or &"" for all else. An area and a park
+	                            # may have one id, so the id alone does not tell which is meant.
 	var line: PackedVector2Array
 	var heights: PackedFloat32Array   # one for each point of line
 

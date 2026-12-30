@@ -1408,7 +1408,7 @@ func _file() -> void:
 		if is_first:
 			var street := MapStreets.Street.new()
 			street.kind = _kind_of(i)
-			street.area = area[i]
+			_put_in(street, area[i])
 			street.name = pin_name[i] if kind[i] == PIN else ""
 			if kind[i] == PIN:
 				count[pin_id[i]] = count.get(pin_id[i], 0) + 1
@@ -1468,6 +1468,10 @@ func _file() -> void:
 			entry["is_joined"] = (node_lines[ends.x] > 0 or node_road[ends.x] != NONE) and (node_lines[ends.y] > 0 or node_road[ends.y] != NONE)
 			entry.erase("ends")
 	_settle_pins(count)
+
+## Says of a street where it is: what its line was laid for, which here is an area.
+func _put_in(street: MapStreets.Street, where: StringName) -> void:
+	street.area = where
 
 ## What is done with a stub at an end of a street of line `i`, at `node`: only a pin has stubs. At an end that
 ## meets a line the street is drawn to it, and at one that meets nothing the stub is cut off.

@@ -186,7 +186,7 @@ func _report_streets(built: BuiltMap) -> void:
 	var metres := 0.0
 	var pins := {}    # the id of each pin that has a street of its own -> true
 	for street in layer.streets:
-		if street.kind == &"local" and area_ids.has(street.area):    # and no drive of a park
+		if street.kind == &"local" and street.area != &"":    # and no drive of a park
 			count += 1
 			metres += MapGeo.polyline_length(street.line)
 			if street.name != "":
@@ -246,9 +246,8 @@ static func park_lines(built: BuiltMap) -> PackedStringArray:
 		var has := MapFootWays.of_park(built, ground["id"])
 		out.append("  %s: %.0f m of paths in %s, which meet roads, streets and drives in %s and end free %s; %.0f m of drives" % [ground["name"], has["paths_m"],
 			MapFindings.count(has["pieces"], "piece"), MapFindings.count(has["meetings"], "place"), MapFindings.count(has["free_ends"], "time"), has["drives_m"]])
-	var ids := built.data.areas.map(func(area: Dictionary) -> StringName: return area["id"])
 	for entry in built.streets.changed:
-		if not ids.has(entry["area"]):
+		if entry.get("ground", &"") != &"":
 			out.append("    %s: %s%s" % [entry["name"], "in part: " if entry["is_part"] else "", entry["what"]])
 	for entry in built.streets.left_out:
 		if entry["what"] == &"drive":
@@ -294,7 +293,7 @@ static func pin_groups(layer: MapStreets, data: MapData, pins: Array[Dictionary]
 		area_of[street.id] = street.area
 	var out: Array[PackedStringArray] = [PackedStringArray(), PackedStringArray(), PackedStringArray()]
 	for entry in layer.changed:
-		if not area_names.has(entry["area"]):
+		if entry.get("ground", &"") != &"":
 			continue    # a drive of a park: see park_lines()
 		var pin := "%s, %s%s: " % [entry["name"], area_names[entry["area"]], labels.get(entry["id"], "")]
 		if entry.has("street"):

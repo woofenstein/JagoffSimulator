@@ -1636,7 +1636,7 @@ func _take_layer() -> void:
 	for area in _built.data.areas:
 		areas[area["id"]] = true
 	for street in _built.streets.streets:
-		if street.kind != &"local" or not areas.has(street.area):
+		if street.kind != &"local" or street.area == &"":
 			break    # the side streets are first
 		_side.streets.append(street)
 	for join in _built.streets.joins:
@@ -2594,10 +2594,10 @@ func test_what_comes_after_the_side_streets_is_a_drive_of_a_park_a_path_of_a_par
 				var pin := StringName(":".join(String(street.id).split(":").slice(0, 2)))
 				assert_true(drives.has(pin), "%s is for cars, and is a drive of the table" % street.id)
 				assert_eq(street.name, drives.get(pin, {"name": ""})["name"], "%s has its name" % street.id)
-				assert_eq(street.area, &"schenley_park", "%s is of its park" % street.id)
+				assert_eq(street.ground, &"schenley_park", "%s is of its park" % street.id)
 			&"path":
-				assert_true(PARKS.has(street.area), "%s is of a park with paths" % street.id)
-				assert_string_starts_with(String(street.id), "path:%s:" % street.area)
+				assert_true(PARKS.has(street.ground), "%s is of a park with paths" % street.id)
+				assert_string_starts_with(String(street.id), "path:%s:" % street.ground)
 			&"steps":
 				assert_true(_built.data.areas.any(func(area: Dictionary) -> bool: return area["id"] == street.area), "%s is in an area" % street.id)
 				assert_true(flights.has(street.id) or String(street.id).begins_with("steps:%s:" % street.area), "%s is of the table or made" % street.id)
@@ -2605,6 +2605,37 @@ func test_what_comes_after_the_side_streets_is_a_drive_of_a_park_a_path_of_a_par
 				fail_test("%s is of no kind: %s" % [street.id, street.kind])
 	for kind: StringName in [&"local", &"path", &"steps"]:
 		assert_gt(_later(kind).size(), 4, "there are some of kind %s" % kind)
+
+func test_a_street_has_an_area_or_a_park_and_never_both_and_so_has_what_is_said_of_one() -> void:
+	if not _has_layer():
+		return
+	var areas := {}
+	for area in _built.data.areas:
+		areas[area["id"]] = true
+	assert_true(areas.has(&"highland_park"), "one id is an area's and a park's, and the id alone does not tell which is meant")
+	var counts := {&"local": [0, 0], &"path": [0, 0], &"steps": [0, 0]}    # of each kind, how many have an area and how many a park
+	for street in _built.streets.streets:
+		var in_area: bool = street.area != &""
+		var in_park: bool = street.ground != &""
+		assert_true(in_area != in_park, "%s has an area or a park, and not both: '%s', '%s'" % [street.id, street.area, street.ground])
+		assert_true(not in_area or areas.has(street.area), "%s: %s is an area of the map" % [street.id, street.area])
+		assert_true(not in_park or PARKS.has(street.ground), "%s: %s is a park with paths" % [street.id, street.ground])
+		assert_true(in_park == (street.kind == &"path" or _pins_of(&"drive").has(_pin_id(street.id))), "%s: a path or a drive is of a park, and nothing else is" % street.id)
+		counts[street.kind][1 if in_park else 0] += 1
+	assert_eq(counts[&"path"][0] + counts[&"steps"][1], 0)
+	assert_gt(counts[&"local"][1], 5, "the drives")
+	assert_gt(counts[&"path"][1], 50)
+	var told := 0
+	for entry: Dictionary in _built.streets.changed + _built.streets.left_out:
+		var in_park: bool = entry.get("ground", &"") != &""
+		assert_true((entry["area"] != &"") != in_park, "%s is said to be of an area or of a park: %s" % [entry["id"], entry])
+		assert_true(entry["area"] == &"" or areas.has(entry["area"]), "%s: %s is an area" % [entry["id"], entry["area"]])
+		assert_true(in_park == _pins_of(&"drive").has(entry["id"]), "%s: what is said of a drive is of its park, and nothing else is" % entry["id"])
+		told += 1 if in_park else 0
+	assert_gt(told, 0, "something is said of a drive")
+
+func _pin_id(id: StringName) -> StringName:
+	return StringName(":".join(String(id).split(":").slice(0, 2)))
 
 func test_every_drive_and_every_flight_of_the_table_is_laid_or_left_out_with_a_reason() -> void:
 	if not _has_layer():
@@ -2682,7 +2713,7 @@ func test_a_path_lies_in_its_park_or_goes_just_beyond_it_to_a_street() -> void:
 		return
 	for i in _later(&"path"):
 		var street := _built.streets.streets[i]
-		var ring: PackedVector2Array = _built.grounds_game[street.area]
+		var ring: PackedVector2Array = _built.grounds_game[street.ground]
 		var outside := 0.0
 		var most := 0.0
 		for p in MapGeo.resample(street.line, 1.0):
@@ -2729,7 +2760,7 @@ func test_a_path_ends_free_only_25_m_from_every_line_a_walker_could_step_to_and_
 		for metres: float in [0.0, length]:
 			if _all_joins_of[i].any(func(entry: Array) -> bool: return absf(entry[0] - metres) <= MapStreets.SAME_JOIN_M):
 				continue
-			free[street.area] = free.get(street.area, 0) + 1
+			free[street.ground] = free.get(street.ground, 0) + 1
 			var tip := MapStreets.place_on(street.line, metres)
 			for line in _on_ground + trails:    # a parkway is no line to step to, and does not count
 				assert_gte(MapGeo.distance_to_polyline(tip, line), 24.9, "%s ends free, clear of the roads and the trails" % street.id)
@@ -2794,7 +2825,7 @@ func test_a_path_that_leaves_a_line_and_comes_back_to_it_goes_20_m_from_it() -> 
 func _pieces(park: StringName) -> Array[Dictionary]:
 	var left := {}
 	for i in _later(&"path"):
-		if _built.streets.streets[i].area == park:
+		if _built.streets.streets[i].ground == park:
 			left[i] = true
 	var out: Array[Dictionary] = []
 	while not left.is_empty():

@@ -1395,7 +1395,7 @@ func test_the_report_gives_the_paths_and_drives_of_each_park_and_what_became_of_
 		var street := MapStreets.Street.new()
 		street.id = StringName(one[0])
 		street.kind = one[1]
-		street.area = park["id"]
+		street.ground = park["id"]
 		street.line = PackedVector2Array([one[2], one[3]])
 		layer.streets.append(street)
 	for one: Array in [[0, 50.0, 1, 0.0], [0, 200.0, 2, 0.0], [1, 60.0, 3, 0.0], [2, 60.0, 3, 150.0]]:
@@ -1406,10 +1406,10 @@ func test_the_report_gives_the_paths_and_drives_of_each_park_and_what_became_of_
 		join.with_m = one[3]
 		layer.joins.append(join)
 	layer.changed = [
-		{"id": &"pin:loop", "name": "Loop Drive", "area": &"some_park", "what": "20 m cut off where it runs beside a side street, 300 m of its 320 m laid", "is_part": true},
-		{"id": &"pin:hill", "name": "Hill Drive", "area": &"some_park", "what": "moved 5 m to the east, away from Main Street", "is_part": false},
+		{"id": &"pin:loop", "name": "Loop Drive", "area": &"", "ground": &"some_park", "what": "20 m cut off where it runs beside a side street, 300 m of its 320 m laid", "is_part": true},
+		{"id": &"pin:hill", "name": "Hill Drive", "area": &"", "ground": &"some_park", "what": "moved 5 m to the east, away from Main Street", "is_part": false},
 		{"id": &"pin:a", "name": "Ash Street", "area": &"the_hill", "what": "90 m of its 200 m laid", "is_part": true}]
-	layer.left_out = [{"id": &"pin:lost", "name": "Lost Drive", "area": &"some_park", "what": &"drive", "why": "it runs beside Loop Drive"},
+	layer.left_out = [{"id": &"pin:lost", "name": "Lost Drive", "area": &"", "ground": &"some_park", "what": &"drive", "why": "it runs beside Loop Drive"},
 		{"id": &"pin:b", "name": "Birch Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street"}]
 	assert_eq(MapCli.park_lines(built), PackedStringArray(["", "Paths and drives of the parks:",
 		"  %s: 370 m of paths in 2 pieces, which meet roads, streets and drives in 2 places and end free 4 times; 300 m of drives" % park["name"],
