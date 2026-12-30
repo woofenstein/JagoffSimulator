@@ -566,6 +566,8 @@ const BANK_LEAST_M := 4.0
 ## it is no longer than this in the game.
 const ACCESS_END := "_access"
 const ACCESS_SOURCE := "hand: the owner's round 2 message, a way onto"
+## The paths added since, each with how its source begins.
+const ACCESS_SOURCE_OF: Dictionary = {&"carson_st_access": "hand: approved by the owner on 2026-12-30, a way onto"}
 const ACCESS_MOST_M := 150.0
 ## How high the trails lie all along the banks, as the grading has them without the paths.
 const TRAIL_LEVEL_M := 3.468
@@ -608,7 +610,7 @@ func _assert_is_a_path_from_a_trail_to_a_street(road: Dictionary) -> void:
 	var id: StringName = road["id"]
 	var points: PackedVector2Array = road["points_real"]
 	assert_eq(road["kind"], &"trail", "%s: its kind" % id)
-	assert_string_starts_with(road["source"], ACCESS_SOURCE)
+	assert_string_starts_with(road["source"], ACCESS_SOURCE_OF.get(id, ACCESS_SOURCE))
 	assert_lte(MapGeo.polyline_length(_built.roads.line(id)), ACCESS_MOST_M, "%s: metres long in the game" % id)
 	var to_trail := INF
 	var to_street := INF
@@ -742,7 +744,7 @@ func test_every_road_names_its_reference_line() -> void:
 	assert_eq(by_hand_roads, HAND_ROADS.size(), "roads of the list of those drawn by hand that are in the map")
 	assert_eq(by_hand_streets, HAND_STREETS.size(), "streets of the list of those drawn by hand for a note that are in the map")
 	assert_eq(by_hand_trails, HAND_TRAILS.size(), "trails of the list of those drawn by hand along a bank that are in the map")
-	assert_eq(paths, 8, "paths from a trail to a street: four to a trailhead, and four more")
+	assert_eq(paths, 9, "paths from a trail to a street: four to a trailhead, four more, and round 4's from Carson Street")
 	assert_eq(by_hand_over, BY_HAND_OVER.size(), "roads of the list of those with more by hand than others that are in the map")
 
 func test_every_live_check_passes_or_is_a_listed_exception() -> void:

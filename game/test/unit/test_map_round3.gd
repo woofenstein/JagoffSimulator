@@ -420,6 +420,7 @@ const PATHS: Dictionary = {
 	&"homestead_access": [&"great_allegheny_passage", &"homestead_bridge"],
 	&"second_ave_access": [&"great_allegheny_passage", &"second_ave"],
 	&"route_837_access": [&"great_allegheny_passage", &"route_837"],
+	&"carson_st_access": [&"great_allegheny_passage", &"carson_st"],    # round 4's, approved by the owner on 2026-12-30
 }
 ## Each trailhead, with its name and its path.
 const TRAILHEADS: Dictionary = {

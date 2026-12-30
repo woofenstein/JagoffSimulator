@@ -829,3 +829,31 @@ func test_south_negley_bates_and_beechwood_go_on_to_the_next_road() -> void:
 	for street in _built.streets.streets:
 		assert_false(String(street.id).contains("south-bouquet"), "%s is laid as a pin" % street.id)
 	assert_eq(_streets_of(&"pin:squirrel-hill-north-aylesboro-avenue").size(), 1, "streets that Aylesboro Avenue's pin is laid as")
+
+# --- Task 4: one more way onto the trail ---
+
+## Until round 4 the trail had no way in between the South Side's and Homestead's for 2,233 m, 1,500 m of it beside
+## Carson Street. The path is laid where the street is level with the trail, so that it pulls neither to the other.
+func test_carson_street_has_a_way_onto_the_trail_where_the_two_are_level() -> void:
+	if not _is_loaded():
+		return
+	var path := _road(&"carson_st_access")
+	if path.is_empty():
+		return
+	assert_string_starts_with(path["source"], "hand: approved by the owner on 2026-12-30")
+	var trail := _built_road_of(_built, &"great_allegheny_passage")
+	var carson := _built_road_of(_built, &"carson_st")
+	var ways_in := {}
+	for id: StringName in [&"south_side_access", &"carson_st_access", &"homestead_access"]:
+		ways_in[id] = _metres_where(trail, id)
+		assert_gte(ways_in[id], 0.0, "%s meets the trail" % id)
+	assert_gt(ways_in[&"homestead_access"] - ways_in[&"south_side_access"], 2000.0, "metres of trail from the South Side's way in to Homestead's")
+	assert_lt(ways_in[&"carson_st_access"] - ways_in[&"south_side_access"], 1400.0, "metres of trail from the South Side's way in to Carson Street's")
+	assert_lt(ways_in[&"homestead_access"] - ways_in[&"carson_st_access"], 1400.0, "metres of trail from Carson Street's way in to Homestead's")
+	var at_street := _metres_where(carson, &"carson_st_access")
+	assert_gte(at_street, 0.0, "the path meets Carson Street")
+	assert_almost_eq(_built.roads.height_at(&"carson_st", at_street), _built.roads.height_at(&"great_allegheny_passage", ways_in[&"carson_st_access"]), 0.5,
+		"how high Carson Street runs where the path meets it, against the trail")
+	assert_lt(_built.roads.steepest_pct(&"carson_st_access"), MapRoads.CAP_PCT[&"trail"], "the path's steepest slope")
+	for landmark in _built.data.landmarks:
+		assert_false(String(landmark["id"]).begins_with("carson_st"), "%s: the path has no trailhead and no parking" % landmark["id"])
