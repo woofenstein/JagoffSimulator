@@ -30,8 +30,8 @@ const TITLES: Dictionary = {
 }
 ## These look at the side streets, which the map has from round 3.
 const FROM_ROUND_3: Array[StringName] = [&"local_streets"]
-## These came with round 4, for the roads the owner found lying on each other, the bends he could not hold and the
-## landmarks he asked for in every neighborhood.
+## These came with round 4, for the roads the owner found lying on each other, the bends a car could not hold and the
+## landmarks asked for in every neighborhood.
 const FROM_ROUND_4: Array[StringName] = [&"roads_apart", &"bends", &"landmarks_each"]
 
 ## Said of an exception in `well_formed`.

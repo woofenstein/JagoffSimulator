@@ -73,12 +73,9 @@ static func _middle(ring: PackedVector2Array) -> Vector2:
 		twice += a.cross(b)
 	return ring[0] + sum / (3.0 * twice)
 
-## What the side streets keep out of round a landmark: its footprint, and LANDMARK_CLEAR_M on every side of it. A
-## trailhead's lot lies beside the path it is for, so it has nothing round it.
+## What the side streets keep out of round a landmark: its footprint, and LANDMARK_CLEAR_M on every side of it.
 static func kept_clear(built: BuiltMap, landmark: Dictionary) -> PackedVector2Array:
-	var size: Vector2 = landmark["footprint_m"]
-	if landmark["kind"] != &"trailhead":
-		size += Vector2.ONE * 2.0 * (LANDMARK_CLEAR_M + LANDMARK_SPARE_M)
+	var size: Vector2 = landmark["footprint_m"] + Vector2.ONE * 2.0 * (LANDMARK_CLEAR_M + LANDMARK_SPARE_M)
 	return footprint(built.landmarks_game[landmark["id"]], size, landmark["bearing_deg"])
 
 ## A landmark's footprint as a closed ring: size.x along its compass bearing, and size.y across that. Its first side

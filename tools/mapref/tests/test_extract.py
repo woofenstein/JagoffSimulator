@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import tempfile
 import unittest
@@ -1050,7 +1051,7 @@ class Round4PlacesTest(unittest.TestCase):
     def test_the_table_holds_the_places_that_the_map_uses_and_no_other(self):
         self.assertEqual([place["id"] for place in self.places], ["wd:" + entry["wd"] for entry in self.listed["places"]])
         for place in self.places:
-            self.assertTrue(any(source.startswith(place["id"] + ":") for source in self.sources), place["id"])
+            self.assertTrue(any(re.search(re.escape(place["id"]) + r"\b", source) for source in self.sources), place["id"])
 
     def test_a_place_has_no_name(self):
         for place in self.places:

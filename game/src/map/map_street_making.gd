@@ -203,9 +203,11 @@ func _take_grounds() -> void:
 
 ## The ground round the landmarks as well. It is taken after the streets with a name, which keep out of the footprints
 ## alone: the map file puts no landmark nearer to one. The streets without a name are laid round this too.
+## A trailhead's lot has nothing round it, as it lies beside the path it is for: its footprint is taken already.
 func _take_landmarks() -> void:
 	for landmark in map.data.landmarks:
-		_keep_out(MapGroundChecks.kept_clear(map, landmark))
+		if landmark["kind"] != &"trailhead":
+			_keep_out(MapGroundChecks.kept_clear(map, landmark))
 
 func _keep_out(line: PackedVector2Array) -> void:
 	keep_out.append(line)

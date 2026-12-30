@@ -1225,6 +1225,14 @@ const NEW_GROUNDS: Dictionary = {
 const STAND_INS: Array[String] = ["Fire hall", "School", "Water tank", "Corner church"]
 ## A landmark whose real place lies on a road or a named street is moved off it, by no more than this in reality.
 const MOVED_REAL_M := 60.0
+## The landmarks that no row of the table places and a crossing or a street does: the place each was put from, and the
+## lines of the reference that it lies on.
+const PLACED_BY_HAND: Dictionary = {
+	&"forbes_murray_clock": [40.438056, -79.922984, [&"road:forbes-ave", &"road:murray-ave"]],
+	&"grandview_overlook": [40.434875, -80.011892, [&"road:grandview-ave"]],
+	&"canton_ave_sign": [40.409091, -80.030014, [&"pin:beechview-canton-avenue"]]}
+## How far a ground cut from an outline of the reference may reach out of that outline, in real metres.
+const CUT_REAL_M := 5.0
 const CLEAR_M := 6.0
 
 func _in_area(at: Vector2, area: StringName) -> bool:
@@ -1290,6 +1298,38 @@ func test_a_landmark_placed_by_a_row_of_the_table_stands_within_60_m_of_it() -> 
 			assert_eq(row, &"hand", "%s: it says so when it is placed by hand" % landmark["id"])
 			assert_true(STAND_INS.has(landmark["name"]) == landmark["source"].contains("stands in for"), "%s: a stand-in says what for" % landmark["id"])
 	assert_gt(rows, 45, "landmarks placed by a row")
+
+func test_a_landmark_placed_by_a_crossing_or_a_street_stands_within_60_m_of_it() -> void:
+	if not _is_loaded():
+		return
+	for id: StringName in PLACED_BY_HAND:
+		var landmark := _entry(_built.data.landmarks, id, "landmark")
+		if landmark.is_empty():
+			continue
+		var by: Array = PLACED_BY_HAND[id]
+		var place := MapGeo.to_real(by[0], by[1], _built.data.origin_lat, _built.data.origin_lon)
+		assert_string_contains(landmark["source"], "[%.6f, %.6f]" % [by[0], by[1]])
+		for line: StringName in by[2]:
+			assert_lte(MapGeo.distance_to_polyline(place, _built.ref.line_real(line)), 5.0, "real metres from the place of %s to %s" % [id, line])
+		assert_lte(landmark["real"].distance_to(place), MOVED_REAL_M, "real metres that %s is moved" % id)
+
+func test_a_ground_cut_from_an_outline_of_the_reference_stays_within_it() -> void:
+	if not _is_loaded():
+		return
+	var cut := 0
+	for id: StringName in NEW_GROUNDS:
+		var ground := _ground(id)
+		if ground.is_empty() or not String(ground["source"]).begins_with("lm:"):
+			continue
+		cut += 1
+		var row := StringName("lm:" + String(ground["source"]).get_slice(":", 1).get_slice(",", 0))
+		var outline := _built.ref.line_real(row)
+		var most := 0.0
+		for p in MapGeo.resample(ground["outline_real"], 5.0):
+			if not MapGeo.point_in_polygon(p, outline):
+				most = maxf(most, MapGeo.distance_to_polyline(p, outline))
+		assert_lte(most, CUT_REAL_M, "real metres that %s reaches out of %s" % [id, row])
+	assert_eq(cut, 8, "grounds cut from an outline of the reference")
 
 func test_a_landmark_is_dry_and_stands_clear_of_roads_streets_and_other_landmarks() -> void:
 	if not _is_loaded():
