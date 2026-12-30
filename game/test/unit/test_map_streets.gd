@@ -2159,6 +2159,9 @@ func test_every_drive_and_every_flight_of_the_table_is_laid_or_left_out_with_a_r
 		var table := MapGeo.polyline_length(_built.warp.line_to_game(_pins_of(&"drive")[id]["line"]))
 		if laid_m.has(id) and laid_m[id] < table - MapStreets.PIN_SHORT_M:
 			assert_true(changed.has(id) and changed[id]["is_part"], "%s has %.0f of %.0f m and says it is in part" % [id, laid_m[id], table])
+			var what := String(changed.get(id, {"what": ""})["what"])
+			assert_true(what.contains("cut ") or what.contains("left out") or what.contains("stops at that line"), "%s says why the rest is not laid: %s" % [id, what])
+			assert_string_contains(what, "%.0f m of its %.0f m laid" % [laid_m[id], table])
 	assert_eq(_later(&"local").size(), 6, "all six drives are laid")
 
 func test_the_drives_keep_the_rules_of_the_streets_with_all_that_is_round_them() -> void:
@@ -2334,6 +2337,27 @@ func test_steps_lie_within_12_m_of_a_street_or_a_road_for_no_more_than_20_m() ->
 				run = run + 1.0 if MapGeo.distance_to_polyline(p, line) < 12.0 else 0.0
 				most = maxf(most, run)
 			assert_lte(most, 22.0, "metres on end that %s is beside a line" % steps.id)
+
+func test_a_flight_left_out_says_when_both_its_ends_come_to_one_street_and_when_none_is_near() -> void:
+	if not _has_layer():
+		return
+	var why := {}
+	for entry in _built.streets.left_out:
+		if entry["what"] == &"steps":
+			why[entry["id"]] = entry["why"]
+	var near := _on_ground + _lines_of(_side.streets) + _lines_of(_built.streets.streets.filter(func(street: MapStreets.Street) -> bool: return street.kind == &"local"))
+	var pins := _pins_of(&"steps")
+	var none_near := 0
+	for id: StringName in why:
+		var line := _built.warp.line_to_game(pins[id]["line"])
+		var least := [INF, INF]
+		for other in near:
+			least[0] = minf(least[0], MapGeo.distance_to_polyline(line[0], other))
+			least[1] = minf(least[1], MapGeo.distance_to_polyline(line[line.size() - 1], other))
+		assert_eq(String(why[id]).begins_with("no street or road is within 40 m"), maxf(least[0], least[1]) > 40.0, "%s: its ends are %.0f m and %.0f m from the nearest line, and it says: %s" % [id, least[0], least[1], why[id]])
+		none_near += int(maxf(least[0], least[1]) > 40.0)
+	assert_gt(none_near, 0)
+	assert_string_starts_with(why.get(&"pin:south-side-slopes-mary-street-steps", ""), "both its ends come to Josephine Street")
 
 func test_the_steepest_blocks_left_out_are_steps_and_no_more_than_three_in_an_area() -> void:
 	if not _has_layer():

@@ -174,6 +174,8 @@ func _run_drives() -> void:
 			continue
 		var is_part: bool = best_m[pin["id"]] < table - MapStreets.PIN_SHORT_M
 		if is_part:
+			if not ", ".join(notes).contains("cut ") and not ", ".join(notes).contains("left out"):
+				notes.append(SHORT_ENDS % TAIL_M)
 			notes.append(LAID_M % [best_m[pin["id"]], table])
 		if not notes.is_empty():
 			entry.merge({"what": ", ".join(notes), "is_part": is_part})
@@ -469,7 +471,9 @@ func _flight(line: PackedVector2Array) -> PackedVector2Array:
 			var pct := _rise_pct(tried)
 			if pct >= LEAST_CENSUS_PCT:
 				return tried
-			why = "on this map it rises %.0f in a hundred from the one street to the other, which is no flight of steps" % pct
+			why = "on this map it rises %.0f in a hundred from end to end, which is no flight of steps" % pct
+		if not tried.is_empty() and _way_at(tried[0])["line"] == _way_at(tried[tried.size() - 1])["line"]:
+			why = "both its ends come to %s: %s" % [_way_name(_way_at(tried[0])["line"]).replace("a side street", "one side street"), why]
 		first_why = why if first_why == "" else first_why
 	why = first_why
 	return PackedVector2Array()
@@ -517,7 +521,8 @@ func _reaching(line: PackedVector2Array) -> PackedVector2Array:
 			joined = true
 			break
 		if not joined:
-			why = "no street or road that it could be joined to is within %.0f m of its %s end" % [REACH_M, _wind(tip - (line[line.size() - 1] if at_start else line[0]))]
+			why = "%s is within %.0f m of its %s end" % ["no street or road" if places.is_empty() else "no street or road that a straight way leads to, clear of the flight itself and of other lines,",
+				REACH_M, _wind(tip - (line[line.size() - 1] if at_start else line[0]))]
 			return PackedVector2Array()
 	return line
 
