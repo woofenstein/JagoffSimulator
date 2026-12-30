@@ -36,6 +36,8 @@ const TREAD_M := 5.0
 const FADE_M := 15.0
 ## What a note calls a street of the pattern, which has no name.
 const UNNAMED := "a side street"
+## A flight left out is said to lie by a street or a road of a name that is no farther from its middle than this.
+const BY_REACH_M := 200.0
 
 ## How many streets there were before: the lines of the net that are roads are those of the map, and after them these.
 var streets_before := 0
@@ -184,7 +186,8 @@ func _run_drives() -> void:
 		if is_part:
 			if not is_cut:
 				notes.append(SHORT_ENDS % TAIL_M)
-			notes.append(LAID_M % [minf(best_m[pin["id"]], table), table])
+			if roundi(minf(best_m[pin["id"]], table)) < roundi(table):    # nothing of metres when none is missing
+				notes.append(LAID_M % [minf(best_m[pin["id"]], table), table])
 		if not notes.is_empty():
 			entry.merge({"what": ", ".join(notes), "is_part": is_part})
 			out.changed.append(entry)
@@ -468,15 +471,50 @@ func _lay_census_steps() -> void:
 	for entry in map.data.areas:
 		for member: StringName in entry["members"]:
 			area_of[member] = entry["id"]
+	var not_laid := {}    # [a name, an area] -> the flights of that name there that are left out, each as [its entry, its line]
 	for pin in map.ref.pins():
 		if pin["kind"] != &"steps" or not area_of.has(pin["of"]):
 			continue
 		why = ""
-		var line := _flight(map.warp.line_to_game(pin["line"]))
+		var table := map.warp.line_to_game(pin["line"])
+		var line := _flight(table)
 		if line.is_empty():
-			out.left_out.append({"id": pin["id"], "name": pin["name"], "area": area_of[pin["of"]], "what": &"steps", "why": why})
+			var entry := {"id": pin["id"], "name": pin["name"], "area": area_of[pin["of"]], "what": &"steps", "why": why}
+			out.left_out.append(entry)
+			not_laid[[pin["name"], entry["area"]]] = not_laid.get([pin["name"], entry["area"]], []) + [[entry, table]]
 		else:
 			_file_steps(line, pin["id"], pin["name"], area_of[pin["of"]])
+	# Two flights of one name in one area are told apart by what they lie by.
+	for flights: Array in not_laid.values():
+		if flights.size() < 2:
+			continue
+		var said := {}
+		for flight: Array in flights:
+			var by := _lies_by(flight[1], false)
+			said[by] = said.get(by, 0) + 1
+		for flight: Array in flights:
+			var by := _lies_by(flight[1], false)
+			flight[0]["by"] = by if said[by] == 1 else _lies_by(flight[1], true)
+
+## What a line lies by, in words: on which side of the nearest street or road that has a name its middle is, and
+## with `is_measured` how far from it. "" when none is within BY_REACH_M.
+func _lies_by(line: PackedVector2Array, is_measured: bool) -> String:
+	var middle := MapStreets.place_on(line, MapGeo.polyline_length(line) / 2.0)
+	var least := INF
+	var at := Vector2.ZERO
+	var its_name := ""
+	for stretch in ways.near(Rect2(middle, Vector2.ZERO).grow(BY_REACH_M)):
+		var way := ways.line_of[stretch]
+		if way_road[way] == NONE and out.streets[way_street[way]].name == "":
+			continue
+		var nearest := Geometry2D.get_closest_point_to_segment(middle, ways.from[stretch], ways.to[stretch])
+		if middle.distance_to(nearest) < least:
+			least = middle.distance_to(nearest)
+			at = nearest
+			its_name = _way_name(way)
+	if its_name == "":
+		return ""
+	return ("%.0f m " % least if is_measured else "") + "%s of %s" % [_wind(middle - at), its_name]
 
 ## A flight of the table as it can be laid, or empty with `why` set. A flight that crosses streets ends on them: the
 ## longest stretch between two of them is laid, or the longest that can be. Its ends are joined as _reaching() says.

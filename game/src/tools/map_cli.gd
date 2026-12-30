@@ -230,7 +230,8 @@ static func steps_lines(layer: MapStreets, data: MapData) -> PackedStringArray:
 	var not_laid := PackedStringArray()
 	for entry in layer.left_out:
 		if entry["what"] == &"steps":
-			not_laid.append("    %s, %s: %s" % [entry["name"], names[entry["area"]], entry["why"]])
+			# Two flights of one name in one area say what each lies by.
+			not_laid.append("    %s, %s%s: %s" % [entry["name"], names[entry["area"]], " (%s)" % entry["by"] if entry.get("by", "") != "" else "", entry["why"]])
 	not_laid.sort()
 	out.append("  %d of the table left out%s" % [not_laid.size(), ":" if not_laid.size() > 0 else ""])
 	out.append_array(not_laid)

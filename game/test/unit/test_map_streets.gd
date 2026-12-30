@@ -3,6 +3,7 @@ extends "res://test/helpers/real_map_test.gd"
 ## in the test, about an origin at 40 N, 80 W where the warp changes nothing. Then the layer of the real map, which
 ## is built once for the script: `_built` has it, and `_probed` is the same map without it.
 
+const MapCli := preload("res://src/tools/map_cli.gd")
 const Rules := preload("res://test/helpers/street_rules.gd")
 const SMALL := "res://test/fixtures/map_small"
 const LAT := 40.0
@@ -2151,6 +2152,39 @@ func test_no_street_drive_or_path_has_a_hook_a_fold_or_a_hairpin_and_nothing_has
 ## 25 m. That is the most it can have and be there.
 const BESIDE_A_TRAIL := {"pin:central-business-district-fort-duquesne-boulevard": 85.0}
 
+func test_a_pin_that_runs_beside_a_road_for_all_its_length_says_so_and_gives_no_piece_of_no_metres() -> void:
+	var making := _among([[_line([Vector2(-100, 0), Vector2(700, 0)]), "Main Street"]])
+	var notes := PackedStringArray()
+	var laid := making.fit(_dense([Vector2(0, -20), Vector2(600, -20)]), "Water Street", notes)
+	assert_eq(laid.size(), 0)
+	assert_eq(notes[notes.size() - 1] if notes.size() > 0 else "", "all of it runs beside Main Street")
+
+func test_what_is_said_of_a_pin_and_of_a_flight_left_out_reads_true() -> void:
+	if not _has_layer():
+		return
+	var metres_said := RegEx.create_from_string("(\\d+) m of its (\\d+) m laid")
+	var texts := PackedStringArray()
+	for entry in _built.streets.changed:
+		texts.append("%s: %s" % [entry["id"], entry["what"]])
+	for entry in _built.streets.left_out:
+		texts.append("%s: %s" % [entry["id"], entry["why"]])
+	assert_gt(texts.size(), 150)
+	for text in texts:
+		assert_false(text.contains("the longest has 0 m"), "a piece of no metres is no piece: %s" % text)
+		assert_false(text.contains("carried on to the street its end stops short of, it runs"), "no sentence: %s" % text)
+		var found := metres_said.search(text)
+		assert_true(found == null or int(found.get_string(1)) < int(found.get_string(2)), "none of it is missing: %s" % text)
+	# No two flights left out stand in the list as the same.
+	var seen := {}
+	for line in MapCli.steps_lines(_built.streets, _built.data):
+		if line.begins_with("    "):
+			assert_false(seen.has(line.get_slice(": ", 0)), "two flights stand as%s" % line.get_slice(": ", 0))
+			seen[line.get_slice(": ", 0)] = true
+	assert_eq(seen.size(), 16)
+	for entry in _built.streets.left_out:
+		if entry["what"] == &"steps" and [&"pin:troy-hill-basin-street-steps", &"pin:perry-south-hawkins-street-steps"].has(entry["id"]):
+			assert_true(entry.has("by"), "%s says what it lies by" % entry["id"])
+
 func test_no_side_street_runs_beside_a_bike_trail_nearer_than_25_m_for_more_than_40_m() -> void:
 	if not _has_layer():
 		return
@@ -2439,7 +2473,9 @@ func test_every_pinned_street_is_found_by_its_id_as_laid_whole_as_changed_or_as_
 		# end may make it a little longer. And it says why the rest is not laid.
 		var found := metres_said.search(entry["what"])
 		var id := String(entry["id"])
-		if found == null or absf(float(found.get_string(1)) - minf(laid_m.get(id, 0.0), float(found.get_string(2)))) > 0.6 or (table_m[id] > 0.0 and absf(float(found.get_string(2)) - table_m[id]) > 0.6):
+		if found == null and roundi(laid_m.get(id, 0.0)) >= roundi(table_m[id]) and table_m[id] > 0.0:
+			pass    # none of it is missing: it says nothing of metres
+		elif found == null or absf(float(found.get_string(1)) - minf(laid_m.get(id, 0.0), float(found.get_string(2)))) > 0.6 or (table_m[id] > 0.0 and absf(float(found.get_string(2)) - table_m[id]) > 0.6):
 			said.append("%s: %.0f m of %.0f are laid, and it says: %s" % [id, laid_m.get(id, 0.0), table_m[id], entry["what"]])
 		var what := String(entry["what"])
 		if not (what.contains("cut ") or what.contains("left out") or what.contains("are not laid") or what.contains("stops at that line")):

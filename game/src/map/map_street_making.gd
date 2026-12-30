@@ -235,7 +235,7 @@ func _lay_pins() -> void:
 			if line.is_empty():
 				failed = why
 			elif _beside(line, MapStreets.PIN_NEAR_M, MapStreets.PIN_NEAR_FOR_M, first_beside + k)["m"] > MapStreets.PIN_NEAR_FOR_M:
-				failed = "carried on to the street its end stops short of, it runs beside %s" % _beside(line, MapStreets.PIN_NEAR_M, MapStreets.PIN_NEAR_FOR_M, first_beside + k)["name"]
+				failed = "its end stops just short of a street laid after it, and carried on to that street it would run beside %s" % _beside(line, MapStreets.PIN_NEAR_M, MapStreets.PIN_NEAR_FOR_M, first_beside + k)["name"]
 			if failed == "":
 				laid[k]["notes"].append("an end fitted to a street laid after it")
 				laid[k]["notes"].append_array(cut_notes)
@@ -535,7 +535,10 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 					best = Vector2(at, run.x)
 				at = maxf(at, run.y)
 			if best.y - best.x < MapStreets.PIN_PIECE_M:
-				notes.append("it runs beside %s, and no piece of %.0f m is left that does not: the longest has %.0f m" % [near["name"], MapStreets.PIN_PIECE_M, best.y - best.x])
+				if best.y - best.x < 0.5:
+					notes.append("all of it runs beside %s" % near["name"])
+				else:
+					notes.append("it runs beside %s, and no piece of %.0f m is left that does not: the longest has %.0f m" % [near["name"], MapStreets.PIN_PIECE_M, best.y - best.x])
 				return PackedVector2Array()
 			cut_notes.append("%.0f m cut off where it runs beside %s" % [length - (best.y - best.x), near["name"]])
 			base = _sound(MapStreets.piece_of(base, best.x, best.y), NONE, MapStreets.PIN_PIECE_M)
@@ -1666,7 +1669,8 @@ func _settle_pins(streets_of: Dictionary) -> void:
 			is_cut = is_cut or note.contains("cut ") or note.contains("left out")
 		if not is_cut and table - metres[id] - told > MapStreets.PIN_MOVE_M:
 			notes.append(SHORT_ENDS % TAIL_M)
-		notes.append(LAID_M % [minf(metres[id], table), table])
+		if roundi(minf(metres[id], table)) < roundi(table):    # nothing of metres when none is missing
+			notes.append(LAID_M % [minf(metres[id], table), table])
 		own["what"] = ", ".join(notes)
 	# Which pins keep 30 m from a line and not 40 m, as they lie now: among the roads and the pins' streets
 	# that are left, each measured along itself and each other pin's street along that one.

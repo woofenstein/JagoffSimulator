@@ -1369,6 +1369,18 @@ func test_the_report_gives_the_city_steps_by_area_and_the_flights_left_out() -> 
 		"  1 of the table left out:",
 		"    Birch Street, The Hill: it would cross a side street"]))
 
+func test_the_report_tells_two_flights_of_one_name_in_one_area_apart_by_what_they_lie() -> void:
+	var built := _field()
+	built.streets.left_out = [
+		{"id": &"pin:b", "name": "Birch Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street", "by": "west of Main Street"},
+		{"id": &"pin:b-2", "name": "Birch Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street", "by": "east of Main Street"},
+		{"id": &"pin:c", "name": "Cedar Street", "area": &"the_hill", "what": &"steps", "why": "it would cross a side street"}]
+	assert_eq(MapCli.steps_lines(built.streets, built.data).slice(2), PackedStringArray([
+		"  3 of the table left out:",
+		"    Birch Street, The Hill (east of Main Street): it would cross a side street",
+		"    Birch Street, The Hill (west of Main Street): it would cross a side street",
+		"    Cedar Street, The Hill: it would cross a side street"]))
+
 func test_the_report_gives_the_paths_and_drives_of_each_park_and_what_became_of_the_drives() -> void:
 	var built := _field()
 	var park := built.data.grounds[0]
