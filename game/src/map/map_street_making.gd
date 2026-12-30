@@ -544,8 +544,11 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 		cut_notes = held
 		# A stretch is cut out no more than MapStreets.PIN_CUTS times. An end that is only drawn back a step is not counted
 		# among those: it is drawn back until it is clear, for as long as that has cost less than MapStreets.PIN_DRAWN_BACK_M.
+		# The steps are counted too, as many as make up that length: _sound() carries an end on to a line ahead of it
+		# again, so a step may cost less than its length, and one that costs nothing would be taken for ever.
 		var cuts := 0
 		var drawn_back := 0.0
+		var steps_back := 0
 		var cut_beside := {}    # the name of a line -> [the place of its note in `cut_notes`, the metres cut off beside it]
 		while true:
 			near = _beside(base, own_near_m, MapStreets.PIN_NEAR_FOR_M)
@@ -564,8 +567,9 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 			# is drawn back a step.
 			var is_step := best.y - best.x > length - 0.01
 			if is_step:
-				if drawn_back >= MapStreets.PIN_DRAWN_BACK_M:
+				if drawn_back >= MapStreets.PIN_DRAWN_BACK_M or steps_back >= roundi(MapStreets.PIN_DRAWN_BACK_M / MapStreets.PIN_STEP_M):
 					break
+				steps_back += 1
 				best = Vector2(MapStreets.PIN_STEP_M if runs[0].y < 0.01 else 0.0, length - (MapStreets.PIN_STEP_M if runs[runs.size() - 1].x > length - 0.01 else 0.0))
 			else:
 				cuts += 1
@@ -588,6 +592,9 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 			if base.is_empty():
 				notes.append(why)
 				return base
+			if is_step and length - MapGeo.polyline_length(base) < 0.01:
+				notes.append("its end runs beside %s, and drawn back a step it is carried on to the same place again" % near["name"])
+				return PackedVector2Array()
 			told[1] += length - MapGeo.polyline_length(base)
 			if is_step:
 				drawn_back += length - MapGeo.polyline_length(base)

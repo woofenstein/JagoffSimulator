@@ -1222,6 +1222,23 @@ func test_a_pin_whose_very_end_an_earlier_pin_runs_beside_is_laid_a_step_shorter
 	assert_true(making.is_last_in_part)
 	assert_string_contains(", ".join(notes), "cut off where it runs beside First Street")
 
+## The pin above, when a road lies across its start. Each step that draws the end back is undone, because the end is
+## carried on to that road again, so the pin never gets shorter: the steps are counted, and one that gains nothing ends
+## the work at once. Before that was so, this never came to an end.
+func test_a_pin_whose_end_is_carried_on_to_a_road_again_after_each_step_is_not_laid_and_the_work_ends() -> void:
+	var making := MapStreetMaking.new(null, MapStreets.new())
+	var way := Vector2.from_angle(deg_to_rad(44.0))
+	var start := Vector2(60, 22)
+	for side: float in [1.0, -1.0]:    # it cannot be moved aside
+		making.keep_out_line(_line([start + way * 100.0 + way.orthogonal() * side * 3.0, start + way * 100.0 + way.orthogonal() * side * 17.0]))
+	making.take_line(_line([start - way.orthogonal() * 10.0, start + way.orthogonal() * 10.0]), "Cross Road")
+	var notes := PackedStringArray()
+	assert_eq(making.fit(_line([Vector2(0, 0), Vector2(300, 0)]), "First Street", notes).size(), 2)
+	notes.clear()
+	var laid := making.fit(_line([start, start + way * 220.0]), "Second Street", notes)
+	assert_eq(laid.size(), 0, "it is not laid")
+	assert_string_contains(", ".join(notes), "its end runs beside First Street, and drawn back a step it is carried on to the same place again")
+
 ## A making in which a pin's end is found to have an earlier pin beside it for as long as the pin is longer than
 ## `clear_at_m`, whatever its place gives. On the real map that comes of the end being fitted to the lines about it again
 ## after every step, which the shape of one earlier line alone does not bring about.
