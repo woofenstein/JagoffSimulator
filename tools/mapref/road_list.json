@@ -938,7 +938,7 @@
    "box_from": ["mu:Harmar", "mu:Springdale township"],
    "box": [40.5205, -79.869, 40.5665, -79.7637],
    "through": ["mu:Springdale township"],
-   "brings_no_places": "A street to turn round by at Route 28's exit at Harmar. It runs through Cheswick borough too, which the map does not hold, and taking it in would add a suburb where the owner asked only for a longer highway."
+   "brings_no_places": "A street to turn round by at Route 28's exit in Springdale township. It runs through Cheswick borough too, which the map does not hold, and taking it in would add a suburb where the owner asked only for a longer highway."
   },
   {
    "slug": "low-grade-rd",
@@ -947,7 +947,7 @@
    "box_from": ["mu:Harmar", "mu:Springdale township"],
    "box": [40.5205, -79.869, 40.5665, -79.7637],
    "through": ["mu:Springdale township", "mu:Harmar"],
-   "brings_no_places": "A street to turn round by at Route 28's exit at Harmar. It runs through Cheswick borough too, which the map does not hold, and taking it in would add a suburb where the owner asked only for a longer highway."
+   "brings_no_places": "A street to turn round by at Route 28's exit in Springdale township. It runs through Cheswick borough too, which the map does not hold, and taking it in would add a suburb where the owner asked only for a longer highway."
   },
   {
    "slug": "west-ninth-ave",

@@ -832,7 +832,7 @@ func test_the_real_roads_are_within_their_caps_and_cut_about_as_deep_as_worked_o
 	# Ohio River Boulevard stands alone here too, on a bank by a hollow. It was 6 m or less until round 4 moved this
 	# test's grid, by less than a cell, to hang where the real map's does.
 	assert_almost_eq(depths["ohio-river-blvd"], 7.4, 0.5)
-	# Pillow Avenue, by Route 28's exit at Harmar for the owner's round 3 note 3, goes down to the river on a slope.
+	# Pillow Avenue, by Route 28's exit in Springdale township for the owner's round 3 note 3, goes down to the river on a slope.
 	assert_almost_eq(depths["pillow-ave"], 6.1, 0.5)
 	for slug: String in depths:
 		if not slug in ["pillow-ave", "i-376", "route-28", "mcknight-rd", "liberty-tunnel", "blvd-of-the-allies", "hazelwood-ave", "great-allegheny-passage", "ohio-river-blvd"]:

@@ -1127,7 +1127,7 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 		# and 61 more with the 23 streets added for round 1's roads and the five bridges that now run on
 		# down their streets. 32 more with the 16 rows of round 2; Python finds these too.
 		# One more where Bunkerhill Street, round 3's row, crosses North Highland Avenue, and one where Low Grade
-		# Road leaves Pillow Avenue by Route 28's exit at Harmar, for the owner's round 3 note 3.
+		# Road leaves Pillow Avenue by Route 28's exit in Springdale township, for the owner's round 3 note 3.
 		assert_eq(total, 168)
 		assert_gt(near_misses, 5)
 

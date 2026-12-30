@@ -677,7 +677,7 @@ const BY_HAND_OVER: Dictionary = {
 	&"mount_pleasant_rd": 724.0,    # by Williams Road, in a township whose roads the reference does not hold
 	&"great_allegheny_passage_south": 7076.0,    # by the Youghiogheny, before the trail's row begins: the owner's round 1 note 7
 	&"bunkerhill_st": 320.0,    # from the end of North Negley Avenue to where its row begins, 219 m: the owner's round 2 note 2; and 101 m on to where Heberton Street ends in the park: round 3's
-	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and two corners by Harmar, so that a car can hold them: the owner's round 3 note 3
+	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and a corner in Harmar and one in Springdale township, so that a car can hold them: the owner's round 3 note 3
 }
 
 ## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that

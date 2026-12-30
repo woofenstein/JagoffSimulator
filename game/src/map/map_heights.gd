@@ -7,9 +7,9 @@ extends RefCounted
 ## them up to a cell of the shore and any island too thin to hold a cell.
 
 const HEIGHT_FACTOR := 0.5
-## Every grid has a node here, or would have one if it came this far: a longer road then makes the map's box larger
-## without moving the ground under all the rest. It is where the box had its north-west corner in round 3, to the
-## last digit.
+## Every grid has a node here, or would have one if it came this far. A road that then makes the map's box larger to the
+## north, the west or the south moves no height of all the rest. One that moves its east edge may: every other row of
+## the walk in _raise_land() starts there. This is where the box had its north-west corner in round 3, to the last digit.
 const GRID_CORNER := Vector2(-6359.75537109375, -4722.685546875)
 ## Water this near a cell touches it. Positions are held to about half a millimetre at 7 km.
 const TOUCH_M := 0.01

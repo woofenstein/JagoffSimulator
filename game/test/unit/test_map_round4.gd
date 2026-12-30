@@ -20,7 +20,7 @@ const OLD_END: Array[float] = [40.492217, -79.895294]
 ## order, each road leading on into the next. The last leads into the first again, and there the car goes back the way
 ## it came: down Route 28 to Downtown, or up to Route 28.
 const EXITS: Dictionary = {
-	"at Harmar": {"at": [40.556731, -79.807707], "by": &"pillow_ave", "round": [&"pillow_ave", &"pittsburgh_st", &"low_grade_rd"]},
+	"in Springdale township": {"at": [40.556731, -79.807707], "by": &"pillow_ave", "round": [&"pillow_ave", &"pittsburgh_st", &"low_grade_rd"]},
 	"at the end": {"at": [40.597196, -79.76978], "by": &"west_ninth_ave", "round": [&"route_28", &"west_ninth_ave", &"east_st", &"west_eighth_ave"]}}
 ## A parkway of round 4 bends no tighter than this: the car's tires hold 73 m at the parkway's speed.
 const PARKWAY_BEND_M := 80.0
@@ -409,7 +409,7 @@ func _meetings_of(a: StringName, b: StringName) -> Array[Dictionary]:
 	return out
 
 ## A car that leaves the road goes round and comes back to it, and nowhere has to turn in its own length.
-func test_note_3_at_harmar_and_at_the_end_a_street_leads_round_and_back() -> void:
+func test_note_3_in_springdale_township_and_at_the_end_a_street_leads_round_and_back() -> void:
 	if not _is_loaded():
 		return
 	for exit: String in EXITS:
@@ -439,6 +439,25 @@ func test_note_3_at_harmar_and_at_the_end_a_street_leads_round_and_back() -> voi
 			var goes := -1.0 if i == ring.size() - 1 else signf(out[0]["m"] - on)    # both first roads begin at the end that the car goes back to
 			var onward := next.at(on + 8.0 * goes) - next.at(on)
 			assert_lte(rad_to_deg(absf(into.angle_to(onward))), 105.0, "%s: degrees from %s into %s" % [exit, ring[i], next.id])
+
+## The turns at the exit in Springdale township, over the 8 m to either side of where the two meet. The turn off Route 28
+## and the turn back onto it the way the car came are one corner, driven the two ways: so there is one for each end.
+func test_note_3_a_car_turns_off_route_28_onto_pillow_avenue_and_back_onto_it() -> void:
+	if not _is_loaded():
+		return
+	var highway := _built_road_of(_built, &"route_28")
+	var street := _built_road_of(_built, &"pillow_ave")
+	var off := _meetings_of(&"route_28", &"pillow_ave")
+	assert_eq(off.size(), 1, "places where they meet")
+	if off.size() != 1:
+		return
+	var on_highway: float = off[0]["m"]
+	var on_street: float = _meetings_of(&"pillow_ave", &"route_28")[0]["m"]
+	assert_lt(on_street, 1.0, "metres along Pillow Avenue to where they meet")
+	var down := street.at(on_street + 8.0) - street.at(on_street)
+	for from: Array in [["Downtown", -8.0], ["Tarentum", 8.0]]:
+		var into := highway.at(on_highway) - highway.at(on_highway + from[1])
+		assert_lte(rad_to_deg(absf(into.angle_to(down))), 105.0, "degrees between Route 28, on the side of %s, and Pillow Avenue" % from[0])
 
 func test_note_3_the_exits_are_streets_and_no_highway() -> void:
 	if not _is_loaded():
