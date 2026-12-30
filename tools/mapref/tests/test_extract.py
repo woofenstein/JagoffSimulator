@@ -937,13 +937,16 @@ class SideStreetsTest(unittest.TestCase):
         for n, pin in enumerate(streets):
             # A road drawn by hand along the end of the pin says so in its source, and has the pin's name: Heberton
             # Street's last part, which goes into the park for the owner's round 3 note 2. The game lays the pin up to it.
-            own = [road for road in roads if road["name"] == pin["name"] and f"along the last of {pin['id']}," in road["source"]]
+            # A road that has no row of its own names the pin as its source and lies on the pin's line: Aylesboro Avenue
+            # from South Negley to Shady Avenue, round 4. The game lays the pin as the rest of the street.
+            own = [road for road in roads if road["name"] == pin["name"]
+                   and (f"along the last of {pin['id']}," in road["source"] or road["source"].startswith(pin["id"] + ","))]
             carried_on += len(own)
             drawn = [road["points_real"] for road in roads if road not in own]
             for others, what in ((drawn, "a road of the map"), ([other["line"] for other in streets[:n]], "another pin")):
                 # A crossing puts 30 m of a pin on the other line.
                 self.assertLess(share_on(pin["line"], others), 0.3, f"{pin['id']} lies on {what}")
-        self.assertEqual(carried_on, 1)
+        self.assertEqual(carried_on, 2)
 
     def test_every_listed_street_is_a_pin_in_the_order_of_the_list(self):
         listed = [(entry["of"], street) for entry in self.listed["pins"] for street in entry["streets"]]
