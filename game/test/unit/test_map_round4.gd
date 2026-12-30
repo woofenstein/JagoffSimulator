@@ -1394,8 +1394,7 @@ const PARK_THINGS: Dictionary = {
 	&"highland_park_pool": [&"pool", "Swimming pool", 5, -1, [25.0, 12.0]],
 	&"childrens_pool": [&"pool", "Children's pool", 5, -1, [8.0, 8.0]],
 	&"bath_house": [&"building", "Bath house", 5, -1, []],
-	&"sand_court_east": [&"court", "Sand volleyball court", 6, -1, [16.0, 8.0]],
-	&"sand_court_west": [&"court", "Sand volleyball court", 6, -1, [16.0, 8.0]],
+	&"sand_court": [&"court", "Sand volleyball court", 6, -1, [16.0, 8.0]],
 	&"pool_car_park": [&"car_park", "Pool parking", 6, -1, []],
 	&"dog_park_south_pen": [&"dog_park", "Dog park", 7, 1, [14.5, 18.0]],
 	&"dog_park_north_pen": [&"dog_park", "Dog park", 7, 1, [14.5, 18.0]],
@@ -1430,8 +1429,16 @@ const PARK_ROWS: Dictionary = {
 	&"tennis_court_south": &"city:highland-park-tennis-court-13", &"tennis_court_middle": &"city:highland-park-tennis-court-10",
 	&"tennis_court_north": &"city:highland-park-tennis-court-8", &"tennis_shelter": &"city:highland-park-tennis-shelter",
 	&"horse_tamers": &"wd:Q5905558", &"highland_park_pool": &"city:highland-park-pool", &"childrens_pool": &"city:highland-park-childrens-pool",
-	&"bath_house": &"city:highland-park-pool-building", &"sand_court_east": &"city:highland-park-volleyball-court-1",
-	&"sand_court_west": &"city:highland-park-volleyball-court-3", &"entry_garden": &"wd:Q57382574"}
+	&"bath_house": &"city:highland-park-pool-building", &"sand_court": &"city:highland-park-volleyball-court-2",
+	&"entry_garden": &"wd:Q57382574"}
+## The places that the brief names for what no row has, as [latitude, longitude], and how far from its place each
+## stands at the most, in real metres: what it is as laid, rounded up to the next 10 m. The parking lies beside Lake
+## Drive at its place. Lake Drive of the map bends west of the dog park's place, which is so on the pool's side of the
+## road: the pens stand across the road from it, end to end along the road, and the north pen is the farther.
+const PARK_PLACES: Dictionary = {
+	&"pool_car_park": [40.4829, -79.9117, 20.0],
+	&"dog_park_south_pen": [40.4836, -79.9110, 50.0],
+	&"dog_park_north_pen": [40.4836, -79.9110, 100.0]}
 
 func _park_thing(id: StringName) -> Dictionary:
 	return _entry(_built.data.landmarks, id, "landmark")
@@ -1581,6 +1588,15 @@ func test_a_thing_of_the_park_stands_by_its_row() -> void:
 			assert_lte(thing["real"].distance_to(_built.ref.real(PARK_ROWS[id])), CHILDRENS_POOL_ROW_REAL_M if id == &"childrens_pool" else PARK_ROW_REAL_M, "real metres from %s to %s" % [id, PARK_ROWS[id]])
 	var cabin := _park_thing(&"lake_cabin")
 	assert_string_contains(cabin.get("source", ""), "city:highland-park-lake-cabin")
+	for id: StringName in PARK_PLACES:
+		var thing := _park_thing(id)
+		if thing.is_empty():
+			continue
+		var place: Array = PARK_PLACES[id]
+		var apart: float = thing["real"].distance_to(MapGeo.to_real(place[0], place[1], _built.data.origin_lat, _built.data.origin_lon))
+		assert_lte(apart, place[2], "real metres from %s to its place" % id)
+		assert_string_contains(thing["source"], "[%.4f, %.4f]" % [place[0], place[1]])
+		assert_string_contains(thing["source"], "%.0f m" % apart)
 
 func test_what_the_park_is_laid_out_with_is_in_it_and_touches_nothing() -> void:
 	if not _is_loaded():
@@ -1691,6 +1707,8 @@ func test_a_foot_path_goes_round_lake_carnegie_and_one_from_the_pool_up_to_reser
 	assert_lt(MapGeo.distance_to_polyline(from_pool[from_pool.size() - 1], reservoir_drive), 1.0, "it ends on Reservoir Drive")
 	assert_lte(_gap(from_pool, _footprint_of(_park_thing(&"highland_park_pool"))), 30.0, "metres from it to the pool")
 	assert_lte(_gap(from_pool, _footprint_of(_park_thing(&"pool_car_park"))), 15.0, "metres from it to the parking")
+	# The parking is right beside Lake Drive, as a driver sees it.
+	assert_between(_gap(_footprint_of(_park_thing(&"pool_car_park")), lake_drive), 6.0, 8.0, "metres from the edge of the parking to the middle of Lake Drive")
 	assert_gt(_built.heights.height_at(from_pool[from_pool.size() - 1]), _built.heights.height_at(from_pool[0]) + 8.0, "it climbs to Reservoir Drive")
 
 func test_dormont_has_its_big_swimming_pool_at_its_park() -> void:
