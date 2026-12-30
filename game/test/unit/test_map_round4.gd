@@ -951,3 +951,52 @@ func test_a_road_moved_off_another_keeps_its_own_side_of_it() -> void:
 			assert_eq(signf(heading.cross(at - other.at(other_m))), sides[name][4], "%s at %.0f m: the side of the other road that it is on" % [name, along])
 			assert_gte(at.distance_to(other.at(other_m)), MapRoadChecks.APART_M - 2.5, "%s at %.0f m: metres from the other road" % [name, along])
 			along += 20.0
+
+# --- Task 4: a parkway's bends ---
+
+## The roads of the parkway kind, which a car drives at 60 mph. Before round 4 they had 24 bends tighter than 80 m.
+const PARKWAYS: Array[StringName] = [&"parkway_west", &"parkway_east", &"parkway_north", &"route_28", &"crosstown_blvd"]
+## The one bend that moving the road 30 m does not ease to 80 m: the corner at Banksville, 40 m before.
+const BEND_LEFT := "parkway_west, banksville_centre"
+## A road's points are moved no farther than this to ease a bend, in metres of the map.
+const EASED_MOST_M := 30.0
+
+func test_every_bend_of_a_parkway_has_80_m_but_the_corner_at_banksville_which_is_listed_with_its_speed() -> void:
+	if not _is_loaded():
+		return
+	var tight: Array[String] = []
+	for id in PARKWAYS:
+		assert_eq(_built_road_of(_built, id).kind, &"parkway", str(id))
+		for bend in _built.roads.bends(id, MapRoadChecks.BEND_LEAST_M):
+			tight.append("%s %.0f m at %s" % [id, bend["radius_m"], (bend["at"] as Vector2).round()])
+			assert_eq(id, &"parkway_west", "the road of the bend left")
+			assert_lt((bend["at"] as Vector2).distance_to(Vector2(-732.0, 1038.0)), 120.0, "metres from the corner at Banksville to the bend left")
+			assert_gte(bend["radius_m"], 76.0, "metres of the bend left, which were 40")
+			assert_gte(MapRoadChecks.holds_mph(bend["radius_m"]), 60.0, "the speed that a car holds it at")
+	assert_between(tight.size(), 1, 2, "bends under 80 m, all of them of the one corner: %s" % ", ".join(tight))
+	var check := _check_of_round_4(&"bends")
+	if check.is_empty():
+		return
+	assert_eq(check["state"], "excepted", ", ".join(check["entries"].slice(0, 4)))
+	var listed: Array[String] = []
+	for entry in _built.data.exceptions:
+		if entry["check"] == &"bends":
+			listed.append(entry["entry"])
+			assert_string_contains(entry["reason"], "mph")
+			assert_gte(float(entry["limit"]), 76.0, "%s: the radius it may have at least" % entry["entry"])
+	assert_eq(listed, [BEND_LEFT])
+
+func test_a_parkway_whose_bends_were_eased_lies_within_30_m_of_its_row() -> void:
+	if not _is_loaded():
+		return
+	for id in PARKWAYS:
+		var entry := _road(id)
+		var road := _built_road_of(_built, id)
+		if entry.is_empty() or road == null:
+			continue
+		assert_string_contains(entry["source"], "by hand: round 4 eased")
+		var row := _built.warp.line_to_game(_built.ref.line_real(StringName(String(entry["source"]).get_slice(",", 0).get_slice(".", 0))))
+		var farthest := 0.0
+		for at in MapGeo.resample(road.line, 5.0):
+			farthest = maxf(farthest, MapGeo.distance_to_polyline(at, row))
+		assert_lte(farthest, EASED_MOST_M, "%s: metres of the map that it lies off its row at most" % id)

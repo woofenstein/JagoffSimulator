@@ -686,8 +686,11 @@ const BY_HAND_OVER: Dictionary = {
 	&"beechwood_blvd": 110.0,    # down Ronald St of the Census to Greenfield Avenue, so that it does not end in the air short of the Greenfield Bridge, which is left for 2b: round 4
 	&"second_ave": 1637.0,    # moved off the Boulevard of the Allies and off the Parkway East, which it lay on: round 4's rule that roads keep apart
 	&"ohio_river_blvd": 916.0,    # three points moved off California Avenue, which cannot give way without Riverview Park losing its paths: round 4
-	&"parkway_east": 490.0,    # moved off Second Avenue where the avenue has the river in its way: round 4
-	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and a corner in Harmar and one in Springdale township, so that a car can hold them: the owner's round 3 note 3
+	&"parkway_east": 3176.0,    # moved off Second Avenue where the avenue has the river in its way, 490 m, and seven bends eased, 2685 m: round 4
+	&"route_28": 837.0,    # its bend in O'Hara, up to 13 m off its row, and a corner in Harmar and one in Springdale township, so that a car can hold them: the owner's round 3 note 3; and four bends eased in round 4, 388 m
+	&"parkway_west": 1780.0,    # eight bends eased so that a car can hold them at the parkway's speed: round 4
+	&"parkway_north": 835.0,    # 50 m on to the Fort Pitt Bridge, and seven bends eased in round 4
+	&"crosstown_blvd": 200.0,    # 28 m to the Parkway North, and two bends eased in round 4
 }
 
 ## The roads whose line is a pinned street's of the reference and no road's row, each with why it has no row.
@@ -890,10 +893,11 @@ func test_the_exceptions_and_height_edits_are_the_ones_the_report_gives() -> voi
 		return
 	var listed: Array = _built.data.exceptions.map(func(e: Dictionary) -> String: return "%s: %s" % [e["check"], e["entry"]])
 	# The five of distance are Route 28's, for the owner's round 3 note 3, and so is the third edit of the ground. The
-	# last is round 4's: the one pair of roads that lie on each other and have no room to be moved apart.
+	# last two are round 4's: the one pair of roads that lie on each other and have no room to be moved apart, and the
+	# one bend of a parkway that 30 m do not ease to 80 m.
 	assert_eq(listed, ["room: highland_park", "targets: downtown_centre > highland_park_entrance", "reach: road route_28",
 		"reach: anchor route_28_north_end", "reach: road west_ninth_ave", "reach: road east_st", "reach: road west_eighth_ave",
-		"roads_apart: blvd_of_the_allies x forbes_ave"])
+		"roads_apart: blvd_of_the_allies x forbes_ave", "bends: parkway_west, banksville_centre"])
 	for e in _built.data.exceptions:
 		assert_not_null(e["limit"], "%s has its limit" % e["entry"])
 		assert_gt(str(e["reason"]).length(), 60, "%s says why" % e["entry"])
