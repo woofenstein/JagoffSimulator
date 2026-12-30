@@ -32,6 +32,8 @@ const EASED_TOLD_M := 1.0
 ## What is cut for that ends this far outside the distance to keep, so that rounding leaves it outside.
 const CLEAR_SPARE_M := 0.1
 const ALONG := "%.0f m of it lie along the road of its name and are not laid again"
+## What is said of a pin of which a part was cut off: the metres it is shorter by for that, and the line it ran beside.
+const CUT_BESIDE := "%.0f m cut off where it runs beside %s"
 ## The note of a pin laid in part: the metres of its streets as they lie in the end, and of its line in the table. A
 ## pin bent at its ends may come out a little longer than its line: it says no more than the line has.
 const LAID_M := "%.0f m of its %.0f m laid"
@@ -170,18 +172,22 @@ func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool, is_on
 	var entry: Dictionary = map.data.roads[index]
 	var line := built.piece(from_m, to_m)
 	if is_on_ground and MapStreets.KEPT_CLEAR_OF.has(built.kind):
-		keep_clear_of(line, MapStreets.clear_of(entry["lanes_each_way"]), entry["name"] if entry["name"] != "" else String(entry["id"]))
+		keep_clear_of(line, MapStreets.clear_of(entry["lanes_each_way"]), _road_name(entry))
 	if MapStreets.BIKE_TRAILS.has(built.id):
-		keep_from_trail(line, entry["name"] if entry["name"] != "" else String(entry["id"]))
+		keep_from_trail(line, _road_name(entry))
 	if built.kind != &"trail":
 		beside.add(line)
-		beside_name.append(entry["name"] if entry["name"] != "" else String(entry["id"]))
+		beside_name.append(_road_name(entry))
 	if is_kept_out:
 		_keep_out(line)
 		return
-	pin_name[_add(line, ROAD, &"")] = entry["name"] if entry["name"] != "" else String(entry["id"])
+	pin_name[_add(line, ROAD, &"")] = _road_name(entry)
 	road[road.size() - 1] = index
 	road_m[road_m.size() - 1] = from_m
+
+## What a road of the map file is called in a note: its name, or else its id.
+static func _road_name(entry: Dictionary) -> String:
+	return entry["name"] if entry["name"] != "" else String(entry["id"])
 
 func _take_grounds() -> void:
 	for bank in map.banks_game:
@@ -536,7 +542,12 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 		if not fits.is_empty():
 			return fits
 		cut_notes = held
-		for again in 4:
+		# A stretch is cut out no more than MapStreets.PIN_CUTS times. An end that is only drawn back a step is not counted
+		# among those: it is drawn back until it is clear, for as long as that has cost less than MapStreets.PIN_DRAWN_BACK_M.
+		var cuts := 0
+		var drawn_back := 0.0
+		var cut_beside := {}    # the name of a line -> [the place of its note in `cut_notes`, the metres cut off beside it]
+		while true:
 			near = _beside(base, own_near_m, MapStreets.PIN_NEAR_FOR_M)
 			var runs: Array[Vector2] = near["runs"]
 			if runs.is_empty():
@@ -551,19 +562,36 @@ func _fitted(line: PackedVector2Array, notes: PackedStringArray) -> PackedVector
 				at = maxf(at, run.y)
 			# Another pin may run beside the very end of this one: then no length of this one is beside it, and that end
 			# is drawn back a step.
-			if best.y - best.x > length - 0.01:
+			var is_step := best.y - best.x > length - 0.01
+			if is_step:
+				if drawn_back >= MapStreets.PIN_DRAWN_BACK_M:
+					break
 				best = Vector2(MapStreets.PIN_STEP_M if runs[0].y < 0.01 else 0.0, length - (MapStreets.PIN_STEP_M if runs[runs.size() - 1].x > length - 0.01 else 0.0))
+			else:
+				cuts += 1
+				if cuts > MapStreets.PIN_CUTS:
+					break
 			if best.y - best.x < MapStreets.PIN_PIECE_M:
 				if best.y - best.x < 0.5:
 					notes.append("all of it runs beside %s" % near["name"])
 				else:
 					notes.append("it runs beside %s, and no piece of %.0f m is left that does not: the longest has %.0f m" % [near["name"], MapStreets.PIN_PIECE_M, best.y - best.x])
 				return PackedVector2Array()
-			cut_notes.append("%.0f m cut off where it runs beside %s" % [length - (best.y - best.x), near["name"]])
+			# All that is cut off beside one line is told as one figure. It is measured when the piece that is left has its
+			# ends on the lines they come to again, so that it is what the pin is shorter by in the end.
+			if not cut_beside.has(near["name"]):
+				cut_beside[near["name"]] = [cut_notes.size(), 0.0]
+				cut_notes.append("")
+			var told: Array = cut_beside[near["name"]]
+			cut_notes[told[0]] = CUT_BESIDE % [told[1] + length - (best.y - best.x), near["name"]]
 			base = _sound(MapStreets.piece_of(base, best.x, best.y), NONE, MapStreets.PIN_PIECE_M)
 			if base.is_empty():
 				notes.append(why)
 				return base
+			told[1] += length - MapGeo.polyline_length(base)
+			if is_step:
+				drawn_back += length - MapGeo.polyline_length(base)
+			cut_notes[told[0]] = CUT_BESIDE % [told[1], near["name"]]
 		if not _beside(base, own_near_m, MapStreets.PIN_NEAR_FOR_M)["runs"].is_empty():
 			notes.append("it runs beside %s however it is cut" % near["name"])
 			return PackedVector2Array()

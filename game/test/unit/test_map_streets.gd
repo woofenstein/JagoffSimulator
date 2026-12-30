@@ -1222,6 +1222,50 @@ func test_a_pin_whose_very_end_an_earlier_pin_runs_beside_is_laid_a_step_shorter
 	assert_true(making.is_last_in_part)
 	assert_string_contains(", ".join(notes), "cut off where it runs beside First Street")
 
+## A making in which a pin's end is found to have an earlier pin beside it for as long as the pin is longer than
+## `clear_at_m`, whatever its place gives. On the real map that comes of the end being fitted to the lines about it again
+## after every step, which the shape of one earlier line alone does not bring about.
+class EndBeside extends MapStreetMaking:
+	var clear_at_m := INF
+
+	func _beside(line: PackedVector2Array, apart: float, for_m: float, skip: int = NONE) -> Dictionary:
+		var found := super(line, apart, for_m, skip)
+		if apart == own_near_m and for_m == MapStreets.PIN_NEAR_FOR_M and found["runs"].is_empty() and MapGeo.polyline_length(line) > clear_at_m + 0.01:
+			found["runs"].append(Vector2.ZERO)
+			found["name"] = "First Street"
+		return found
+
+## The pin of the test above, 220 m long, when its end is clear only after so many steps, and its notes.
+func _drawn_back(steps: int, notes: PackedStringArray) -> PackedVector2Array:
+	var making := EndBeside.new(null, MapStreets.new())
+	var way := Vector2.from_angle(deg_to_rad(44.0))
+	var start := Vector2(100, 22)
+	for side: float in [1.0, -1.0]:    # it cannot be moved aside
+		making.keep_out_line(_line([start + way * 100.0 + way.orthogonal() * side * 3.0, start + way * 100.0 + way.orthogonal() * side * 17.0]))
+	making.fit(_line([Vector2(0, 0), Vector2(300, 0)]), "First Street", notes)
+	notes.clear()
+	making.clear_at_m = 220.0 - steps * MapStreets.PIN_STEP_M
+	return making.fit(_line([start, start + way * 220.0]), "Second Street", notes)
+
+## The steps are not counted among the stretches that may be cut out of a pin, MapStreets.PIN_CUTS of them. All that is
+## drawn back is told as one figure, which is what the pin is shorter by.
+func test_a_pin_whose_end_must_be_drawn_back_more_than_four_steps_is_laid_and_told_as_one_cut() -> void:
+	var notes := PackedStringArray()
+	var steps := MapStreets.PIN_CUTS + 2
+	var laid := _drawn_back(steps, notes)
+	assert_gt(laid.size(), 1, "it is laid: %s" % ", ".join(notes))
+	if laid.size() < 2:
+		return
+	assert_almost_eq(MapGeo.polyline_length(laid), 220.0 - steps * MapStreets.PIN_STEP_M, 0.01, "metres of its 220, after %d steps" % steps)
+	assert_eq(notes, PackedStringArray([MapStreetMaking.CUT_BESIDE % [steps * MapStreets.PIN_STEP_M, "First Street"]]), "one note, with the metres it is shorter by")
+
+func test_a_pin_whose_end_is_not_clear_when_drawn_back_20_m_is_not_laid() -> void:
+	var notes := PackedStringArray()
+	var most := roundi(MapStreets.PIN_DRAWN_BACK_M / MapStreets.PIN_STEP_M)
+	assert_gt(_drawn_back(most, notes).size(), 1, "it is laid when the last step that it may take clears it: %s" % ", ".join(notes))
+	assert_eq(_drawn_back(most + 1, notes).size(), 0, "it is not laid when it would take one step more")
+	assert_eq(notes[notes.size() - 1], "it runs beside First Street however it is cut")
+
 ## Whether a path's free end is by another line does not hang on how the metres of its own last stop are rounded.
 func test_the_free_end_of_a_path_is_never_by_the_path_itself_and_is_by_a_line_20_m_away() -> void:
 	for i in 50:

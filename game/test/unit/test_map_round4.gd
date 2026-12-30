@@ -11,8 +11,9 @@ const PARK_ROADS: Array[StringName] = [&"jackson_st", &"connecting_rd", &"hebert
 const MEET_IN_PARK: Array[StringName] = [&"jackson_st", &"connecting_rd", &"heberton_st", &"bunkerhill_st"]
 ## A street that is kept beside another line comes no nearer to it than this.
 const KEPT_LEAST_M := 15.0
-## The metres of paths that each park had at the end of round 3, and the share of them that it keeps.
-const PATHS_M: Dictionary = {&"riverview_park": 2746.0, &"frick_park": 4523.0, &"schenley_park": 1895.0, &"highland_park": 1438.0}
+## The metres of paths that each park had at the end of round 3, Highland Park since the roads of notes 1 and 2 lie in
+## it, and the share of them that it keeps.
+const PATHS_M: Dictionary = {&"riverview_park": 2746.0, &"frick_park": 4523.0, &"schenley_park": 1895.0, &"highland_park": 2064.0}
 const PATHS_KEPT := 0.9
 ## Where Route 28 ended before note 3, 700 m past Aspinwall, as [latitude, longitude].
 const OLD_END: Array[float] = [40.492217, -79.895294]
@@ -562,8 +563,8 @@ func test_the_deck_of_the_panther_hollow_bridge_stands_10_m_over_the_hollow_and_
 		_built.roads.height_at(BRIDGE, lowest_m), lowest, lowest_m, road.length(), steepest])
 	assert_gte(_built.roads.height_at(BRIDGE, lowest_m) - lowest, DECK_LEAST_M, "metres from the lowest ground under the deck up to it")
 	assert_lte(steepest, DECK_PCT, "percent, at the steepest of the deck")
-	for end in 2:    # it lands on the ground, and not on a bank or in a cut
-		assert_almost_eq(_built.roads.height_at(BRIDGE, span[end]), _built.heights.height_at(road.at(span[end])), 2.0, "metres over the river, of an end and of the ground there")
+	for end in 2:    # each end is within 2 m of the ground it lands on
+		assert_almost_eq(_built.roads.height_at(BRIDGE, span[end]), _built.heights.height_at(road.at(span[end])), 2.0, "metres over the river, of an end of the bridge and of the ground there")
 
 func test_a_car_drives_from_forbes_avenue_by_schenley_drive_over_the_bridge_to_the_boulevard_and_to_panther_hollow_road() -> void:
 	if not _is_loaded():

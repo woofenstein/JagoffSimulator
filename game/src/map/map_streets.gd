@@ -69,6 +69,11 @@ const PIN_SAME_M := 60.0
 const PIN_SHORT_M := 30.0
 ## A pin is looked at this often along its length.
 const PIN_STEP_M := 2.0
+## Where a pin runs beside other lines, a stretch is cut out of it no more than this many times. An end of it that
+## another line only runs beside the tip of is drawn back a step at a time, for as long as the pin has lost fewer metres
+## than this by it.
+const PIN_CUTS := 4
+const PIN_DRAWN_BACK_M := 20.0
 ## Places where lines meet that are this near each other are one join.
 const SAME_JOIN_M := 1.0
 ## An end this near a line lies on it.

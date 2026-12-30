@@ -54,13 +54,15 @@ var near: Array[Rect2] = []
 var drive_notes: Dictionary = {}
 var drive_is_cut: Dictionary = {}
 ## Whether this work may pass under a high bridge: paths and drives may, and steps, which lie on their own real line, do not.
-var goes_under := false
+var goes_under: bool
 ## The trails, where they are in no tunnel: a walker could step from the end of a path to one.
 var trails := Net.new()
 
-func _init(of: BuiltMap, into: MapStreets) -> void:
+## With `under_bridges` what it lays may pass under a high bridge of a street: see `goes_under`.
+func _init(of: BuiltMap, into: MapStreets, under_bridges: bool = false) -> void:
 	super(null, into)
 	map = of
+	goes_under = under_bridges
 	field = MapStreetField.new()
 	if map == null:
 		return
@@ -72,7 +74,7 @@ func _init(of: BuiltMap, into: MapStreets) -> void:
 
 func run() -> void:
 	_run_drives()
-	MapFootWays.new(map, out)._run_paths()
+	MapFootWays.new(map, out, true)._run_paths()
 	_lay_steps()
 
 func _run_paths() -> void:
@@ -82,7 +84,6 @@ func _run_paths() -> void:
 
 ## The roads, the streets there are by now, and what to keep out of, as far as they come near a park with paths.
 func _take_all() -> void:
-	goes_under = true
 	streets_before = out.streets.size()
 	for ground in map.data.grounds:
 		if ground.has("paths_m"):
@@ -121,7 +122,7 @@ func _take_road(index: int, from_m: float, to_m: float, is_kept_out: bool, is_on
 	if near.is_empty() or _is_near(built.line):
 		if goes_under and not is_on_ground and not MapStreetField.NOT_FOLLOWED.has(built.kind):
 			beside.add(built.piece(from_m, to_m))    # under it, not along under it
-			beside_name.append(map.data.roads[index]["name"] if map.data.roads[index]["name"] != "" else String(built.id))
+			beside_name.append(_road_name(map.data.roads[index]))
 			for low in _low_parts(built, from_m, to_m):
 				_keep_out(built.piece(low.x, low.y))
 			return
@@ -228,7 +229,7 @@ func _run_drives() -> void:
 func _tried(order: Array[Dictionary]) -> MapFootWays:
 	var layer := MapStreets.new()
 	layer.streets.assign(out.streets)
-	var work := MapFootWays.new(map, layer)
+	var work := MapFootWays.new(map, layer, true)
 	work._take_all()
 	work._lay_drives(order)
 	work._join_up()
