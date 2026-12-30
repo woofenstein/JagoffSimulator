@@ -1128,8 +1128,9 @@ func test_the_real_roads_meet_where_a_plain_search_of_the_real_lines_finds_them(
 		# down their streets. 32 more with the 16 rows of round 2; Python finds these too.
 		# One more where Bunkerhill Street, round 3's row, crosses North Highland Avenue, and one where Low Grade
 		# Road leaves Pillow Avenue by Route 28's exit in Springdale township, for the owner's round 3 note 3. And one
-		# where the way over the Panther Hollow Bridge touches the end of the Boulevard of the Allies.
-		assert_eq(total, 169)
+		# where the way over the Panther Hollow Bridge touches the end of the Boulevard of the Allies. Three more with
+		# South Bouquet Street, round 4's row: where Bates Street ends on it, and where it crosses Forbes and Fifth Avenue.
+		assert_eq(total, 172)
 		assert_gt(near_misses, 5)
 
 func test_penn_avenue_is_as_long_as_the_condensing_makes_it() -> void:

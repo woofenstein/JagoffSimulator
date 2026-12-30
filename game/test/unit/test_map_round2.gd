@@ -735,8 +735,13 @@ func test_the_streets_of_the_known_gaps_are_main_streets_each_on_the_whole_of_it
 		var points: PackedVector2Array = road["points_real"]
 		var first: int = {&"baum_blvd": 1, &"bates_st": 2}.get(id, 0)
 		assert_lt(points[first].distance_to(row[0]), 0.5, "%s: metres from the start of its row" % id)
-		assert_lt(points[points.size() - 1].distance_to(row[row.size() - 1]), 0.5, "%s: metres from the end of its row" % id)
-		assert_almost_eq(MapGeo.polyline_length(points.slice(first)), MapGeo.polyline_length(row), 1.0, "%s: metres long" % id)
+		# Since round 4 Beechwood Boulevard leaves its row 36 m short of the row's end at the Greenfield Bridge, and its
+		# last three points go down to Greenfield Avenue by hand.
+		var last: int = points.size() - 1 - {&"beechwood_blvd": 3}.get(id, 0)
+		var short_m: float = {&"beechwood_blvd": 35.9}.get(id, 0.0)
+		assert_almost_eq(points[last].distance_to(row[row.size() - 1]), short_m, 0.5, "%s: metres from the end of its row" % id)
+		assert_lt(MapGeo.distance_to_polyline(points[last], row), 0.5, "%s: metres from its row where it leaves it" % id)
+		assert_almost_eq(MapGeo.polyline_length(points.slice(first, last + 1)), MapGeo.polyline_length(row) - short_m, 1.0, "%s: metres long" % id)
 		for other: StringName in GAP_STREETS[id][3]:
 			assert_gt(_junctions_of(id, other).size(), 0, "places where %s joins %s" % [id, other])
 

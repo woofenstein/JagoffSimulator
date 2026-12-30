@@ -687,3 +687,145 @@ func test_every_park_keeps_nine_tenths_of_its_paths() -> void:
 			if street.ground == park and street.kind == &"path":
 				metres += MapGeo.polyline_length(street.line)
 		assert_gte(metres, PATHS_KEPT * PATHS_M[park], "metres of paths in %s" % park)
+
+# --- Task 4: the main roads go on ---
+
+## An end of a road is no dead end when another road for cars meets the road within this of it, along the road.
+const END_MEETS_WITHIN_M := 30.0
+## The ends of main roads and boulevards where no road for cars meets them, by "id:first" or "id:last". At each of these
+## the street of that name in the Census ends too, which the test measures: it is a real end of the street, and what
+## carries on from it, if anything does, is a street of another name that the map does not hold as a road.
+const ENDS_OF_THEIR_STREETS: Array[String] = [
+	"steubenville_pike:last",
+	"cochran_rd:first",
+	"sixty_second_st:first",
+	"grant_ave:last",
+	"banksville_rd:last",
+	"mount_pleasant_rd:first",
+	"blvd_of_the_allies:last",
+	"saw_mill_run_blvd:first",
+	"saw_mill_run_blvd:last",
+	"penn_ave:first",
+	"forbes_ave:last",
+	"carson_st:first",
+	"murray_ave:first",
+	"liberty_ave:first",
+	"centre_ave:last",
+	"walnut_st:last",
+	"north_shore_dr:last",
+	"grandview_ave:first",
+	"grandview_ave:last",
+	"broadway_ave:first",
+	"perrysville_ave:last",
+	"california_ave:last",
+	"lowrie_st:first",
+	"lowrie_st:last",
+	"brownsville_rd:last",
+	"brookline_blvd:last",
+	"noblestown_rd:first",
+	"chartiers_ave:last",
+	"warrington_ave:last",
+	"arlington_ave:last",
+	"frankstown_ave:first",
+	"frankstown_ave:last",
+	"lincoln_ave:last",
+	"mifflin_rd:first",
+	"main_st_sharpsburg:first",
+	"freeport_rd:first",
+	"johnston_ave:last",
+	"lebanon_church_rd:first",
+	"lebanon_church_rd:last",
+	"allegheny_ave:last",
+	"hazelwood_ave:first",
+	"south_main_st:last",
+]
+## And the ends that stop short of the end of their street's line, each with why.
+const ENDS_SHORT_OF_THEIR_STREETS: Dictionary = {
+	"mcknight_rd:first": "a stub 300 m past the north edge of Ross Township: the road goes on out of the map there",
+	"william_penn_hwy:first": "a stub 600 m east of where the parkway crosses it in Monroeville: the highway goes on out of the map there",
+	"william_penn_hwy:last": "a stub 600 m west of where the parkway crosses it in Monroeville: the map holds the highway only there",
+	"washington_rd:last": "a stub 800 m past the centre of Mt. Lebanon: the road goes on out of the map there",
+	"route_837:first": "the east end of the stretch through Homestead and Munhall: the route goes on up the river out of the map",
+	"ohio_river_blvd:first": "200 m short of the edge of the city, where the ground falls 45 m and a boulevard would stand on a bank 9 m high: the boulevard goes on out of the map there",
+}
+
+## The ends of main roads and boulevards that no other road for cars meets: "id:first" or "id:last" -> the end, in
+## real metres.
+func _dead_ends() -> Dictionary:
+	var out := {}
+	for k in _built.roads.roads.size():
+		var road := _built.roads.roads[k]
+		if not road.kind in [&"main", &"boulevard"]:
+			continue
+		var points: PackedVector2Array = _built.data.roads[k]["points_real"]
+		for is_last: bool in [false, true]:
+			var end_m := road.length() if is_last else 0.0
+			var is_met := false
+			for junction in _built.roads.junctions:
+				if junction.a != road and junction.b != road:
+					continue
+				var other := junction.b if junction.a == road else junction.a
+				var at_m := junction.a_m if junction.a == road else junction.b_m
+				is_met = is_met or (MapRoads.CAR_KINDS.has(other.kind) and absf(at_m - end_m) <= END_MEETS_WITHIN_M)
+			if not is_met:
+				out["%s:%s" % [road.id, "last" if is_last else "first"]] = points[points.size() - 1] if is_last else points[0]
+	return out
+
+## How far along a road another one meets it, or -1 when it does not.
+func _metres_where(road: MapRoads.Road, other: StringName) -> float:
+	for junction in _built.roads.junctions:
+		if junction.a == road and junction.b.id == other:
+			return junction.a_m
+		if junction.b == road and junction.a.id == other:
+			return junction.b_m
+	return -1.0
+
+func test_no_main_road_or_boulevard_ends_nowhere_but_those_listed_with_a_reason() -> void:
+	if not _is_loaded():
+		return
+	var dead := _dead_ends()
+	var row := RegEx.create_from_string("^road:[a-z0-9-]+")
+	for end: String in dead:
+		assert_true(end in ENDS_OF_THEIR_STREETS or ENDS_SHORT_OF_THEIR_STREETS.has(end), "%s is a dead end, and is not listed with a reason" % end)
+	for end: String in ENDS_OF_THEIR_STREETS:
+		assert_true(dead.has(end), "%s is listed as a dead end, and is none" % end)
+		if not dead.has(end):
+			continue
+		var found := row.search(_road(StringName(end.get_slice(":", 0)))["source"])
+		assert_not_null(found, "%s: its source begins with its row" % end)
+		if found != null:
+			var line := _built.ref.line_real(StringName(found.get_string()))
+			assert_lt(minf(dead[end].distance_to(line[0]), dead[end].distance_to(line[line.size() - 1])), 1.0,
+				"%s: metres from the end of its street's line in the Census" % end)
+	for end: String in ENDS_SHORT_OF_THEIR_STREETS:
+		assert_true(dead.has(end), "%s is listed as a dead end, and is none" % end)
+		assert_gt(str(ENDS_SHORT_OF_THEIR_STREETS[end]).length(), 40, "%s: its reason" % end)
+
+## The three ends that the owner's eye fell on go on to the next road of the map, each by a street of the Census under
+## its own name.
+func test_south_negley_bates_and_beechwood_go_on_to_the_next_road() -> void:
+	if not _is_loaded():
+		return
+	var dead := _dead_ends()
+	for end: String in ["south_negley_ave:last", "bates_st:last", "beechwood_blvd:last", "blvd_of_the_allies:first",
+			"south_bouquet_st:first", "south_bouquet_st:last", "aylesboro_ave:first", "aylesboro_ave:last"]:
+		assert_false(dead.has(end), "%s is a dead end" % end)
+	assert_eq(_road(&"aylesboro_ave")["name"], "Aylesboro Avenue")
+	assert_eq(_road(&"south_bouquet_st")["name"], "South Bouquet Street")
+	for way: Array in [[&"south_negley_ave", &"aylesboro_ave", &"murray_ave"], [&"bates_st", &"south_bouquet_st", &"forbes_ave"],
+			[&"beechwood_blvd", &"greenfield_ave"]]:
+		var first := _built_road_of(_built, way[0])
+		var last := _built_road_of(_built, way[way.size() - 1])
+		var meets := _metres_where(last, way[way.size() - 2])
+		assert_gte(meets, 0.0, "%s meets %s" % [last.id, way[way.size() - 2]])
+		if meets < 0.0:
+			continue
+		var from := first.at(first.length() - 60.0)
+		var to := last.at(meets + 40.0)
+		assert_eq(Ways.street_way(_built, from, to), PackedStringArray(way), "the way from the end of %s on" % first.id)
+		way.reverse()
+		assert_eq(Ways.street_way(_built, to, from), PackedStringArray(way), "and back")
+	# South Bouquet Street is a road now, and no pin beside it; Aylesboro Avenue's pin is still laid, up to the road
+	for street in _built.streets.streets:
+		assert_false(String(street.id).contains("south-bouquet"), "%s is laid as a pin" % street.id)
+	assert_eq(_streets_of(&"pin:squirrel-hill-north-aylesboro-avenue").size(), 1, "streets that Aylesboro Avenue's pin is laid as")

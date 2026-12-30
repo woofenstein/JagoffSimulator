@@ -14,7 +14,6 @@
 {"id":"pin:upper-lawrenceville-mccandless-avenue","of":"nb:Upper Lawrenceville","name":"McCandless Avenue","kind":"street","line":[[40.48363,-79.955478],[40.481673,-79.953556],[40.478346,-79.948867],[40.477961,-79.94774],[40.477997,-79.947146],[40.478184,-79.946855]]},
 {"id":"pin:central-oakland-atwood-street","of":"nb:Central Oakland","name":"Atwood Street","kind":"street","line":[[40.441768,-79.958469],[40.436953,-79.952472]]},
 {"id":"pin:north-oakland-north-craig-street","of":"nb:North Oakland","name":"North Craig Street","kind":"street","line":[[40.446936,-79.949029],[40.45697,-79.955184]]},
-{"id":"pin:central-oakland-south-bouquet-street","of":"nb:Central Oakland","name":"South Bouquet Street","kind":"street","line":[[40.442514,-79.957438],[40.439221,-79.951551]]},
 {"id":"pin:central-oakland-semple-street","of":"nb:Central Oakland","name":"Semple Street","kind":"street","line":[[40.440211,-79.958838],[40.43641,-79.954195],[40.43606,-79.951796]]},
 {"id":"pin:central-oakland-dawson-street","of":"nb:Central Oakland","name":"Dawson Street","kind":"street","line":[[40.429773,-79.954219],[40.43603,-79.952819],[40.439221,-79.951551]]},
 {"id":"pin:shadyside-ellsworth-avenue","of":"nb:Shadyside","name":"Ellsworth Avenue","kind":"street","line":[[40.447976,-79.947691],[40.450426,-79.945083],[40.451316,-79.940948],[40.452707,-79.936805],[40.455038,-79.931963],[40.456377,-79.930506],[40.458294,-79.927496],[40.459027,-79.924396],[40.459193,-79.922071]]},

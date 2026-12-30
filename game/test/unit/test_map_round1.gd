@@ -681,17 +681,18 @@ const BY_HAND_OVER: Dictionary = {
 	&"mount_pleasant_rd": 724.0,    # by Williams Road, in a township whose roads the reference does not hold
 	&"great_allegheny_passage_south": 7076.0,    # by the Youghiogheny, before the trail's row begins: the owner's round 1 note 7
 	&"bunkerhill_st": 320.0,    # from the end of North Negley Avenue to where its row begins, 219 m: the owner's round 2 note 2; and 101 m on to where Heberton Street ends in the park: round 3's
+	&"beechwood_blvd": 110.0,    # down Ronald St of the Census to Greenfield Avenue, so that it does not end in the air short of the Greenfield Bridge, which is left for 2b: round 4
 	&"route_28": 448.0,    # its bend in O'Hara, up to 13 m off its row, and a corner in Harmar and one in Springdale township, so that a car can hold them: the owner's round 3 note 3
 }
 
-## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that
+## A road's source begins with the row its line is taken from, a road's, a cemetery lane's or a pinned street's, and its line is that
 ## row's, or another row's that the source names. What was drawn by hand is said in metres, no more than that is off
 ## the rows, and it is no more than BY_HAND_MOST_M but for the roads of BY_HAND_OVER.
 func test_every_road_names_its_reference_line() -> void:
 	if not _is_loaded():
 		return
 	assert_gt(_built.data.roads.size(), 60, "roads")
-	var row := RegEx.create_from_string("(road|lane):[a-z0-9-]+")
+	var row := RegEx.create_from_string("(road|lane|pin):[a-z0-9-]+")
 	var by_hand := RegEx.create_from_string("(\\d+) m [a-z ]*?by hand")
 	var by_hand_roads := 0
 	var by_hand_streets := 0
@@ -722,8 +723,8 @@ func test_every_road_names_its_reference_line() -> void:
 			paths += 1
 			_assert_is_a_path_from_a_trail_to_a_street(road)
 			continue
-		assert_true((source.begins_with("road:") or source.begins_with("lane:")) and not lines.is_empty(),
-			"%s: its source begins with a road or a lane of the reference: %s" % [road["id"], source])
+		assert_true((source.begins_with("road:") or source.begins_with("lane:") or source.begins_with("pin:")) and not lines.is_empty(),
+			"%s: its source begins with a road, a lane or a pinned street of the reference: %s" % [road["id"], source])
 		var allowed := 0.0
 		for found in by_hand.search_all(source):
 			allowed += found.get_string(1).to_float()

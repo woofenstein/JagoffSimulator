@@ -975,6 +975,14 @@
    "through": ["nb:Squirrel Hill South"],
    "hooked": true,
    "why_hooked": "One record of 656 m that goes to a point and turns back there: west from Panther Hollow Rd to the end of the Blvd of the Allies, and from there north-east and over the Panther Hollow Bridge to Schenley Dr. Both legs are the road, and the Blvd comes in at the point between them."
+  },
+  {
+   "slug": "south-bouquet-st",
+   "names": ["S Bouquet St"],
+   "kind": "local",
+   "box_from": ["nb:Central Oakland"],
+   "box": [40.4342, -79.9621, 40.4432, -79.9489],
+   "through": ["nb:Central Oakland"]
   }
  ],
  "crossings": [
@@ -1175,7 +1183,7 @@
    {"names": ["36th St"], "longest": true, "why": "In its area it is two pieces 99 m apart: 668 m, which is kept, and 161 m, which is not."},
    "McCandless Ave"
   ]},
-  {"of": ["nb:Central Oakland", "nb:North Oakland", "nb:South Oakland", "nb:West Oakland"], "streets": ["Atwood St", "N Craig St", "S Bouquet St", "Semple St", "Dawson St"]},
+  {"of": ["nb:Central Oakland", "nb:North Oakland", "nb:South Oakland", "nb:West Oakland"], "streets": ["Atwood St", "N Craig St", "Semple St", "Dawson St"]},
   {"of": ["nb:Shadyside"], "streets": ["Ellsworth Ave", "Howe St", "Morewood Ave", "Bayard St"]},
   {"of": ["nb:Squirrel Hill South", "nb:Squirrel Hill North"], "streets": [
    {"names": ["Shady Ave"], "longest": true, "why": "In its area it is two pieces 115 m apart: 3524 m, which is kept, and 458 m, which is not."},

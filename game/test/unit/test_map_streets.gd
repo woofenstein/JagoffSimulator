@@ -1854,13 +1854,16 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1318
-const SIDE_METRES := 267645.0
-const SIDE_JOINS := 2723
+const SIDE_STREETS := 1321
+const SIDE_METRES := 268010.9
+const SIDE_JOINS := 2735
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
-const SIDE_HASH := "2347ae7f47d9e7cadeab699b8b0a8c6ab4a09afa9f2575e5c5e61ef8758238b7"
+## Renewed for round 4's dead ends: South Bouquet Street and 196 m of Aylesboro Avenue are roads, and Beechwood Boulevard
+## goes on 109 m to Greenfield Avenue, so the streets of Oakland, Squirrel Hill and Greenfield are laid around them, and
+## those of the areas laid after them (the Hill District, Hazelwood, Point Breeze, Glen Hazel) follow.
+const SIDE_HASH := "866d50a2f85de23539a00e9b4ea42c33e0b21487fe82b379d969ab83b1114488"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -3153,7 +3156,9 @@ const WHY_NO_STEPS: Dictionary = {
 	&"pin:marshall-shadeland-dickson-street-steps": BESIDE_A_STREET,
 	&"pin:perry-south-hawkins-street-steps": BESIDE_A_STREET,
 	&"pin:carrick-highnote-way-steps": BESIDE_A_STREET,
-	&"pin:greenfield-anthony-street-steps": BESIDE_A_STREET,
+	# Until round 4's dead ends it lay beside a block street of Greenfield. Those were laid anew when Beechwood Boulevard
+	# was carried on to Greenfield Avenue, and none lies beside it now: what is left is that its ends are nearly level.
+	&"pin:greenfield-anthony-street-steps": "on this map it rises 1 in a hundred from end to end, which is no flight of steps",
 	&"pin:stanton-heights-57th-street-steps": "no street or road is within 40 m of its north-west end",
 	&"pin:upper-lawrenceville-56th-street-steps": "no street or road is within 40 m of its north-west end",
 	&"pin:bloomfield-ella-street-steps": "no street or road is within 40 m of its north end",

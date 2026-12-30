@@ -329,7 +329,7 @@ func test_the_real_table_has_a_pattern_for_every_area_s_places_and_the_pins() ->
 	var counts := {}
 	for pin in ref.pins():
 		counts[pin["kind"]] = counts.get(pin["kind"], 0) + 1
-	assert_eq(counts, {&"street": 198, &"drive": 6, &"steps": 24})
+	assert_eq(counts, {&"street": 197, &"drive": 6, &"steps": 24}, "198 streets until round 4, when South Bouquet Street became a road")
 	assert_eq(ref.pins()[0]["name"], "Fort Duquesne Boulevard")
 	assert_between(MapGeo.polyline_length(ref.line_real(&"pin:central-lawrenceville-44th-street")), 1230.0, 1260.0)
 
