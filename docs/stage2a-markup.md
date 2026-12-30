@@ -60,3 +60,8 @@ Drawing: [docs/map/round-03/map.html](map/round-03/map.html). What changed and w
 
 With the notes, on 2026-12-30, the owner said: "Neighborhoods feel right to me.  City steps use your judgment to create an
 engaging environment. Add the Panther Hollow bridge."
+
+On the round 4 plan, on 2026-12-30, the owner said: "For 28: Build it all.  Give me an itemized list of your questions to
+approve.  Also, pay special attention to the layout of Highland Park.  On Stanton just before Lake Drive, note the tennis
+courts.  On Lake drive, note the position of Lake Carnegie, the swimming pool, and the dog park.  If needed, pull more
+detailed maps, street views, and photos from the web."
