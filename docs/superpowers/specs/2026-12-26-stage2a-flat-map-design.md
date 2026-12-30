@@ -467,7 +467,7 @@ From the owner's three notes and message on the round 3 drawing (`docs/stage2a-m
 - **The Panther Hollow Bridge is a road of the map file. [Call]** So its deck is level and is checked like any bridge.
 - **"Use your judgment" on city steps is read as: more of them, where they save a long way round. [Call]** 40 or more.
 - **Every neighborhood has a landmark, a park or a station. [Call]** Private buildings and churches are labelled by what
-  they look like; institutions and businesses have parody names, all candidates for the owner.
+  they look like; institutions and businesses have parody names. **[Owner, 2026-12-30: list and names approved]**
 - **A parkway bend is 80 m or wider. [Call]** The Stage 1 car can hold that at the parkway's speed, with a little to spare.
 - **Highland Park is laid out as it is. [Owner, 2026-12-30]** Tennis courts, Lake Carnegie, the pool, the dog park and the rest
   stand in their real order and on their real side of the road; three tennis courts stand for nine. **[Call]**

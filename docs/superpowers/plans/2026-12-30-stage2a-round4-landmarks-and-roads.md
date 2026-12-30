@@ -85,6 +85,7 @@
 **Facts.** Real ends: South Negley Avenue at Aylesboro Avenue; Bates Street runs on as South Bouquet Street to Forbes Avenue; Beechwood Boulevard at the Greenfield Bridge. Pairs of car roads less than 12 m apart for over 60 m: Parkway East and Second Avenue 540 m, Boulevard of the Allies and Second Avenue 240 m, Boulevard of the Allies and Forbes Avenue 160 m, Parkway East and William Penn Highway 120 m, California Avenue and Ohio River Boulevard 120 m, Route 28 and East Ohio Street 80 m, Forbes Avenue and Beechwood Boulevard 70 m. Tightest bends: Parkway East 25.5 m, Crosstown 37.8 m, Parkway West 43.0 m, Parkway North 64.0 m.
 
 - [ ] **Step 1, dead ends:** each of the three goes on by Census rows to the next road of the map: South Negley by Aylesboro Avenue to Murray Avenue, or to Forbes if that is nearer; Bates by South Bouquet to Forbes (it stops being a pin); Beechwood by a short way by hand to Greenfield Avenue, the next road of the map. The Greenfield Bridge over the parkway is left for 2b. Test: neither end of any road of kind `main` or `boulevard` is a dead end, but those listed by id with a reason.
+- [ ] **A way onto the GASP Trail (approved 2026-12-30):** one more plain access path along the 2 km of Carson Street that have none, near the middle, by the rules of round 3's Task 4.
 - [ ] **Step 2, room:** new check `roads_apart`: no two car roads within 12 m of each other's line for more than 60 m, away from a shared junction. Move the lesser road by hand, 40 m (game) at most, keeping it on its own side. A pair with no room goes in `exceptions` with its metres and reason. The GASP Trail beside the parkway on the Mon Wharf stays: it is settled in 3D.
 - [ ] **Step 3, bends:** new check `bends`: a parkway's tightest bend is 80 m or more. The Stage 1 car's tire grip of 1.0 (`tunables.json`) holds 26.8² / 9.81 = 73 m at the parkway's speed; 80 m leaves a tenth to spare. Ease by moving points 30 m at most. A bend that cannot be eased is listed with the speed it can be taken at.
 - [ ] **Step 4:** the 12 drives compared, checks, commit after each step.
@@ -106,7 +107,7 @@ The owner: "City steps use your judgment to create an engaging environment." Sev
 - [ ] **Step 3:** the entries of the table below. Kinds `tower`, `church`, `hall`, `works`, `overlook`, `monument`, `mall` join those there are; each has a footprint of about half the real size, a rough height and a bearing. Side streets are kept out of a footprint.
 - [ ] **Step 4:** each place is checked to lie inside the neighborhood it stands for. A row whose place cannot be found gets a plain stand-in as in the last row, and is listed for the owner.
 
-**The landmarks. The owner may swap any.** Existing ones stay. New parody names are candidates.
+**The landmarks, approved by the owner on 2026-12-30.** Existing ones stay. The new parody names, and the older ones listed in `docs/stage2a-markup.md` under Round 3, get status `owner` in `names.json`. The children's museum becomes "The Li'l Jagoffs' Museum".
 
 | Neighborhood | Landmark |
 |---|---|

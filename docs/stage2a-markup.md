@@ -65,3 +65,16 @@ On the round 4 plan, on 2026-12-30, the owner said: "For 28: Build it all.  Give
 approve.  Also, pay special attention to the layout of Highland Park.  On Stanton just before Lake Drive, note the tennis
 courts.  On Lake drive, note the position of Lake Carnegie, the swimming pool, and the dog park.  If needed, pull more
 detailed maps, street views, and photos from the web."
+
+To the 22 questions that followed, each with a suggested answer, the owner said on 2026-12-30: "Children's museum: go with
+the jagoff name.  Approve it all." So these are settled:
+
+- **Names:** Wet Paint Arena (hockey arena), Lose Rivers Casino, The Box Spring Factory (museum of odd rooms), Dinosaurs
+  N'at Museum, The Monroeville Maul, Pay-N-See Park, The Yinzoo, The Li'l Jagoffs' Museum (children's museum), Carnegie
+  Melon, UPayMC, Kennywouldn't.
+- **Landmarks:** the list in the round 4 plan, with plain stand-ins in Brighton Heights, Stanton Heights, Crafton Heights,
+  Banksville, Bon Air, East Hills, Northview Heights, Esplen, Windgap and Glen Hazel.
+- **Roads and trails:** curving streets stay in Mount Washington, Beechview and the south of Squirrel Hill. The way from
+  Lake Drive to Negley keeps the name Lake Drive. One more way onto the GASP Trail along Carson Street. East Hills, the
+  Hot Metal bike span and the Squirrel Hill ramp stay. No I-79 and no Turnpike now.
+- **Places:** the zoo, and Allegheny Center's apartments and museum, stay as drawn.
