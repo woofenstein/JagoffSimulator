@@ -450,8 +450,7 @@ func _lay_census_steps() -> void:
 			_file_steps(line, pin["id"], pin["name"], area_of[pin["of"]])
 
 ## A flight of the table as it can be laid, or empty with `why` set. A flight that crosses streets ends on them: the
-## longest stretch between two of them is laid, or the longest that can be. An end that meets nothing is joined to the
-## nearest street or road that it can reach.
+## longest stretch between two of them is laid, or the longest that can be. Its ends are joined as _reaching() says.
 func _flight(line: PackedVector2Array) -> PackedVector2Array:
 	var cuts := PackedFloat32Array([0.0])
 	for crossing in _crossed(line):
@@ -472,8 +471,6 @@ func _flight(line: PackedVector2Array) -> PackedVector2Array:
 			if pct >= LEAST_CENSUS_PCT:
 				return tried
 			why = "on this map it rises %.0f in a hundred from end to end, which is no flight of steps" % pct
-		if not tried.is_empty() and _way_at(tried[0])["line"] == _way_at(tried[tried.size() - 1])["line"]:
-			why = "both its ends come to %s: %s" % [_way_name(_way_at(tried[0])["line"]).replace("a side street", "one side street"), why]
 		first_why = why if first_why == "" else first_why
 	why = first_why
 	return PackedVector2Array()
@@ -492,39 +489,64 @@ func _crossed(line: PackedVector2Array) -> Array[Dictionary]:
 	return found
 
 ## A flight with each end on a street or a road: an end that lies on none is carried on, straight, to the nearest place
-## of one within REACH_M with nothing between. Empty when an end reaches none.
+## of one within REACH_M with nothing between. Where both ends come to the same one so, one of them goes to the next
+## nearest instead: the end that has the shorter way to it, and the first end when they are equal. Empty, with `why`
+## set, when an end reaches none, or both come to the same one and neither reaches another.
 func _reaching(line: PackedVector2Array) -> PackedVector2Array:
-	line = line.duplicate()
+	var both := _with_end(line, true)
+	if not both.is_empty():
+		both = _with_end(both, false)
+	if both.is_empty():
+		return both
+	var shared := _ways_at(both[0]).filter(func(way: int) -> bool: return _ways_at(both[both.size() - 1]).has(way))
+	if shared.is_empty():
+		return both
+	var best := PackedVector2Array()
+	var least := INF
 	for at_start: bool in [true, false]:
-		var tip := line[0] if at_start else line[line.size() - 1]
-		var nearest := {}    # each line within reach -> its nearest place
-		for stretch in ways.near(Rect2(tip, Vector2.ZERO).grow(REACH_M)):
-			var way := ways.line_of[stretch]
-			var on := Geometry2D.get_closest_point_to_segment(tip, ways.from[stretch], ways.to[stretch])
-			if not _is_for_feet(way) and tip.distance_to(on) <= REACH_M and (not nearest.has(way) or tip.distance_to(on) < tip.distance_to(nearest[way])):
-				nearest[way] = on
-		var places: Array = nearest.values()
-		places.sort_custom(func(a: Vector2, b: Vector2) -> bool: return tip.distance_to(a) < tip.distance_to(b))
-		var joined := false
-		for on: Vector2 in places:
-			if tip.distance_to(on) <= MapStreets.TOUCH_M:
-				joined = true
-				break
-			var link := PackedVector2Array([tip, on])
-			if not _keeps_out(link, false) or _meets_itself(PackedVector2Array([on]) + line if at_start else line + PackedVector2Array([on])).x >= 0.0 \
-					or _crossed(PackedVector2Array([tip, on.move_toward(tip, MapStreets.TOUCH_M)])).size() > 0:
-				continue
-			if at_start:
-				line.insert(0, on)
-			else:
-				line.append(on)
-			joined = true
-			break
-		if not joined:
-			why = "%s is within %.0f m of its %s end" % ["no street or road" if places.is_empty() else "no street or road that a straight way leads to, clear of the flight itself and of other lines,",
-				REACH_M, _wind(tip - (line[line.size() - 1] if at_start else line[0]))]
-			return PackedVector2Array()
-	return line
+		var other := _with_end(line, not at_start)
+		if other.is_empty():
+			continue
+		var moved := _with_end(other, at_start, _ways_at(other[other.size() - 1] if at_start else other[0]))
+		var added := MapGeo.polyline_length(moved) - MapGeo.polyline_length(other)
+		if not moved.is_empty() and added < least:
+			best = moved
+			least = added
+	if best.is_empty():
+		why = "both its ends come to %s, and no other street or road that a straight way leads to is within %.0f m of either" % [
+			_way_name(shared[0]).replace("a side street", "one side street"), REACH_M]
+	return best
+
+## A flight with one end on a street or a road that is none of `but_not`, or empty with `why` set.
+func _with_end(line: PackedVector2Array, at_start: bool, but_not: Array[int] = []) -> PackedVector2Array:
+	line = line.duplicate()
+	var tip := line[0] if at_start else line[line.size() - 1]
+	var nearest := {}    # each line within reach -> its nearest place
+	for stretch in ways.near(Rect2(tip, Vector2.ZERO).grow(REACH_M)):
+		var way := ways.line_of[stretch]
+		var on := Geometry2D.get_closest_point_to_segment(tip, ways.from[stretch], ways.to[stretch])
+		if not _is_for_feet(way) and not but_not.has(way) and tip.distance_to(on) <= REACH_M \
+				and (not nearest.has(way) or tip.distance_to(on) < tip.distance_to(nearest[way])):
+			nearest[way] = on
+	var places: Array = nearest.values()
+	places.sort_custom(func(a: Vector2, b: Vector2) -> bool: return tip.distance_to(a) < tip.distance_to(b))
+	for on: Vector2 in places:
+		if not but_not.is_empty() and _ways_at(on).any(func(way: int) -> bool: return but_not.has(way)):
+			continue    # it is where the other comes to one of those
+		if tip.distance_to(on) <= MapStreets.TOUCH_M:
+			return line
+		var link := PackedVector2Array([tip, on])
+		if not _keeps_out(link, false) or _meets_itself(PackedVector2Array([on]) + line if at_start else line + PackedVector2Array([on])).x >= 0.0 \
+				or _crossed(PackedVector2Array([tip, on.move_toward(tip, MapStreets.TOUCH_M)])).size() > 0:
+			continue
+		if at_start:
+			line.insert(0, on)
+		else:
+			line.append(on)
+		return line
+	why = "%s is within %.0f m of its %s end" % ["no street or road" if places.is_empty() else "no street or road that a straight way leads to, clear of the flight itself and of other lines,",
+		REACH_M, _wind(tip - (line[line.size() - 1] if at_start else line[0]))]
+	return PackedVector2Array()
 
 ## Whether steps may lie on a line whose two ends are on streets or roads: it crosses nothing between them, enters
 ## nothing to keep out of, and is not beside a street or a road for long. Sets `why` when not.
@@ -558,6 +580,16 @@ func _way_name(way: int) -> String:
 		return _name(way)
 	var street := out.streets[way_street[way]]
 	return street.name if street.name != "" else {&"local": "a side street", &"steps": "other steps", &"path": "a path"}[street.kind]
+
+## The streets and roads, those that a car may use, that are at a place.
+func _ways_at(at: Vector2) -> Array[int]:
+	var found: Array[int] = []
+	for stretch in ways.near(Rect2(at, Vector2.ZERO).grow(MapStreets.TOUCH_M)):
+		var way := ways.line_of[stretch]
+		if not _is_for_feet(way) and not found.has(way) \
+				and at.distance_to(Geometry2D.get_closest_point_to_segment(at, ways.from[stretch], ways.to[stretch])) <= MapStreets.TOUCH_M:
+			found.append(way)
+	return found
 
 ## The street or road, one that a car may use, that is at a place, as Net.nearest() gives it. Empty when none is.
 func _way_at(at: Vector2) -> Dictionary:

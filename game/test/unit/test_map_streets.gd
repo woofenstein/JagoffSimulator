@@ -2357,7 +2357,67 @@ func test_a_flight_left_out_says_when_both_its_ends_come_to_one_street_and_when_
 		assert_eq(String(why[id]).begins_with("no street or road is within 40 m"), maxf(least[0], least[1]) > 40.0, "%s: its ends are %.0f m and %.0f m from the nearest line, and it says: %s" % [id, least[0], least[1], why[id]])
 		none_near += int(maxf(least[0], least[1]) > 40.0)
 	assert_gt(none_near, 0)
-	assert_string_starts_with(why.get(&"pin:south-side-slopes-mary-street-steps", ""), "both its ends come to Josephine Street")
+	assert_string_starts_with(why.get(&"pin:polish-hill-jewel-street-steps", ""), "both its ends come to Herron Avenue, and no other")
+
+func test_where_both_ends_of_a_flight_come_to_one_line_the_end_with_the_shorter_way_to_another_goes_there() -> void:
+	var main := PackedVector2Array([Vector2(0, -100), Vector2(0, 100)])
+	var flight := PackedVector2Array([Vector2(12, -20), Vector2(12, 20)])
+	# The line past the flight's start is 30 m from it. For each place of the line past its end: the flight as joined.
+	var first_moves := PackedVector2Array([Vector2(12, -50), Vector2(12, -20), Vector2(12, 20), Vector2(0, 20)])
+	var last_moves := PackedVector2Array([Vector2(0, -20), Vector2(12, -20), Vector2(12, 20), Vector2(12, 45)])
+	for one: Array in [[45.0, last_moves, "25 m and 30 m"], [58.0, first_moves, "38 m and 30 m"], [50.0, first_moves, "30 m at both"]]:
+		var ways := MapFootWays.new(null, MapStreets.new())
+		for line in [main, PackedVector2Array([Vector2(5, -50), Vector2(100, -50)]), PackedVector2Array([Vector2(5, one[0]), Vector2(100, one[0])])]:
+			ways._add_way(line, 0, MapFootWays.NONE, 0.0)
+		var joined := PackedVector2Array(Array(ways._reaching(flight)).map(func(p: Vector2) -> Vector2: return p.snappedf(0.01)))
+		assert_eq(joined, one[1], one[2])
+	var alone := MapFootWays.new(null, MapStreets.new())
+	alone.pin_name = PackedStringArray(["Main Street"])
+	alone._add_way(main, 0, MapFootWays.NONE, 0.0)
+	assert_eq(alone._reaching(flight), PackedVector2Array(), "with no other line it is not laid")
+	assert_string_starts_with(alone.why, "both its ends come to Main Street, and no other")
+
+func test_a_flight_of_the_table_joins_two_lines_and_its_end_with_the_shorter_way_to_another_goes_there() -> void:
+	if not _has_layer():
+		return
+	var laid := {}
+	for i in _later(&"steps"):
+		var steps := _built.streets.streets[i]
+		if not String(steps.id).begins_with("pin:"):
+			continue
+		laid[steps.id] = steps
+		var length := MapGeo.polyline_length(steps.line)
+		var joined := [{}, {}]    # for each end, the roads and streets it joins
+		for entry: Array in _all_joins_of[i]:
+			var join: MapStreets.Join = entry[1]
+			var other: Variant = join.with_road if join.with_road != &"" else _built.streets.streets[join.with_street if join.street == i else join.street].id
+			joined[0 if entry[0] < length / 2.0 else 1][other] = true
+		for other: Variant in joined[0]:
+			assert_false(joined[1].has(other), "%s leaves %s and comes back to it" % [steps.id, other])
+	assert_eq(laid.size(), 8, "flights of the table that are laid")
+	assert_true(laid.has(&"pin:spring-hill-city-view-steine-street-steps"), "Steine Street, which comes to one side street at both its ends, is laid")
+	# Mary Street comes to Josephine Street at both its ends.
+	var mary := &"pin:south-side-slopes-mary-street-steps"
+	assert_true(laid.has(mary), "Mary Street is laid")
+	if not laid.has(mary):
+		return
+	var line := _built.warp.line_to_game(_pins_of(&"steps")[mary]["line"])
+	var to_josephine := [INF, INF]
+	var to_another := [INF, INF]
+	for k in 2:
+		var tip := line[0] if k == 0 else line[line.size() - 1]
+		for road in _on_ground:
+			to_another[k] = minf(to_another[k], MapGeo.distance_to_polyline(tip, road))
+		for street in _side.streets:
+			var apart := MapGeo.distance_to_polyline(tip, street.line)
+			if street.name == "Josephine Street":
+				to_josephine[k] = minf(to_josephine[k], apart)
+			else:
+				to_another[k] = minf(to_another[k], apart)
+		assert_lt(to_josephine[k], to_another[k], "Josephine Street is nearest to end %d" % k)
+	var moves := 0 if to_another[0] < to_another[1] else 1
+	gut.p("Mary Street: %s m to Josephine Street, %s m to another line" % [to_josephine, to_another])
+	assert_almost_eq(MapGeo.polyline_length(laid[mary].line), MapGeo.polyline_length(line) + to_josephine[1 - moves] + to_another[moves], 0.5, "the end with the shorter way to another line goes there")
 
 func test_the_steepest_blocks_left_out_are_steps_and_no_more_than_three_in_an_area() -> void:
 	if not _has_layer():
