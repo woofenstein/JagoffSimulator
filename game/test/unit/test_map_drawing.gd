@@ -758,11 +758,12 @@ func test_nothing_the_builder_is_told_to_do_reaches_the_owner() -> void:
 		for word: String in ["take the", "correct", "put an"]:
 			assert_false(said.contains(word), said)
 
-## The keys of round 4's two checks, in plain words: two roads, and a road with the place its bend is near.
+## The keys of round 4's checks, in plain words: two roads, a road with the place its bend is near, and an area.
 func test_an_exception_of_round_4_names_its_roads_and_the_place_of_a_bend() -> void:
 	var data := _built().data
 	assert_eq(MapPageChecks._thing(&"roads_apart", "main_st x bridge_st", data), "Main Street and Bridge Street")
 	assert_eq(MapPageChecks._thing(&"bends", "main_st, southview_centre", data), "Main Street, where it bends near Southview")
+	assert_eq(MapPageChecks._thing(&"landmarks_each", "the_hill", data), "The Hill")
 	assert_eq(MapPageChecks._thing(&"bends", "main_stret, southview_centre", data), "\"main_stret\", where it bends near Southview")
 
 func test_an_unused_exception_says_which_it_is() -> void:

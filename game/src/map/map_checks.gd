@@ -26,11 +26,13 @@ const TITLES: Dictionary = {
 	&"local_streets": "Every neighborhood and suburb is filled with streets where its ground can take them",
 	&"roads_apart": "No two roads for cars lie on each other or run too near side by side",
 	&"bends": "No parkway bends more sharply than a car can hold at its speed",
+	&"landmarks_each": "Every neighborhood and suburb has a landmark, a park or a station, and every full neighborhood a landmark or a ground of its own",
 }
 ## These look at the side streets, which the map has from round 3.
 const FROM_ROUND_3: Array[StringName] = [&"local_streets"]
-## These came with round 4, for the roads the owner found lying on each other and the bends he could not hold.
-const FROM_ROUND_4: Array[StringName] = [&"roads_apart", &"bends"]
+## These came with round 4, for the roads the owner found lying on each other, the bends he could not hold and the
+## landmarks he asked for in every neighborhood.
+const FROM_ROUND_4: Array[StringName] = [&"roads_apart", &"bends", &"landmarks_each"]
 
 ## Said of an exception in `well_formed`.
 const LIMIT_FOR_NOTHING := "it has a limit, and what is wrong there has no figure to hold to it, so take the limit out or correct its entry"
@@ -66,6 +68,7 @@ static func makers() -> Dictionary:
 		&"local_streets": MapStreetChecks.local_streets,
 		&"roads_apart": MapRoadChecks.roads_apart,
 		&"bends": MapRoadChecks.bends,
+		&"landmarks_each": MapGroundChecks.landmarks_each,
 	}
 
 ## Whether the checks of a round look at the side streets, so that the map has to be built with them.

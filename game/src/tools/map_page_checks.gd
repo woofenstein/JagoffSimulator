@@ -28,7 +28,7 @@ const PLAINLY_WITH_FIGURES: Dictionary = {
 }
 ## What the ids are of in the keys of a check.
 const LISTS: Dictionary = {&"slopes": "road", &"crossings": "road", &"roads_apart": "road", &"bends": "road", &"dry": "road", &"links_present": "link", &"reachable": "area",
-	&"room": "area", &"touching": "area", &"local_streets": "area", &"targets": "anchor", &"bearings": "anchor", &"river_floor": "anchor", &"no_folds": "anchor"}
+	&"room": "area", &"touching": "area", &"local_streets": "area", &"landmarks_each": "area", &"targets": "anchor", &"bearings": "anchor", &"river_floor": "anchor", &"no_folds": "anchor"}
 
 ## {wrong, accepted: Array of {title, entries}, notes: Array of entries, passed, later: Array of titles}. An
 ## entry is {text, at: [x, y] or null}, and an accepted one has its `reason` too. The names of what an unused

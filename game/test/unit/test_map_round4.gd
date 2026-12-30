@@ -1037,13 +1037,14 @@ func test_the_parkway_east_ends_where_it_first_comes_to_william_penn_highway() -
 # --- More city steps: "City steps use your judgment to create an engaging environment" ---
 
 ## The flights there were before, each with its foot or head, its other end and its metres. They keep their places.
+## Only the first end of Belasco Avenue's is 11.6 m from where it was, since Canton Avenue is laid and the streets by it changed.
 const FIRST_FLIGHTS: Dictionary = {
 	&"pin:south-side-slopes-south-30th-street-steps": [Vector2(1537.2, 826.0), Vector2(1588.1, 799.0), 83.1],
 	&"pin:elliott-elbon-street-steps": [Vector2(-1185.2, 37.7), Vector2(-1203.9, 74.8), 41.9],
 	&"pin:mount-washington-halpin-street-steps": [Vector2(102.2, 670.8), Vector2(117.4, 703.7), 36.3],
 	&"pin:beltzhoover-laverne-street-steps": [Vector2(265.2, 1198.6), Vector2(251.7, 1157.3), 43.5],
 	&"pin:spring-hill-city-view-steine-street-steps": [Vector2(778.3, -1160.5), Vector2(797.3, -1149.9), 26.8],
-	&"pin:beechview-belasco-avenue-steps": [Vector2(-463.9, 1504.4), Vector2(-463.3, 1540.9), 44.1],
+	&"pin:beechview-belasco-avenue-steps": [Vector2(-459.7, 1515.1), Vector2(-463.3, 1540.9), 40.4],
 	&"pin:south-side-slopes-lauer-way-steps": [Vector2(881.6, 830.8), Vector2(908.5, 768.5), 69.3],
 	&"pin:south-side-slopes-mary-street-steps": [Vector2(1576.5, 869.8), Vector2(1635.5, 852.5), 74.5],
 	&"steps:lincoln_lemington_belmar:0": [Vector2(2891.8, -1066.0), Vector2(2947.5, -1074.8), 56.4],
@@ -1136,3 +1137,194 @@ func test_street_ways_gives_the_metres_of_a_way() -> void:
 	assert_almost_eq(Ways.Streets.new(built).metres(Vector2(20, 0), Vector2(180, 100)), 260.0, 0.01, "80 m, 100 m and 80 m")
 	built.streets.joins.pop_back()
 	assert_eq(Ways.Streets.new(built).metres(Vector2(20, 0), Vector2(180, 100)), INF, "no way")
+
+# --- A landmark for every neighborhood ---
+
+## The landmarks of round 4, of the list the owner approved: the area each stands in, its kind and the name it shows. What
+## is called a fire hall, a school, a water tank or a corner church stands in for one that no row of the table places.
+const NEW_LANDMARKS: Dictionary = {
+	&"bank_tower": [&"downtown", &"tower", "Bony Melon"],
+	&"hospital_tower": [&"downtown", &"tower", "UPayMC"],
+	&"glass_castle": [&"downtown", &"tower", "The Glass Castle"],
+	&"old_courthouse": [&"downtown", &"hall", "The old courthouse"],
+	&"point_fountain": [&"downtown", &"monument", "The fountain at the Point"],
+	&"produce_terminal": [&"strip_district", &"building", "The produce terminal"],
+	&"brewery_clock": [&"south_side_flats", &"tower", "The old brewery clock"],
+	&"university_tower": [&"oakland", &"tower", "University of Picksburg"],
+	&"dinosaur_museum": [&"oakland", &"hall", "Dinosaurs N'at Museum"],
+	&"soldier_statue": [&"lawrenceville", &"monument", "The soldier statue"],
+	&"forbes_murray_clock": [&"squirrel_hill", &"monument", "The clock at Forbes and Murray"],
+	&"tech_university": [&"squirrel_hill", &"hall", "Carnegie Melon"],
+	&"stone_church_shadyside": [&"shadyside", &"church", "The stone church with the square tower"],
+	&"hospital": [&"bloomfield", &"building", "The hospital"],
+	&"great_stone_church": [&"east_liberty", &"church", "The great stone church"],
+	&"grandview_overlook": [&"mount_washington", &"overlook", "The Grandview overlook"],
+	&"box_spring_factory": [&"mexican_war_streets", &"building", "The Box Spring Factory"],
+	&"jazz_theater": [&"hill_district", &"hall", "The old jazz theater"],
+	&"hockey_arena": [&"hill_district", &"stadium", "Wet Paint Arena"],
+	&"old_railroad_station": [&"station_square", &"hall", "The old railroad station"],
+	&"green_domed_church": [&"polish_hill", &"church", "The green-domed church"],
+	&"chapel_of_relics": [&"troy_hill", &"church", "The chapel of relics"],
+	&"glassblowers_studio": [&"friendship", &"building", "The glassblowers' studio"],
+	&"church_in_the_run": [&"greenfield", &"church", "The church in the Run"],
+	&"canton_ave_sign": [&"beechview", &"monument", "Canton Avenue, the steepest street in the city"],
+	&"industrialists_mansion": [&"point_breeze", &"hall", "The industrialist's mansion"],
+	&"big_library": [&"homewood", &"hall", "The big library"],
+	&"ridge_ave_mansions": [&"allegheny_west", &"hall", "The Ridge Avenue mansions"],
+	&"casino": [&"manchester_chateau", &"hall", "Lose Rivers Casino"],
+	&"church_on_the_slope": [&"south_side_slopes", &"church", "The church on the slope"],
+	&"west_end_overlook": [&"elliott", &"overlook", "The West End overlook"],
+	&"observatory": [&"perry_north", &"hall", "The observatory"],
+	&"stone_church_mt_lebanon": [&"mt_lebanon", &"church", "The stone church on Washington Road"],
+	&"mill_smokestacks": [&"homestead", &"works", "The row of mill smokestacks"],
+	&"church_with_murals": [&"millvale", &"church", "The church with the murals"],
+	&"riverside_church": [&"sharpsburg", &"church", "The riverside church"],
+	&"waterworks": [&"aspinwall", &"works", "The waterworks"],
+	&"suburban_mall": [&"monroeville", &"mall", "The Monroeville Maul"],
+	&"mcknight_mall": [&"mcknight_road", &"mall", "The mall on McKnight Road"],
+	&"robinson_mall": [&"robinson", &"mall", "The mall in Robinson"],
+	&"old_stone_tavern": [&"west_end", &"building", "The old stone tavern"],
+	&"meadow_st_bridge": [&"larimer", &"monument", "The Meadow Street Bridge"],
+	&"fineview_overlook": [&"fineview", &"overlook", "The Fineview overlook"],
+	&"yellow_church": [&"spring_hill", &"church", "The yellow church on East Street"],
+	&"old_allegheny_rowhouses": [&"california_kirkbride", &"building", "The old Allegheny rowhouses"],
+	&"georgia_ave_bridge": [&"knoxville", &"monument", "The Georgia Avenue Bridge"],
+	&"old_borough_hall": [&"overbrook", &"hall", "The old borough hall"],
+	&"seminary_on_the_hill": [&"westwood", &"hall", "The seminary on the hill"],
+	&"ammunition_plant": [&"hays", &"works", "The old ammunition plant"],
+	&"tv_tower": [&"summer_hill", &"tower", "The TV station's tower"],
+	&"parkway_hotel": [&"green_tree", &"building", "The parkway hotel"],
+	&"deutschtown_corner_church": [&"deutschtown", &"church", "Corner church"],
+	&"brookline_fire_hall": [&"brookline", &"hall", "Fire hall"],
+	&"mt_oliver_borough_fire_hall": [&"mt_oliver_borough", &"hall", "Fire hall"],
+	&"hazelwood_corner_church": [&"hazelwood", &"church", "Corner church"],
+	&"dormont_school": [&"dormont", &"building", "School"],
+	&"brighton_heights_school": [&"brighton_heights", &"building", "School"],
+	&"stanton_heights_water_tank": [&"stanton_heights", &"tower", "Water tank"],
+	&"crafton_heights_school": [&"crafton_heights", &"building", "School"],
+	&"banksville_fire_hall": [&"banksville", &"hall", "Fire hall"],
+	&"bon_air_corner_church": [&"bon_air", &"church", "Corner church"],
+	&"east_hills_school": [&"east_hills", &"building", "School"],
+	&"northview_heights_water_tank": [&"northview_heights", &"tower", "Water tank"],
+	&"esplen_corner_church": [&"esplen", &"church", "Corner church"],
+	&"windgap_fire_hall": [&"windgap", &"hall", "Fire hall"],
+	&"glen_hazel_school": [&"glen_hazel", &"building", "School"],
+	&"friendship_school": [&"friendship", &"building", "School"]}
+## The parks and cemeteries of that list. One that a street divides is two grounds of one name.
+const NEW_GROUNDS: Dictionary = {
+	&"grandview_park": [&"allentown", &"park", "Grandview Park"],
+	&"mckinley_park": [&"beltzhoover", &"park", "McKinley Park"],
+	&"sheraden_park": [&"sheraden", &"park", "Sheraden Park"],
+	&"uniondale_cemetery": [&"perry_south", &"cemetery", "Uniondale Cemetery"],
+	&"highwood_cemetery": [&"marshall_shadeland", &"cemetery", "Highwood Cemetery"],
+	&"saint_peters_cemetery_arlington": [&"arlington", &"cemetery", "Saint Peter's Cemetery"],
+	&"saint_peters_cemetery_lincoln": [&"lincoln_lemington_belmar", &"cemetery", "Saint Peter's Cemetery"],
+	&"hilltop_cemetery": [&"carrick", &"cemetery", "The hilltop cemetery"],
+	&"ball_field": [&"morningside", &"park", "The ball field"],
+	&"amusement_park": [&"west_mifflin", &"park", "Kennywouldn't"]}
+const STAND_INS: Array[String] = ["Fire hall", "School", "Water tank", "Corner church"]
+## A landmark whose real place lies on a road or a named street is moved off it, by no more than this in reality.
+const MOVED_REAL_M := 60.0
+const CLEAR_M := 6.0
+
+func _in_area(at: Vector2, area: StringName) -> bool:
+	return _built.areas_game[area].any(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(at, ring))
+
+func _footprint_of(landmark: Dictionary) -> PackedVector2Array:
+	return MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
+
+## The landmarks but the trailheads, whose lots lie beside the paths they are for.
+func _standing() -> Array[Dictionary]:
+	return _built.data.landmarks.filter(func(landmark: Dictionary) -> bool: return landmark["kind"] != &"trailhead")
+
+func _box_round(line: PackedVector2Array) -> Rect2:
+	var box := Rect2(line[0], Vector2.ZERO)
+	for p in line:
+		box = box.expand(p)
+	return box
+
+func test_every_area_has_a_landmark_a_ground_or_a_station() -> void:
+	if not _is_loaded():
+		return
+	var check := _check_of_round_4(&"landmarks_each")
+	assert_eq(check["state"], "pass", ", ".join(check["entries"].slice(0, 5)))
+	assert_eq(_built.data.areas.filter(func(area: Dictionary) -> bool: return area["level"] == &"full").size(), 14, "full neighborhoods")
+
+func test_the_landmarks_are_those_of_the_owner_s_list_each_in_its_neighborhood() -> void:
+	if not _is_loaded():
+		return
+	var there := _built.data.landmarks.map(func(landmark: Dictionary) -> StringName: return landmark["id"])
+	assert_eq(there.slice(8), NEW_LANDMARKS.keys(), "after the eight of the rounds before")
+	for landmark in _built.data.landmarks.slice(8):
+		var wanted: Array = NEW_LANDMARKS.get(landmark["id"], [&"", &"", ""])
+		assert_eq([landmark["kind"], landmark["name"]], wanted.slice(1), str(landmark["id"]))
+		assert_true(wanted[0] != &"" and _in_area(_built.landmarks_game[landmark["id"]], wanted[0]), "%s stands in %s" % [landmark["id"], wanted[0]])
+		assert_string_contains(landmark["source"], "Its footprint and its height are placeholders")
+	for id: StringName in NEW_GROUNDS:
+		var ground := _ground(id)
+		if ground.is_empty():
+			continue
+		assert_eq([ground["kind"], ground["name"]], NEW_GROUNDS[id].slice(1), str(id))
+		assert_true(_in_area(MapGroundChecks._middle(_built.grounds_game[id]), NEW_GROUNDS[id][0]), "the middle of %s is in %s" % [id, NEW_GROUNDS[id][0]])
+
+func test_a_made_up_name_on_the_map_is_one_the_owner_chose_and_no_real_name_stands_in_for_it() -> void:
+	if not _is_loaded():
+		return
+	for thing: Dictionary in _built.data.landmarks + _built.data.grounds:
+		if thing["parody"] != &"":
+			assert_eq(_name_of(thing["parody"]).get("status"), "owner", "%s: %s" % [thing["id"], thing["name"]])
+	for id: StringName in [&"bank_tower", &"hospital_tower", &"university_tower", &"dinosaur_museum", &"tech_university", &"box_spring_factory",
+			&"hockey_arena", &"casino", &"suburban_mall"]:
+		assert_ne(_entry(_built.data.landmarks, id, "landmark").get("parody"), &"", "%s goes by a name of names.json" % id)
+
+func test_a_landmark_placed_by_a_row_of_the_table_stands_within_60_m_of_it() -> void:
+	if not _is_loaded():
+		return
+	var rows := 0
+	for landmark in _built.data.landmarks.slice(8):
+		var row := StringName(String(landmark["source"]).get_slice(": ", 0))
+		if String(row).begins_with("wd:"):
+			rows += 1
+			assert_lte(landmark["real"].distance_to(_built.ref.real(row)), MOVED_REAL_M, "real metres from %s to %s" % [landmark["id"], row])
+		else:
+			assert_eq(row, &"hand", "%s: it says so when it is placed by hand" % landmark["id"])
+			assert_true(STAND_INS.has(landmark["name"]) == landmark["source"].contains("stands in for"), "%s: a stand-in says what for" % landmark["id"])
+	assert_gt(rows, 45, "landmarks placed by a row")
+
+func test_a_landmark_is_dry_and_stands_clear_of_roads_streets_and_other_landmarks() -> void:
+	if not _is_loaded():
+		return
+	assert_eq(_check_of_round_4(&"landmarks_dry")["state"], "pass")
+	var ways: Array[Array] = []    # for each its name, its line and the box round it
+	for road in _built.roads.roads:
+		ways.append([road.id, road.line, _box_round(road.line)])
+	for street in _built.streets.streets:
+		ways.append([street.id, street.line, _box_round(street.line)])
+	var standing := _standing()
+	assert_eq(standing.size(), 4 + NEW_LANDMARKS.size())
+	for i in standing.size():
+		var footprint := _footprint_of(standing[i])
+		var box := _box_round(footprint).grow(CLEAR_M)
+		for way in ways:
+			if box.intersects(way[2], true):
+				assert_gte(_gap(footprint, way[1]), CLEAR_M, "metres from %s to %s" % [standing[i]["id"], way[0]])
+				assert_false(MapGeo.point_in_polygon(way[1][0], footprint), "%s starts in %s" % [way[0], standing[i]["id"]])
+		for k in range(i + 1, standing.size()):
+			var other := _footprint_of(standing[k])
+			assert_true(not box.intersects(_box_round(other)) or _gap(footprint, other) >= CLEAR_M, "%s stands clear of %s" % [standing[i]["id"], standing[k]["id"]])
+		# The observatory stands in its park. No other landmark stands in a ground.
+		for id: StringName in _built.grounds_game:
+			var is_in := not Geometry2D.intersect_polygons(footprint, _built.grounds_game[id]).is_empty()
+			assert_eq(is_in, standing[i]["id"] == &"observatory" and id == &"riverview_park", "%s in %s" % [standing[i]["id"], id])
+
+func test_canton_avenue_is_laid_with_its_sign_at_its_foot() -> void:
+	if not _is_loaded():
+		return
+	var canton := _street_of(&"pin:beechview-canton-avenue")
+	if canton == null:
+		return
+	assert_eq(canton.name, "Canton Avenue")
+	assert_almost_eq(MapGeo.polyline_length(canton.line), 66.7, 7.0)
+	var ends := [canton.line[0], canton.line[canton.line.size() - 1]]
+	var low: Vector2 = ends[0] if _built.heights.height_at(ends[0]) < _built.heights.height_at(ends[1]) else ends[1]
+	assert_lt(_built.landmarks_game[&"canton_ave_sign"].distance_to(low), 20.0, "metres from the sign to the lower end")

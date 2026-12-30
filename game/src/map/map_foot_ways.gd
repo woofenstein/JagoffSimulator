@@ -89,6 +89,7 @@ func run() -> void:
 
 func _run_paths() -> void:
 	_take_all()
+	_take_landmarks()
 	_lay_paths()
 	_join_up()
 
@@ -493,6 +494,7 @@ var way_m := PackedFloat32Array()
 func _lay_steps() -> void:
 	_take_roads()
 	_take_grounds()
+	_take_landmarks()
 	for ground in map.data.grounds:
 		if ground.has("paths_m"):
 			_keep_out(_ring_of(ground["id"]))

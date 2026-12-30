@@ -1871,9 +1871,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1318
-const SIDE_METRES := 266904.8
-const SIDE_JOINS := 2725
+const SIDE_STREETS := 1342
+const SIDE_METRES := 267420.1
+const SIDE_JOINS := 2762
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
@@ -1889,7 +1889,11 @@ const SIDE_JOINS := 2725
 ## Renewed after the review of round 4's roads: the Parkway East ends where it first comes to William Penn Highway,
 ## 520 m of its row left out, and Monroeville's streets are laid without that part: 17 > 16 of them, 4,575 > 3,605 m,
 ## 0.85 of its ground still filled. No other area changes.
-const SIDE_HASH := "1845ee64487b72cfd33d84cb7129c60e474c5585dcce7d6b7d0f8b9615a6e983"
+## Renewed for round 4's landmarks: the streets keep 6 m from 67 new ones and out of ten new parks and cemeteries, Canton
+## Avenue is laid, and Beechview, Knoxville, Banksville and Mt. Oliver have blocks of their own. No area but Allegheny
+## Center loses 5 % of its metres, and of the streets with a name only the last
+## 6 m of Schenley Drive move, which no path joins now.
+const SIDE_HASH := "fa76c444a00ded027cc90b36366185925363803cf8b3dc02505a42a92f0f1758"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -2280,6 +2284,39 @@ func test_no_side_street_enters_a_ground_a_landmark_or_a_trailheads_lot() -> voi
 					inside.append("%s in %s at %s" % [street.id, _no_go_name[k], p.round()])
 					break
 	assert_eq(inside.size(), 0, "streets inside: %s" % ", ".join(inside.slice(0, 5)))
+
+## The latitude and longitude of the real place that comes to `at` in the game.
+func _real_place(map: BuiltMap, at: Vector2) -> Array:
+	var real := at
+	for again in 60:
+		real += at - map.warp.to_game(real)
+	assert_almost_eq(map.warp.to_game(real), at, Vector2.ONE * 0.05)
+	return [LAT - rad_to_deg(real.y / MapGeo.EARTH_RADIUS_M), LON + rad_to_deg(real.x / (MapGeo.EARTH_RADIUS_M * cos(deg_to_rad(LAT))))]
+
+func test_no_side_street_comes_within_6_m_of_a_landmark_but_a_trailheads_lot_has_nothing_round_it() -> void:
+	# A church is put 3 m from the middle of a side street, and then a trailhead's lot in its place.
+	var bare := _small(func(_files: Dictionary) -> void: pass)
+	var street := PackedVector2Array()
+	for s in MapStreets.make(bare).streets:
+		if s.kind == &"local" and s.name == "" and MapGeo.polyline_length(s.line) > MapGeo.polyline_length(street):
+			street = s.line
+	var middle := MapStreets.place_on(street, MapGeo.polyline_length(street) * 0.5)
+	var on := (MapStreets.place_on(street, MapGeo.polyline_length(street) * 0.5 + 5.0) - middle).normalized()
+	var bearing := fposmod(rad_to_deg(on.angle()) + 90.0, 180.0)
+	var at := _real_place(bare, middle + on.orthogonal() * 8.0)
+	for kind: String in ["church", "trailhead"]:
+		var map := _small(func(files: Dictionary) -> void:
+			files["landmarks"].append({"id": "corner", "name": "The corner", "kind": kind, "real": at, "footprint_m": [16, 10], "bearing_deg": bearing, "height_m": 9, "source": "hand: made up"}))
+		var footprint := MapGroundChecks.footprint(map.landmarks_game[&"corner"], Vector2(16.0, 10.0), bearing)
+		assert_almost_eq(_least_gap(street, footprint), 3.0, 0.3, "the street lay 3 m from where the %s is put" % kind)
+		var nearest := INF
+		for s in MapStreets.make(map).streets:
+			nearest = minf(nearest, _least_gap(s.line, footprint))
+		if kind == "church":
+			assert_gt(nearest, MapGroundChecks.LANDMARK_CLEAR_M, "no street, path or flight of steps comes nearer to it")
+			assert_lt(nearest, 80.0, "there are streets round it")
+		else:
+			assert_almost_eq(nearest, 3.0, 0.3, "the street stays where it was")
 
 func test_no_side_street_meets_a_parkway_a_ramp_a_trail_or_a_bridge_and_one_may_pass_over_a_tunnel() -> void:
 	if not _has_layer():
@@ -3182,9 +3219,8 @@ const WHY_NO_STEPS: Dictionary = {
 	&"pin:marshall-shadeland-dickson-street-steps": BESIDE_A_STREET,
 	&"pin:perry-south-hawkins-street-steps": BESIDE_A_STREET,
 	&"pin:carrick-highnote-way-steps": BESIDE_A_STREET,
-	# Until round 4's dead ends it lay beside a block street of Greenfield. Those were laid anew when Beechwood Boulevard
-	# was carried on to Greenfield Avenue, and none lies beside it now: what is left is that its ends are nearly level.
-	&"pin:greenfield-anthony-street-steps": "on this map it rises 1 in a hundred from end to end, which is no flight of steps",
+	# The church in the Run stands at its north end since round 4, across every straight way from there to a street.
+	&"pin:greenfield-anthony-street-steps": "no street or road that a straight way leads to and crosses nothing is within 40 m of its north end",
 	&"pin:stanton-heights-57th-street-steps": "no street or road is within 40 m of its north-west end",
 	&"pin:upper-lawrenceville-56th-street-steps": "no street or road is within 40 m of its north-west end",
 	&"pin:bloomfield-ella-street-steps": "no street or road is within 40 m of its north end",
@@ -3193,7 +3229,7 @@ const WHY_NO_STEPS: Dictionary = {
 	&"pin:polish-hill-jewel-street-steps": "both its ends come to Herron Avenue, and no other street or road is within 40 m of either",
 	&"pin:perry-south-hawkins-street-steps-2": "both its ends come to Perrysville Avenue, and any other street or road within 40 m of either is nearest where it meets that one",
 	&"pin:troy-hill-basin-street-steps-2": "on this map it rises 5 in a hundred from end to end, which is no flight of steps",
-	&"pin:banksville-anise-street-steps": "on this map it rises 1 in a hundred from end to end, which is no flight of steps",
+	&"pin:banksville-anise-street-steps": BESIDE_A_STREET,
 	&"pin:spring-hill-city-view-lappe-lane-steps": "on this map it rises 7 in a hundred from end to end, which is no flight of steps",
 	&"pin:california-kirkbride-hyena-way-steps": "on this map it rises 8 in a hundred from end to end, which is no flight of steps",
 }
@@ -3447,7 +3483,7 @@ func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception
 		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
 	assert_has(states, &"local_streets")
 	var later := states.keys().filter(func(id: StringName) -> bool: return states[id] == "later")
-	assert_eq(later, [&"roads_apart", &"bends"], "round 3 leaves no check for later but the two that round 4 brought")
+	assert_eq(later, [&"roads_apart", &"bends", &"landmarks_each"], "round 3 leaves no check for later but the three that round 4 brought")
 
 func test_the_side_streets_add_no_more_than_thirty_seconds_to_the_building_of_the_map() -> void:
 	if not _has_layer():

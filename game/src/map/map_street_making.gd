@@ -46,7 +46,7 @@ const NONE := -1
 var map: BuiltMap
 var out: MapStreets
 var field: MapStreetField
-## What no street may enter or cross: the water, the grounds, the footprints of the landmarks, the parkways, ramps
+## What no street may enter or cross: the water, the grounds, the landmarks, the parkways, ramps
 ## and trails where they are in no tunnel, and the bridges of the other roads. Each with the box it lies in.
 var keep_out: Array[PackedVector2Array] = []
 var keep_out_box: Array[Rect2] = []
@@ -133,6 +133,7 @@ func run() -> void:
 	_take_roads()
 	_take_grounds()
 	_lay_pins()
+	_take_landmarks()
 	_lay_areas()
 	_cut_by_parkways()
 	_find_nodes()
@@ -199,6 +200,12 @@ func _take_grounds() -> void:
 		_keep_out(ring)
 	for landmark in map.data.landmarks:
 		_keep_out(MapGroundChecks.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]))
+
+## The ground round the landmarks as well. It is taken after the streets with a name, which keep out of the footprints
+## alone: the map file puts no landmark nearer to one. The streets without a name are laid round this too.
+func _take_landmarks() -> void:
+	for landmark in map.data.landmarks:
+		_keep_out(MapGroundChecks.kept_clear(map, landmark))
 
 func _keep_out(line: PackedVector2Array) -> void:
 	keep_out.append(line)

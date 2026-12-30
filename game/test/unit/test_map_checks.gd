@@ -5,8 +5,8 @@ const MapCli := preload("res://src/tools/map_cli.gd")
 const SMALL := "res://test/fixtures/map_small"
 const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
 	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry", &"landmarks_dry"]
-## Live from round 3, and the last two from round 4.
-const LATER: Array[StringName] = [&"local_streets", &"roads_apart", &"bends"]
+## Live from round 3, and the last three from round 4.
+const LATER: Array[StringName] = [&"local_streets", &"roads_apart", &"bends", &"landmarks_each"]
 
 var _small: BuiltMap    # as it is, with heights
 var _files: Dictionary    # the map file, to be changed
@@ -117,9 +117,9 @@ func test_rounds_1_and_2_report_local_streets_as_later() -> void:
 		assert_eq(result["state"], "later")
 		assert_string_ends_with(result["message"], "from round 3")
 
-func test_the_rounds_before_4_report_roads_apart_and_bends_as_later() -> void:
+func test_the_rounds_before_4_report_its_three_checks_as_later() -> void:
 	for round_number: int in [1, 2, 3]:
-		for check: StringName in [&"roads_apart", &"bends"]:
+		for check: StringName in [&"roads_apart", &"bends", &"landmarks_each"]:
 			var result := _result(_small, check, round_number)
 			assert_eq(result["state"], "later")
 			assert_string_ends_with(result["message"], "from round 4")
@@ -146,7 +146,7 @@ func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 				_assert_fails(result, [["downtown_centre", "no road is within 150 m"]])
 			&"targets":
 				_assert_fails(result, [[HIGHLAND, "no such road is within 150 m"]])
-			&"local_streets", &"roads_apart", &"bends":
+			&"local_streets", &"roads_apart", &"bends", &"landmarks_each":
 				assert_eq(result["state"], "later")
 			_:
 				_assert_passes(result)
@@ -1140,6 +1140,73 @@ func test_a_basin_is_no_river() -> void:
 	_assert_passes(_result(built, &"dry"))
 	_assert_passes(_result(built, &"landmarks_dry"))
 
+# --- landmarks_each ---
+
+## The small map has a tower in Downtown, a cemetery on The Hill and four things in Highland Park. Southview has nothing.
+const SOUTHVIEW_HAS_NONE: Array = ["southview", "Southview has no landmark, no park or other ground and no station, in it or within 60 m of it"]
+
+## Something in the south of the small map, at a place given as [latitude, longitude].
+func _put(kind: String, at: Array) -> void:
+	_files["landmarks"].append({"id": "corner_hall", "name": "Corner Hall", "kind": kind, "real": at, "footprint_m": [10.0, 10.0],
+		"bearing_deg": 0.0, "height_m": 9.0, "source": "hand: made up for the test"})
+
+func test_an_area_without_a_landmark_a_ground_or_a_station_is_named() -> void:
+	var result := _result(_small, &"landmarks_each", 4)
+	_assert_fails(result, [SOUTHVIEW_HAS_NONE])
+	_put("hall", [39.965, -79.98])
+	result = _result(_built(), &"landmarks_each", 4)
+	_assert_passes(result)
+	assert_string_ends_with(result["message"], "(4 areas)")
+
+func test_a_trailhead_is_no_landmark_of_an_area() -> void:
+	_put("trailhead", [39.965, -79.98])
+	_assert_fails(_result(_built(), &"landmarks_each", 4), [SOUTHVIEW_HAS_NONE])
+
+func test_a_ground_or_a_station_serves_an_area_as_a_landmark_does() -> void:
+	_files["grounds"].append({"id": "field", "name": "The Field", "kind": "park", "source": "hand: made up for the test",
+		"outline_real": [[39.966, -79.982], [39.966, -79.98], [39.964, -79.98], [39.964, -79.982]]})
+	_assert_passes(_result(_built(), &"landmarks_each", 4))
+	# One that lies all round the area serves it too, though its line is far from the area's.
+	_files["grounds"].back()["outline_real"] = [[39.99, -80.0], [39.99, -79.96], [39.94, -79.96], [39.94, -80.0]]
+	_assert_passes(_result(_built(), &"landmarks_each", 4))
+	_files["grounds"].pop_back()
+	_files["map"]["anchors"].append({"id": "south_station", "name": "South Station", "kind": "station", "ref": "hand", "real": [39.965, -79.98],
+		"height_real_m": 200.0, "source": "hand: made up for the test"})
+	_assert_passes(_result(_built(), &"landmarks_each", 4))
+
+func test_what_stands_up_to_60_m_outside_an_area_serves_it_too() -> void:
+	var built := _built()
+	var east := -INF
+	var ring: PackedVector2Array = built.areas_game[&"southview"][0]
+	for p in ring:
+		east = maxf(east, p.x)
+	for p in ring:    # its east side, straightened, so that metres from it are plain
+		if p.x > east - 20.0:
+			ring[ring.find(p)] = Vector2(east, p.y)
+	built.areas_game[&"southview"][0] = ring
+	var middle := Rect2(ring[0], Vector2.ZERO)
+	for p in ring:
+		middle = middle.expand(p)
+	_put("hall", [39.965, -79.96])
+	var with_hall := _built()
+	with_hall.areas_game[&"southview"] = built.areas_game[&"southview"]
+	for case: Array in [[58.0, "pass"], [62.0, "fail"]]:
+		with_hall.landmarks_game[&"corner_hall"] = Vector2(east + 5.0 + case[0], middle.get_center().y)
+		assert_eq(_result(with_hall, &"landmarks_each", 4)["state"], case[1], "its near side %s m away" % case[0])
+
+func test_a_full_neighborhood_needs_a_landmark_of_its_own() -> void:
+	_put("hall", [39.965, -79.98])
+	# Downtown's tower now stands just past its edge: near enough for any other area, but not Downtown's own.
+	var built := _built()
+	var ring: PackedVector2Array = built.areas_game[&"downtown"][0]
+	var west := ring[0]
+	for p in ring:
+		west = p if p.x < west.x else west
+	built.landmarks_game[&"bank_tower"] = west - Vector2(30.0, 0.0)
+	_assert_fails(_result(built, &"landmarks_each", 4), [["downtown", "Downtown is a full neighborhood and has no landmark or ground of its own"]])
+	built.data.areas[0]["level"] = &"recognizable"
+	_assert_passes(_result(built, &"landmarks_each", 4))
+
 # --- local_streets ---
 
 ## Ground that climbs to the east by `pct` metres in a hundred.
@@ -1310,8 +1377,8 @@ func test_a_map_built_without_its_side_streets_fails_in_plain_words_and_blames_n
 	_except("local_streets", "the_hill", "made up", 0.5)
 	var built := _built()
 	var results := MapChecks.run(built, 3)
-	assert_eq(results[-3]["id"], &"local_streets")
-	_assert_fails(results[-3], [["side streets", "the map was built without its side streets"]])
+	assert_eq(results[-4]["id"], &"local_streets")
+	_assert_fails(results[-4], [["side streets", "the map was built without its side streets"]])
 	_assert_passes(results[0])
 
 func test_an_exception_for_thin_streets_is_not_blamed_before_round_3() -> void:

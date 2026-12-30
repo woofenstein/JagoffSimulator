@@ -22,7 +22,7 @@
 	{"id": "troy_hill", "name": "Troy Hill", "level": "recognizable", "members": ["nb:Troy Hill"], "centre": "troy_hill_centre", "main_street": "lowrie_st", "streets": {"steps": 3}},
 	{"id": "greenfield", "name": "Greenfield", "level": "recognizable", "members": ["nb:Greenfield"], "centre": "greenfield_centre", "main_street": "greenfield_ave", "streets": {"steps": 2}},
 	{"id": "hazelwood", "name": "Hazelwood", "level": "recognizable", "members": ["nb:Hazelwood"], "centre": "hazelwood_centre", "main_street": "second_ave", "streets": {"steps": 2}},
-	{"id": "beechview", "name": "Beechview", "level": "recognizable", "members": ["nb:Beechview"], "centre": "beechview_centre", "main_street": "broadway_ave", "streets": {"steps": 5}},
+	{"id": "beechview", "name": "Beechview", "level": "recognizable", "members": ["nb:Beechview"], "centre": "beechview_centre", "main_street": "broadway_ave", "streets": {"steps": 5, "block_m": [90, 70], "why": "With the blocks of 120 by 80 m that an area of its level has, no street came near the Belasco Avenue steps once Canton Avenue was laid, and with these one does."}},
 	{"id": "point_breeze", "name": "Point Breeze", "level": "recognizable", "members": ["nb:Point Breeze", "nb:Point Breeze North"], "centre": "point_breeze_centre", "main_street": "penn_ave"},
 	{"id": "homewood", "name": "Homewood", "level": "recognizable", "members": ["nb:Homewood South", "nb:Homewood North", "nb:Homewood West"], "centre": "homewood_centre", "main_street": "frankstown_ave"},
 	{"id": "allegheny_west", "name": "Allegheny West", "level": "recognizable", "members": ["nb:Allegheny West"], "centre": "allegheny_west_centre", "main_street": "north_ave"},
@@ -41,13 +41,13 @@
 	{"id": "perry_south", "name": "Perry South", "level": "recognizable", "members": ["nb:Perry South"], "centre": "perry_south_centre", "main_street": "perrysville_ave", "streets": {"steps": 2}},
 	{"id": "allentown", "name": "Allentown", "level": "recognizable", "members": ["nb:Allentown"], "centre": "allentown_centre", "main_street": "warrington_ave", "streets": {"steps": 2}},
 	{"id": "beltzhoover", "name": "Beltzhoover", "level": "recognizable", "members": ["nb:Beltzhoover"], "centre": "beltzhoover_centre", "main_street": "warrington_ave", "streets": {"steps": 3}},
-	{"id": "knoxville", "name": "Knoxville", "level": "recognizable", "members": ["nb:Knoxville"], "centre": "knoxville_centre", "main_street": "brownsville_rd"},
+	{"id": "knoxville", "name": "Knoxville", "level": "recognizable", "members": ["nb:Knoxville"], "centre": "knoxville_centre", "main_street": "brownsville_rd", "streets": {"block_m": [100, 70], "why": "With the blocks of 120 by 80 m that an area of its level has, its streets came out 13 % shorter than before the landmarks of round 4, and with these 18 % longer."}},
 	{"id": "arlington", "name": "Arlington, Arlington Heights, St. Clair and Mt. Oliver", "level": "recognizable", "members": ["nb:Arlington", "nb:Arlington Heights", "nb:St. Clair", "nb:Mt. Oliver"], "centre": "arlington_centre", "main_street": "arlington_ave", "streets": {"steps": 2}},
 	{"id": "sheraden", "name": "Sheraden", "level": "recognizable", "members": ["nb:Sheraden"], "centre": "sheraden_centre", "main_street": "chartiers_ave", "streets": {"steps": 1}},
 	{"id": "elliott", "name": "Elliott", "level": "recognizable", "members": ["nb:Elliott"], "centre": "elliott_centre", "main_street": "chartiers_ave", "streets": {"steps": 3}},
 	{"id": "crafton_heights", "name": "Crafton Heights", "level": "recognizable", "members": ["nb:Crafton Heights"], "centre": "crafton_heights_centre", "main_street": "chartiers_ave"},
 	{"id": "westwood", "name": "Westwood, Oakwood, Ridgemont and East Carnegie", "level": "recognizable", "members": ["nb:Westwood", "nb:Oakwood", "nb:Ridgemont", "nb:East Carnegie"], "centre": "westwood_centre", "main_street": "noblestown_rd", "streets": {"steps": 1}},
-	{"id": "banksville", "name": "Banksville", "level": "recognizable", "members": ["nb:Banksville"], "centre": "banksville_centre", "main_street": "banksville_rd"},
+	{"id": "banksville", "name": "Banksville", "level": "recognizable", "members": ["nb:Banksville"], "centre": "banksville_centre", "main_street": "banksville_rd", "streets": {"block_m": [100, 80], "why": "With the blocks of 120 by 80 m that an area of its level has, its streets came out 13 % shorter than before the landmarks of round 4, and with these 4 % longer."}},
 	{"id": "overbrook", "name": "Overbrook", "level": "recognizable", "members": ["nb:Overbrook"], "centre": "overbrook_centre", "main_street": "saw_mill_run_blvd", "streets": {"steps": 2, "block_m": [100, 60], "why": "With the blocks of 120 by 80 m that an area of its level has, 0.68 of its ground was near a street and it must have 0.75, and with these it had 0.93."}},
 	{"id": "bon_air", "name": "Bon Air", "level": "recognizable", "members": ["nb:Bon Air"], "centre": "bon_air_centre", "main_street": "saw_mill_run_blvd", "streets": {"steps": 1}},
 	{"id": "larimer", "name": "Larimer", "level": "recognizable", "members": ["nb:Larimer"], "centre": "larimer_centre", "main_street": "lincoln_ave"},
@@ -74,5 +74,5 @@
 	{"id": "robinson", "name": "Robinson", "level": "suburb", "members": ["mu:Robinson"], "centre": "robinson_centre", "main_street": "steubenville_pike"},
 	{"id": "mcknight_road", "name": "McKnight Road (Ross Township)", "level": "suburb", "members": ["mu:Ross"], "centre": "mcknight_road_centre", "main_street": "mcknight_rd"},
 	{"id": "west_mifflin", "name": "West Mifflin", "level": "suburb", "members": ["mu:West Mifflin"], "centre": "west_mifflin_centre", "main_street": "lebanon_church_rd", "streets": {"steps": 1}},
-	{"id": "mt_oliver_borough", "name": "Mt. Oliver (borough)", "level": "suburb", "members": ["mu:Mount Oliver"], "centre": "mt_oliver_borough_centre", "main_street": "brownsville_rd"}
+	{"id": "mt_oliver_borough", "name": "Mt. Oliver (borough)", "level": "suburb", "members": ["mu:Mount Oliver"], "centre": "mt_oliver_borough_centre", "main_street": "brownsville_rd", "streets": {"block_m": [130, 80], "why": "With a suburb's blocks of 140 by 100 m 0.66 of its ground was near a street and it must have 0.75, and with these it had 0.89."}}
 ]

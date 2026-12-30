@@ -346,8 +346,9 @@ func test_an_unknown_kind_of_ground_or_landmark_is_reported() -> void:
 	_ground("highland_park")["kind"] = "lake"
 	_assert_one_error(["grounds.json: ground highland_park: kind", "lake is not one of park, cemetery, zoo, basin"])
 	_ground("highland_park")["kind"] = "park"
-	_landmark("bank_tower")["kind"] = "tower"
-	_assert_one_error(["landmarks.json: landmark bank_tower: kind", "tower is not one of building, monument, stadium, trailhead"])
+	_landmark("bank_tower")["kind"] = "castle"
+	_assert_one_error(["landmarks.json: landmark bank_tower: kind",
+		"castle is not one of building, monument, stadium, trailhead, tower, church, hall, works, overlook, mall"])
 
 func test_a_road_a_ground_or_a_landmark_has_a_name_or_a_parody_and_not_both() -> void:
 	for case: Array in [[_road("main_st"), "roads.json: road main_st"], [_ground("highland_park"), "grounds.json: ground highland_park"],
@@ -410,8 +411,8 @@ func test_a_ground_that_is_no_park_takes_no_cover() -> void:
 	_ground("zoo")["cover"] = "woods"
 	_assert_one_error(["grounds.json: ground zoo: cover", "only a park"])
 
-func test_a_stadium_or_a_trailhead_says_which_way_it_lies() -> void:
-	for kind: String in ["stadium", "trailhead"]:
+func test_every_landmark_but_a_building_and_a_monument_says_which_way_it_lies() -> void:
+	for kind: String in ["stadium", "trailhead", "tower", "church", "hall", "works", "overlook", "mall"]:
 		_landmark("bank_tower").merge({"kind": kind, "bearing_deg": 66.5}, true)
 		var data := MapData.from_tables(_files, _ref)
 		assert_eq(data.errors, PackedStringArray())
@@ -493,7 +494,7 @@ func test_every_bearing_and_block_size_set_by_hand_on_the_real_map_says_why() ->
 		by_hand += 1
 		var why: String = area["streets"].get("why", "")
 		assert_true(why.length() > 20 and why.ends_with(".") and not why.contains(". "), "%s says why in one sentence: '%s'" % [area["id"], why])
-	assert_eq(by_hand, 10)
+	assert_eq(by_hand, 14)
 
 func test_the_streets_of_an_area_are_checked_like_every_other_field() -> void:
 	_area("downtown")["streets"] = [28.0]

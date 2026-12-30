@@ -10,9 +10,9 @@ const ANCHOR_KINDS: Array[StringName] = [&"centre", &"landmark", &"crossing", &"
 const LINK_KINDS: Array[StringName] = [&"bridge", &"tunnel", &"incline"]
 const AREA_LEVELS: Array[StringName] = [&"full", &"recognizable", &"suburb"]
 const GROUND_KINDS: Array[StringName] = [&"park", &"cemetery", &"zoo", &"basin"]
-const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium", &"trailhead"]
+const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall"]
 ## The landmarks that must say which way they lie.
-const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead"]
+const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall"]
 ## What grows in a park: woods with a few clearings, woods and fields, or grass all over.
 const COVERS: Array[StringName] = [&"woods", &"mixed", &"open"]
 ## The paths of a park are at least so many metres apart, and at most.
