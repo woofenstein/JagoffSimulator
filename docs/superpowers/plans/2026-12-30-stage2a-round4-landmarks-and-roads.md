@@ -19,8 +19,11 @@
 - Nothing is placed from memory. A `source` says what a thing was placed by; a hand placement for a note begins `hand: the owner's round 3 note N`.
 - The 12 listed drives keep their times to 0.001 s in Tasks 1, 2, 3 and 5. In Task 4 each may move by 3 s at most and stays inside its limits; Highland Park by main streets (231.541 s, limit 231.6 s) does not rise.
 - No real brand, team, institution or modern person appears in a name, an id, a `source` or the page.
-- Tasks 1 to 5 all move streets. After each: the paths of all four parks keep 90 % of their metres (Riverview 2,746, Frick 4,523, Schenley 1,895, Highland Park 1,438), and Esplen and Regent Square stay filled (0.75 or more; today 0.758 and 0.754).
+- Tasks 1 to 6 all move streets. After each: the paths of all four parks keep 90 % of their metres (Riverview 2,746, Frick 4,523, Schenley 1,895, Highland Park 1,438), and Esplen and Regent Square stay filled (0.75 or more; today 0.758 and 0.754).
 - The pages of rounds 1 to 3 are not touched.
+
+- "A car drives …" in a test that uses side streets means a way through the joins of roads and streets together. Task 1 makes one test helper for it, `street_way(built, from: Vector2, to: Vector2) -> PackedStringArray` (ids in order, empty when there is none), and the later tasks use it. `MapRoads.drive_time` knows only the roads of the map file.
+- **Left for 2b:** the two Monroeville streets just short of William Penn Highway, the empty ground north of Millvale, the island in the Ohio, Highland Park's river side, the trail over the parkway on the Mon Wharf. **Dropped:** laying that tries block sizes itself (the nine set by hand work).
 
 ## Review Focus
 
@@ -58,16 +61,19 @@
 
 ### Task 2: Note 3, Route 28 up the Allegheny
 
-**Facts, from a trial on a copy in memory.** The row reaches the county line. Carried on to the Tarentum Bridge [40.602449, -79.766874] it is 4.5 km longer in the game, 168 s at the parkway's speed: about 351 s from Downtown. Steepest 8.0 %, its cap. No part is in water. The map's box grows by 350 m to the north. Two findings: a cut of 11.0 m at (5211, -4034), where 10 m is allowed, and 7,467 m from the Point, where `FARTHEST_M` is 7,000.
+**Facts, from a trial on a copy in memory.** The row reaches the county line. Carried on past Tarentum to [40.602449, -79.766874] it is 4.5 km longer in the game. Measured drives from Downtown: Hulton Bridge 253 s, Harmar 285 s, Frazer (the exit at [40.5663, -79.7980]) 310 s, Tarentum 358 s. Steepest 8.0 %, its cap. No part is in water. Tightest bend 67.6 m at (3562, -1691). Two findings: a cut of 11.0 m at (5211, -4034), where 10 m is allowed, and 7,467 m from the Point, where 7,000 is allowed.
 
-- [ ] **Step 1, tests first:** the road runs unbroken from Downtown to anchor `route_28_north_end`; a listed drive `downtown_centre > route_28_north_end`, 240 to 360 s; a car that reaches the end gets back to Downtown without turning on the parkway; so does one that leaves at Harmar.
-- [ ] **Step 2:** carry `route_28` on to the end the owner chose. `FARTHEST_M` 7,600 for Tarentum (the grid itself reaches 8,000); unchanged for a nearer end. A height edit for the cut, with its reason.
-- [ ] **Step 3, exits:** at Harmar to a stretch of Freeport Road, and at the end to a short street with a loop. Rows from the Census file; each exit is an `interchange` join. No new suburb: the land between is wooded hills.
-- [ ] **Step 4:** no bend of the new part under 75 m (Task 4's rule). Checks, commit.
+**The trap.** `MapHeights` hangs its 20 m grid on the north-west corner of the map's box. The longer road moves that corner 353 m north, which is not a whole number of cells, and every height on the map shifts with it: 0.21 m on average, 10 m at most. Side streets and park paths would move all over the city.
+
+- [ ] **Step 1, the grid stays put:** the grid's corner is today's (-6359.755, -4722.686) less a whole number of cells. Test: a map whose box is made larger to the north and west has the same height at every old node. This lands before the road is touched, with the layer unchanged to the last digit.
+- [ ] **Step 2, tests first:** the road runs unbroken from Downtown to anchor `route_28_north_end`; a listed drive `downtown_centre > route_28_north_end`, 240 to 360 s; the road's end is a join with a street that leads round and back to it, and so is the exit at Harmar.
+- [ ] **Step 3:** carry `route_28` on to the end the owner chose. For Tarentum it ends where West 9th Avenue comes nearest it, about [40.5971, -79.7695], a little short of the trial's end. Its distance from the Point is an entry in `exceptions` (`reach`, limit its own figure); `FARTHEST_M` stays. A height edit for the cut, with its reason.
+- [ ] **Step 4, exits:** at Harmar, Pillow Ave (Census, 1,750 m, from [40.556309, -79.807464], 57 m off the highway, to [40.541055, -79.804178]); at the end, W 9th Ave (Census, 945 m), closed into a loop by hand. Each is an `interchange` join. No new suburb: the land between is wooded hills.
+- [ ] **Step 5:** no bend of the new part under 80 m (Task 4's rule). Checks, commit.
 
 ### Task 3: The Panther Hollow Bridge
 
-**Facts.** The Census files the bridge as Wilmot Rd: from [40.435104, -79.947264], where it meets the Boulevard of the Allies, to [40.438748, -79.946353] on Schenley Drive. In the game the ground is at 33 m at both ends and 19 m in the hollow.
+**Facts.** The Census files the bridge as Wilmot Rd, 656 m: from Panther Hollow Road [40.435067, -79.945057], past the Boulevard of the Allies [40.435104, -79.947264], to Schenley Drive [40.438748, -79.946353]. The whole row is used. In the game the ground is at 33 m at both ends and 19 m in the hollow.
 
 - [ ] **Step 1, tests first:** a car drives from Forbes Avenue by Schenley Drive over the bridge to the Boulevard of the Allies, and from there to Panther Hollow Road. The deck is 10 m or more over the lowest ground beneath it and no steeper than 8 %. A path in the hollow passes under and does not join it.
 - [ ] **Step 2:** row `road:wilmot-rd`; road `panther_hollow_bridge`, "Panther Hollow Bridge", kind `local`, with a `bridge` span between the hollow's edges and joins to `blvd_of_the_allies`. Schenley's drives join it as they join any road.
@@ -78,9 +84,9 @@
 
 **Facts.** Real ends: South Negley Avenue at Aylesboro Avenue; Bates Street runs on as South Bouquet Street to Forbes Avenue; Beechwood Boulevard at the Greenfield Bridge. Pairs of car roads less than 12 m apart for over 60 m: Parkway East and Second Avenue 540 m, Boulevard of the Allies and Second Avenue 240 m, Boulevard of the Allies and Forbes Avenue 160 m, Parkway East and William Penn Highway 120 m, California Avenue and Ohio River Boulevard 120 m, Route 28 and East Ohio Street 80 m, Forbes Avenue and Beechwood Boulevard 70 m. Tightest bends: Parkway East 25.5 m, Crosstown 37.8 m, Parkway West 43.0 m, Parkway North 64.0 m.
 
-- [ ] **Step 1, dead ends:** each of the three goes on by Census rows to the next road of the map: South Negley by Aylesboro Avenue to Murray Avenue, or to Forbes if that is nearer; Bates by South Bouquet to Forbes (it stops being a pin); Beechwood over the Greenfield Bridge into Schenley Park. Test: neither end of any road of kind `main` or `boulevard` is a dead end, but those listed by id with a reason.
+- [ ] **Step 1, dead ends:** each of the three goes on by Census rows to the next road of the map: South Negley by Aylesboro Avenue to Murray Avenue, or to Forbes if that is nearer; Bates by South Bouquet to Forbes (it stops being a pin); Beechwood by a short way by hand to Greenfield Avenue, the next road of the map. The Greenfield Bridge over the parkway is left for 2b. Test: neither end of any road of kind `main` or `boulevard` is a dead end, but those listed by id with a reason.
 - [ ] **Step 2, room:** new check `roads_apart`: no two car roads within 12 m of each other's line for more than 60 m, away from a shared junction. Move the lesser road by hand, 40 m (game) at most, keeping it on its own side. A pair with no room goes in `exceptions` with its metres and reason. The GASP Trail beside the parkway on the Mon Wharf stays: it is settled in 3D.
-- [ ] **Step 3, bends:** new check `bends`: a parkway's tightest bend is 75 m or more. That is 26.8² / 9.81 = 73 m, what the Stage 1 car's tire grip of 1.0 holds at the parkway's speed. Ease by moving points 30 m at most. A bend that cannot be eased is listed with the speed it can be taken at.
+- [ ] **Step 3, bends:** new check `bends`: a parkway's tightest bend is 80 m or more. The Stage 1 car's tire grip of 1.0 (`tunables.json`) holds 26.8² / 9.81 = 73 m at the parkway's speed; 80 m leaves a tenth to spare. Ease by moving points 30 m at most. A bend that cannot be eased is listed with the speed it can be taken at.
 - [ ] **Step 4:** the 12 drives compared, checks, commit after each step.
 
 ### Task 5: More city steps
@@ -98,7 +104,7 @@ The owner: "City steps use your judgment to create an engaging environment." Sev
 - [ ] **Step 1, reference:** `places.json` holds only the rows used, as `{"id": "wd:Q…", "at": [lat, lon]}`. The real name is not stored.
 - [ ] **Step 2, tests first:** every area has a landmark, a ground or a station inside it or within 60 m of it, and each of the 14 full neighborhoods has a landmark of its own. New check `landmarks_each` says which has none. Each is dry, 6 m clear of every road and side street, and clear of every other. Each label is a real place name, a plain description, or an entry of `names.json`.
 - [ ] **Step 3:** the entries of the table below. Kinds `tower`, `church`, `hall`, `works`, `overlook`, `monument`, `mall` join those there are; each has a footprint of about half the real size, a rough height and a bearing. Side streets are kept out of a footprint.
-- [ ] **Step 4:** a row whose place cannot be found gets the plain stand-in of the last row, and is listed for the owner.
+- [ ] **Step 4:** each place is checked to lie inside the neighborhood it stands for. A row whose place cannot be found gets the plain stand-in of the last row, and is listed for the owner.
 
 **The landmarks. The owner may swap any.** Existing ones stay. New parody names are candidates.
 
@@ -127,7 +133,7 @@ The owner: "City steps use your judgment to create an engaging environment." Sev
 | Point Breeze, Homewood | The industrialist's mansion; the big library |
 | Allegheny West, Allegheny Center | The Ridge Avenue mansions; the apartments and museum (there) |
 | Manchester and Chateau | "Lose Rivers Casino" |
-| South Side Slopes, West End | The church on the slope; the West End overlook |
+| South Side Slopes, Elliott | The church on the slope; the West End overlook |
 | Brookline, Carrick | The cannon on the Boulevard; the hilltop cemetery |
 | Perry North, Perry South | Riverview Park (there) and its observatory; Uniondale Cemetery |
 | Allentown, Beltzhoover | Grandview Park; McKinley Park |
@@ -138,7 +144,7 @@ The owner: "City steps use your judgment to create an engaging environment." Sev
 | Millvale, Sharpsburg, Aspinwall | The church with the murals; the riverside church; the waterworks |
 | Monroeville, McKnight Road, Robinson | "The Monroeville Maul"; a mall each |
 | Mt. Oliver (borough) | The clock tower on Brownsville Road |
-| All the rest | A plain stand-in on the main street: a fire hall, a school, a water tank or a corner church |
+| The other 24 | A plain stand-in on the main street: a fire hall, a school, a water tank or a corner church |
 
 ### Task 7: The side streets in a file, and the layer tidied
 

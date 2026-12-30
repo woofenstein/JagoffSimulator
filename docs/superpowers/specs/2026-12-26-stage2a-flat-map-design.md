@@ -458,8 +458,8 @@ From the owner's six notes and message on the round 2 drawing (`docs/stage2a-mar
 
 From the owner's three notes and message on the round 3 drawing (`docs/stage2a-markup.md`). Told to the owner with the plan.
 
-- **Route 28 goes on to the Tarentum Bridge, if the owner agrees. [Call]** It adds about 2 min 50 s of highway each way for
-  almost no more map. The limit of 7,000 m from the Point becomes 7,600 m for it. No suburb is added there: it is a drive
+- **Route 28 goes on to Tarentum, if the owner agrees. [Call]** It adds nearly 2 min 50 s of highway each way for
+  almost no more map. It is a listed exception to the limit of 7,000 m from the Point. No suburb is added there: it is a drive
   through wooded hills, with two exits to turn round at.
 - **Jackson Street may lie closer to Stanton Avenue than the rule for side streets allows. [Call]** The owner asked for it.
 - **Heberton keeps the climb the condensed ground gives it. [Call]** Its steepest part is about 11 % in reality and comes out
@@ -468,7 +468,7 @@ From the owner's three notes and message on the round 3 drawing (`docs/stage2a-m
 - **"Use your judgment" on city steps is read as: more of them, where they save a long way round. [Call]** 40 or more.
 - **Every neighborhood has a landmark, a park or a station. [Call]** Private buildings and churches are labelled by what
   they look like; institutions and businesses have parody names, all candidates for the owner.
-- **A parkway bend is 75 m or wider. [Call]** The Stage 1 car can hold that at the parkway's speed.
+- **A parkway bend is 80 m or wider. [Call]** The Stage 1 car can hold that at the parkway's speed, with a little to spare.
 - **The side streets are written to a file before stage 2b. [Call]** So that later edits do not shuffle them.
 
 ## 12. Left to the builder
