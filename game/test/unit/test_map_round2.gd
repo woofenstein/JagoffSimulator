@@ -303,10 +303,10 @@ func test_note_3_the_park_entrance_stays_the_end_of_the_drive() -> void:
 			assert_eq(legs[legs.size() - 1].road.id, &"north_highland_ave", "the drive ends on the avenue, not on a road of the park")
 	assert_true(_built.data.roads.any(func(road: Dictionary) -> bool: return road["id"] == &"reservoir_dr_west"), "Reservoir Drive is there to choose")
 
-func test_the_zoo_has_the_first_name_put_to_the_owner_until_the_owner_chooses() -> void:
+func test_the_zoo_has_the_name_the_owner_chose() -> void:
 	var zoo := _name_of("zoo")
 	assert_eq(zoo.get("name"), "The Yinzoo")
-	assert_eq(zoo.get("status"), "candidate")
+	assert_eq(zoo.get("status"), "owner")
 
 # --- Note 4: Allegheny Cemetery, with lanes to drive on ---
 
@@ -509,10 +509,10 @@ func test_note_8_the_apartments_and_the_museum_stand_inside_the_square() -> void
 	assert_lt(MapGeo.distance_to_polyline(at, _built.roads.line(&"west_commons")), MapGeo.distance_to_polyline(at, _built.roads.line(&"east_commons")),
 		"the museum is nearer West Commons than East Commons")
 
-func test_the_museum_has_the_first_name_put_to_the_owner_until_the_owner_chooses() -> void:
+func test_the_museum_has_the_name_the_owner_chose() -> void:
 	var museum := _name_of("childrens_museum")
-	assert_eq(museum.get("name"), "Kids N'at Museum")
-	assert_eq(museum.get("status"), "candidate")
+	assert_eq(museum.get("name"), "The Li'l Jagoffs' Museum")
+	assert_eq(museum.get("status"), "owner")
 
 # --- Note 5: the 31st Street Bridge crosses the river and joins Route 28; straight on, a street climbs to Troy Hill ---
 

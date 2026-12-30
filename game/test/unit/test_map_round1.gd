@@ -935,5 +935,7 @@ func test_names_file_holds_the_names_the_owner_chose() -> void:
 			assert_true(entry[field] is String and not entry[field].strip_edges().is_empty(), "%s: %s" % [entry["id"], field])
 		if entry["status"] == "owner":
 			owner[entry["name"]] = true
-	assert_eq(owner, {"University of Picksburg": true, "Bony Melon": true, "Accursed Stadium": true, "GASP Trail": true})
+	assert_eq(owner, {"University of Picksburg": true, "Bony Melon": true, "Accursed Stadium": true, "GASP Trail": true, "Pay-N-See Park": true,
+		"The Yinzoo": true, "The Li'l Jagoffs' Museum": true, "Carnegie Melon": true, "UPayMC": true, "Kennywouldn't": true, "Wet Paint Arena": true,
+		"Lose Rivers Casino": true, "The Box Spring Factory": true, "Dinosaurs N'at Museum": true, "The Monroeville Maul": true})
 	assert_gte(names.size(), 17, "A7 lists seventeen names")
