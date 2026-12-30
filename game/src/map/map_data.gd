@@ -66,7 +66,7 @@ const LINK_FIELDS: Dictionary = {"id": ID, "name": TEXT, "kind": ID, "road": [ID
 const EXCEPTION_FIELDS: Dictionary = {"check": ID, "entry": TEXT, "reason": TEXT, "limit": [NUMBER, null]}
 const AREA_FIELDS: Dictionary = {"id": ID, "name": TEXT, "level": ID, "members": [IDS, []],
 	"outline_real": [OUTLINE, []], "centre": ID, "main_street": ID, "streets": [OBJECT, {}]}
-const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null]}
+const STREETS_FIELDS: Dictionary = {"bearing_deg": [QUARTER, null], "block_m": [SIZE, null], "why": [TEXT, null]}
 const ROAD_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "source": TEXT,
 	"lanes_each_way": COUNT, "points_real": LINE, "joins": [LIST, []], "passes": [LIST, []], "spans": [LIST, []], "y_overrides": [OBJECT, {}]}
 const JOIN_FIELDS: Dictionary = {"with": ID, "interchange": [FLAG, false]}
@@ -92,7 +92,8 @@ var anchors: Dictionary = {}    # id -> Dictionary; `lat` and `lon` are its raw 
 var required_places: Array[Dictionary] = []
 ## `streets` holds what the file gives of an area's side streets, and wins over what is measured: `bearing_deg`, the
 ## bearing its streets run along or across on the real ground, and `block_m`, a Vector2 of a block's length and depth
-## in metres of the game. It has neither unless the file gives it.
+## in metres of the game. It has neither unless the file gives it, and where it gives one it gives `why`, one plain
+## sentence that says what the value is for.
 var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []
@@ -298,6 +299,17 @@ func _check_area(e: Dictionary, where: String) -> void:
 		for field: String in given.keys():
 			if given[field] == null:
 				given.erase(field)
+		# What is set by hand says what for, so that the next change of the layer can tell whether it still holds.
+		var raw: Dictionary = e["streets"] if e["streets"] is Dictionary else {}
+		var by_hand: bool = raw.has("bearing_deg") or raw.has("block_m")
+		if given.has("why"):
+			var why: String = given["why"].strip_edges()
+			if not by_hand:
+				errors.append("%s: streets: why is given, and it gives neither bearing_deg nor block_m" % where)
+			elif not why.ends_with(".") or why.contains(". ") or not why.contains(" "):
+				errors.append("%s: streets: why must be one plain sentence that ends with a full stop" % where)
+		elif (given.has("bearing_deg") or given.has("block_m")) and not raw.has("why"):
+			errors.append("%s: streets: a bearing_deg or a block_m set by hand needs why, one plain sentence that says what it is for" % where)
 		e["streets"] = given
 
 ## Turns an outline drawn by hand into a closed ring in real metres. One that is no ring is reported: it has fewer

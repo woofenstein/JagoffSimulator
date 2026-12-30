@@ -247,8 +247,8 @@ func test_the_field_of_a_map_takes_each_members_measured_bearing_and_turns_it_as
 	assert_eq(field.direction(map.warp.to_game(downtown + Vector2(0.0, 250.0))), Vector2.ZERO, "a place with no measured streets pulls nowhere")
 
 func test_a_bearing_given_by_hand_wins_over_the_measured_one_with_weight_1() -> void:
-	var by_hand := MapStreetField.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"bearing_deg": 48.0}))
-	var map := _small(func(files: Dictionary) -> void: files["areas"][3]["streets"] = {"bearing_deg": 48.0})
+	var by_hand := MapStreetField.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"bearing_deg": 48.0, "why": "It is tried here."}))
+	var map := _small(func(files: Dictionary) -> void: files["areas"][3]["streets"] = {"bearing_deg": 48.0, "why": "It is tried here."})
 	var upper := MapGeo.to_real(39.995, -79.9675, LAT, LON)
 	assert_almost_eq(_apart(by_hand.direction(map.warp.to_game(upper)), _turned(map, upper, 48.0)), 0.0, 0.5, "in every member of the area")
 	var lower := MapGeo.to_real(39.997, -79.98, LAT, LON) - Vector2(250.0, 0.0)
@@ -259,7 +259,7 @@ func test_a_bearing_given_by_hand_wins_over_the_measured_one_with_weight_1() -> 
 	# Bridge Street runs north and south through Lower Hill. Beside it, a bearing by hand holds its own better
 	# against the road than the same bearing measured with a share of a half.
 	var measured := MapStreetField.make(_small(func(_files: Dictionary) -> void: pass))
-	var same := MapStreetField.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"bearing_deg": 70.0}))
+	var same := MapStreetField.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"bearing_deg": 70.0, "why": "It is tried here."}))
 	var beside := map.warp.to_game(MapGeo.to_real(39.997, -79.98, LAT, LON) + Vector2(25.0, 0.0))
 	var real_beside := MapGeo.to_real(39.997, -79.98, LAT, LON) + Vector2(25.0, 0.0)
 	assert_gt(_apart(measured.direction(beside), _turned(map, real_beside, 70.0)), _apart(same.direction(beside), _turned(map, real_beside, 70.0)) + 1.0)
@@ -273,7 +273,7 @@ func test_no_street_lines_up_with_a_parkway() -> void:
 	assert_almost_eq(_apart(field.direction(map.warp.to_game(on_parkway)), _turned(map, on_parkway, 55.0)), 0.0, 0.5)
 
 func test_a_block_is_as_big_as_the_level_of_its_area_says_unless_the_file_gives_its_size() -> void:
-	var map := _small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"block_m": [130.0, 90.0]})
+	var map := _small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"block_m": [130.0, 90.0], "why": "It is tried here."})
 	assert_eq(MapStreets.block_of(map.data.areas[0]), Vector2(100.0, 70.0), "full")
 	assert_eq(MapStreets.block_of(map.data.areas[2]), Vector2(120.0, 80.0), "recognizable")
 	assert_eq(MapStreets.block_of(map.data.areas[3]), Vector2(140.0, 100.0), "suburb")

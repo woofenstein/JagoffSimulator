@@ -462,15 +462,37 @@ func test_a_footprint_is_two_lengths_above_0() -> void:
 
 func test_an_area_may_say_which_way_its_streets_run_and_how_big_its_blocks_are() -> void:
 	assert_eq(MapData.load_from(SMALL, _ref).areas[0]["streets"], {}, "none is given unless the file gives it")
-	_area("downtown")["streets"] = {"bearing_deg": 28, "block_m": [90, 60.5]}
-	_area("the_hill")["streets"] = {"bearing_deg": 90.0}
-	_area("southview")["streets"] = {"block_m": [150.0, 120.0]}
+	_area("downtown")["streets"] = {"bearing_deg": 28, "block_m": [90, 60.5], "why": "Measured, its grid ran across the river."}
+	_area("the_hill")["streets"] = {"bearing_deg": 90.0, "why": "Its streets run with the hill."}
+	_area("southview")["streets"] = {"block_m": [150.0, 120.0], "why": "With smaller blocks only 0.61 of it was near a street."}
 	var data := MapData.from_tables(_files, _ref)
 	assert_eq(data.errors, PackedStringArray())
-	assert_eq(data.areas[0]["streets"], {"bearing_deg": 28.0, "block_m": Vector2(90.0, 60.5)})
+	assert_eq(data.areas[0]["streets"], {"bearing_deg": 28.0, "block_m": Vector2(90.0, 60.5), "why": "Measured, its grid ran across the river."})
 	assert_typeof(data.areas[0]["streets"]["bearing_deg"], TYPE_FLOAT)
-	assert_eq(data.areas[1]["streets"], {"bearing_deg": 90.0})
-	assert_eq(data.areas[3]["streets"], {"block_m": Vector2(150.0, 120.0)})
+	assert_eq(data.areas[1]["streets"], {"bearing_deg": 90.0, "why": "Its streets run with the hill."})
+	assert_eq(data.areas[3]["streets"], {"block_m": Vector2(150.0, 120.0), "why": "With smaller blocks only 0.61 of it was near a street."})
+
+func test_a_bearing_or_a_block_size_set_by_hand_says_why_in_one_plain_sentence() -> void:
+	for streets: Dictionary in [{"bearing_deg": 28.0}, {"block_m": [90.0, 60.0]}, {"bearing_deg": 28.0, "block_m": [90.0, 60.0]}]:
+		_area("downtown")["streets"] = streets
+		_assert_one_error(["areas.json: area downtown: streets", "why", "one plain sentence"])
+		for bad: Variant in ["", "  ", "because", "It fits. It looks right.", 7]:
+			_area("downtown")["streets"] = streets.merged({"why": bad})
+			_assert_one_error(["areas.json: area downtown: streets", "why"])
+	_area("downtown")["streets"] = {"why": "Its streets run with the hill."}
+	_assert_one_error(["areas.json: area downtown: streets", "why", "gives neither"])
+	_area("downtown")["streets"] = {}
+	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
+
+func test_every_bearing_and_block_size_set_by_hand_on_the_real_map_says_why() -> void:
+	var by_hand := 0
+	for area: Dictionary in JSON.parse_string(FileAccess.get_file_as_string("res://data/map/areas.json")):
+		if area.get("streets", {}).is_empty():
+			continue
+		by_hand += 1
+		var why: String = area["streets"].get("why", "")
+		assert_true(why.length() > 20 and why.ends_with(".") and not why.contains(". "), "%s says why in one sentence: '%s'" % [area["id"], why])
+	assert_eq(by_hand, 10)
 
 func test_the_streets_of_an_area_are_checked_like_every_other_field() -> void:
 	_area("downtown")["streets"] = [28.0]
