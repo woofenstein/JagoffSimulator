@@ -536,7 +536,7 @@ const HAND_ROADS: Array[StringName] = [&"squirrel_hill_ramp"]
 ## ways that Jackson Street and Heberton Street take through Highland Park.
 const HAND_STREETS: Dictionary = {&"lake_dr_west": ["hand: the owner's round 2 note 1", 603.0],
 	&"jackson_st": ["hand: the owner's round 3 note 1", 351.0], &"connecting_rd": ["hand: the owner's round 3 note 1", 192.5],
-	&"heberton_st": ["hand: the owner's round 3 note 2", 339.0]}
+	&"heberton_st": ["hand: the owner's round 3 note 2", 312.0]}
 ## The trails that are drawn by hand along a river bank, where the reference has no line: the owner's round 1 notes 6
 ## and 7. Each with the words its source begins with, and the roads that run so near that bank that the trail cannot
 ## keep its distance from it: beside one of those it runs between the bank and the road.
@@ -671,7 +671,7 @@ const BY_HAND_OVER: Dictionary = {
 	&"homestead_bridge": 130.0,    # on to E 8th Avenue by West Street, which has no row
 	&"mount_pleasant_rd": 724.0,    # by Williams Road, in a township whose roads the reference does not hold
 	&"great_allegheny_passage_south": 7076.0,    # by the Youghiogheny, before the trail's row begins: the owner's round 1 note 7
-	&"bunkerhill_st": 265.0,    # from the end of North Negley Avenue to where its row begins, 219 m: the owner's round 2 note 2; and 46 m on to Heberton Street: round 3's
+	&"bunkerhill_st": 320.0,    # from the end of North Negley Avenue to where its row begins, 219 m: the owner's round 2 note 2; and 101 m on to where Heberton Street ends in the park: round 3's
 }
 
 ## A road's source begins with the row its line is taken from, a road's or a cemetery lane's, and its line is that

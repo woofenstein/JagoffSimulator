@@ -94,8 +94,9 @@ var required_places: Array[Dictionary] = []
 ## bearing its streets run along or across on the real ground, and `block_m`, a Vector2 of a block's length and depth
 ## in metres of the game. It has neither unless the file gives it, and where it gives one it gives `why`, one plain
 ## sentence that says what the value is for. `keep_beside` names streets of the reference that lie in the area and are
-## laid whole however near they run beside a road or another street, down to MapStreets.KEPT_NEAR_M: the id of each
-## pin -> why it is kept.
+## neither moved nor cut for running beside a road or another street, down to MapStreets.KEPT_NEAR_M: the id of each
+## pin -> why it is kept. An end of one may still be bent to a junction nearer than MapStreetLaying.JUNCTION_M, as every
+## street's may, and what then lies nearer to the line than that is cut off.
 var areas: Array[Dictionary] = []
 var roads: Array[Dictionary] = []        # `name` is the one to show, also where the file gives a parody
 var rivers: Array[Dictionary] = []

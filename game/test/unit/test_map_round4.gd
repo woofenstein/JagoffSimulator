@@ -7,6 +7,8 @@ const JACKSON := &"pin:highland-park-jackson-street"
 const HEBERTON := &"pin:highland-park-heberton-street"
 ## The roads drawn for notes 1 and 2. Bunkerhill Street, which goes on for note 2, was there before.
 const PARK_ROADS: Array[StringName] = [&"jackson_st", &"connecting_rd", &"heberton_st"]
+## The roads that meet in the park, where Jackson Street comes to Connecting Road.
+const MEET_IN_PARK: Array[StringName] = [&"jackson_st", &"connecting_rd", &"heberton_st", &"bunkerhill_st"]
 ## A street that is kept beside another line comes no nearer to it than this.
 const KEPT_LEAST_M := 15.0
 ## The metres of paths that each park had at the end of round 3, and the share of them that it keeps.
@@ -209,10 +211,12 @@ func test_note_2_a_car_drives_from_stanton_avenue_by_heberton_and_bunkerhill_str
 	var highland := _built_road_of(_built, &"north_highland_ave")
 	var from := stanton.at(MapStreets.metres_on(stanton.line, street.line[0]) + 40.0)
 	var to := highland.at(highland.length() - 4.0)
-	var expected := PackedStringArray(["stanton_ave", HEBERTON, "heberton_st", "bunkerhill_st", "north_highland_ave"])
-	assert_eq(Ways.street_way(_built, from, to), expected)
-	expected.reverse()
-	assert_eq(Ways.street_way(_built, to, from), expected, "and back")
+	# By way of a place near Heberton Street's top: from its foot, North Highland Avenue itself is 13 m shorter.
+	var top := _built_road_of(_built, &"heberton_st").at(10.0)
+	assert_eq(Ways.street_way(_built, from, top), PackedStringArray(["stanton_ave", HEBERTON, "heberton_st"]))
+	assert_eq(Ways.street_way(_built, top, to), PackedStringArray(["heberton_st", "bunkerhill_st", "north_highland_ave"]))
+	assert_eq(Ways.street_way(_built, to, top), PackedStringArray(["north_highland_ave", "bunkerhill_st", "heberton_st"]), "and back")
+	assert_eq(Ways.street_way(_built, top, from), PackedStringArray(["heberton_st", HEBERTON, "stanton_ave"]), "and back")
 
 func test_note_2_heberton_street_meets_the_way_jackson_street_takes_through_the_park() -> void:
 	if not _is_loaded():
@@ -221,6 +225,121 @@ func test_note_2_heberton_street_meets_the_way_jackson_street_takes_through_the_
 	var lake := _built_road_of(_built, &"lake_dr")
 	assert_eq(Ways.street_way(_built, heberton.at(10.0), lake.at(MapStreets.metres_on(lake.line, _game(40.47863, -79.91165)) - 40.0)),
 		PackedStringArray(["heberton_st", "connecting_rd", "lake_dr"]))
+
+# --- The junction in the park, where the roads of notes 1 and 2 meet ---
+
+## The way a line runs over the `over` metres before a place on it, or after it.
+func _heading(line: PackedVector2Array, from_m: float, to_m: float) -> Vector2:
+	return (MapStreets.place_on(line, to_m) - MapStreets.place_on(line, from_m)).normalized()
+
+func test_the_four_roads_that_meet_in_the_park_never_double_back() -> void:
+	if not _is_loaded():
+		return
+	for id in MEET_IN_PARK:
+		var line := _built.roads.line(id)
+		var length := MapGeo.polyline_length(line)
+		var most := 0.0
+		for i in range(1, line.size() - 1):
+			most = maxf(most, rad_to_deg(absf((line[i] - line[i - 1]).angle_to(line[i + 1] - line[i]))))
+		# And over 10 m to either side, so that a turn made in short steps counts as the one it is.
+		for metres in range(10, floori(length) - 9):
+			most = maxf(most, rad_to_deg(absf(_heading(line, metres - 10.0, metres).angle_to(_heading(line, metres, metres + 10.0)))))
+		assert_lte(most, 100.0, "degrees that %s turns, at the most" % id)
+
+## They meet in one place, the end or the start of each, and only there does one come within two lanes' width of another.
+func test_the_four_roads_meet_in_one_place_and_are_6_m_apart_everywhere_else() -> void:
+	if not _is_loaded():
+		return
+	var at := _built.roads.line(&"connecting_rd")[0]
+	var near := PackedStringArray()
+	for id in MEET_IN_PARK:
+		var line := _built.roads.line(id)
+		assert_lt(minf(line[0].distance_to(at), line[line.size() - 1].distance_to(at)), 0.1, "metres from an end of %s to where they meet" % id)
+		var places := MapGeo.resample(line, 1.0)
+		for i in places.size():
+			if places[i].distance_to(at) < 10.0:    # lines that part at 45 degrees are 6 m apart from 8 m on
+				continue
+			for other in MEET_IN_PARK:
+				if other != id and MapGeo.distance_to_polyline(places[i], _built.roads.line(other)) < 6.0:
+					near.append("%s by %s at %s" % [id, other, places[i].round()])
+			for k in range(i + 15, places.size()):
+				if places[i].distance_to(places[k]) < 6.0:
+					near.append("%s by itself at %s" % [id, places[i].round()])
+	assert_eq(near.size(), 0, "places too near: %s" % ", ".join(near.slice(0, 6)))
+	for id in MEET_IN_PARK:
+		assert_true(_road(id).get("passes", []).all(func(entry: Dictionary) -> bool: return not entry["with"] in MEET_IN_PARK), "%s passes none of the others" % id)
+
+## The ways that the notes ask for, over the junction: into the park by Jackson Street and on to Lake Drive, and by
+## Heberton Street on to Bunkerhill Street or to Lake Drive.
+func test_a_car_turns_no_more_than_100_degrees_on_the_ways_of_the_notes_over_the_junction() -> void:
+	if not _is_loaded():
+		return
+	var ways := [[&"jackson_st", &"connecting_rd"], [&"heberton_st", &"bunkerhill_st"], [&"heberton_st", &"connecting_rd"]]
+	var at := _built.roads.line(&"connecting_rd")[0]
+	for way: Array in ways:
+		var legs: Array[PackedVector2Array] = []
+		for id: StringName in way:
+			var line := _built.roads.line(id)
+			if line[0].distance_to(at) > line[line.size() - 1].distance_to(at):
+				line.reverse()
+			legs.append(line)    # each away from the junction
+		var turn := rad_to_deg(absf((-_heading(legs[0], 0.0, 8.0)).angle_to(_heading(legs[1], 0.0, 8.0))))
+		assert_lte(turn, 100.0, "degrees from %s onto %s" % way)
+
+# --- street_way() itself ---
+
+## Two roads 100 m apart, with a third line between them: a road or a street of this kind.
+func _two_roads_and(kind: StringName, is_road: bool) -> BuiltMap:
+	var built := BuiltMap.new()
+	built.roads = MapRoads.new()
+	built.streets = MapStreets.new()
+	var lines := {&"north": [Vector2(0, 0), Vector2(200, 0)], &"south": [Vector2(0, 100), Vector2(200, 100)]}
+	if is_road:
+		lines[&"between"] = [Vector2(100, 0), Vector2(100, 100)]
+	for id: StringName in lines:
+		var road := MapRoads.Road.new()
+		road.index = built.roads.roads.size()
+		road.id = id
+		road.kind = kind if id == &"between" else &"main"
+		road.line = PackedVector2Array(lines[id])
+		built.roads.roads.append(road)
+	if is_road:
+		for i in 2:
+			var junction := MapRoads.Junction.new()
+			junction.a = built.roads.roads[i]
+			junction.a_m = 100.0
+			junction.b = built.roads.roads[2]
+			junction.b_m = 100.0 * i
+			built.roads.junctions.append(junction)
+		return built
+	var street := MapStreets.Street.new()
+	street.id = &"between"
+	street.kind = kind
+	street.line = PackedVector2Array([Vector2(100, 0), Vector2(100, 100)])
+	built.streets.streets.append(street)
+	for i in 2:
+		var join := MapStreets.Join.new()
+		join.street = 0
+		join.street_m = 100.0 * i
+		join.with_road = built.roads.roads[i].id
+		join.with_m = 100.0
+		built.streets.joins.append(join)
+	return built
+
+func test_street_way_goes_by_roads_and_streets_for_cars_and_by_no_steps_path_or_trail() -> void:
+	var from := Vector2(20, 0)
+	var to := Vector2(180, 100)
+	for is_road: bool in [true, false]:
+		assert_eq(Ways.street_way(_two_roads_and(&"local", is_road), from, to), PackedStringArray(["north", "between", "south"]), "a road %s" % is_road)
+	assert_eq(Ways.street_way(_two_roads_and(&"trail", true), from, to), PackedStringArray(), "a trail is no way")
+	for kind: StringName in [&"steps", &"path"]:
+		assert_eq(Ways.street_way(_two_roads_and(kind, false), from, to), PackedStringArray(), "%s: no way" % kind)
+
+func test_street_way_is_empty_when_there_is_no_way_or_a_place_is_by_no_road() -> void:
+	var built := _two_roads_and(&"local", false)
+	assert_eq(Ways.street_way(built, Vector2(20, 0), Vector2(180, 50)), PackedStringArray(), "50 m from every road and 80 m from the street")
+	built.streets.joins.pop_back()
+	assert_eq(Ways.street_way(built, Vector2(20, 0), Vector2(180, 100)), PackedStringArray(), "the street does not reach the second road")
 
 # --- What the two notes leave as it was ---
 

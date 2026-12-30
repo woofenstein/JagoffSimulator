@@ -131,11 +131,11 @@ func test_note_2_bunkerhill_street_is_its_census_line_from_the_west_past_north_h
 	var points: PackedVector2Array = street["points_real"]
 	var row := _built.ref.line_real(&"road:bunkerhill-st")
 	assert_lt(points[1].distance_to(row[0]), 0.5, "metres from the row's west end to where the hand-drawn piece ends")
-	for i in range(1, points.size() - 1):
+	for i in range(1, points.size() - 2):
 		assert_lt(MapGeo.distance_to_polyline(points[i], row), 0.5, "metres from its point %d to its row" % i)
-	assert_lt(points[points.size() - 2].distance_to(row[row.size() - 1]), 0.5, "metres from the row's east end to where the last piece drawn by hand begins")
+	assert_lt(points[points.size() - 3].distance_to(row[row.size() - 1]), 0.5, "metres from the row's east end to where the last part drawn by hand begins")
 	assert_lt(MapGeo.distance_to_polyline(points[2], _road(&"north_highland_ave")["points_real"]), 0.5, "metres from the avenue to where it crosses it")
-	assert_lt(MapGeo.distance_to_polyline(points[points.size() - 1], _road(&"heberton_st")["points_real"]), 0.5, "metres from Heberton Street to where it ends")
+	assert_lt(MapGeo.distance_to_polyline(points[points.size() - 1], _road(&"heberton_st")["points_real"]), 0.5, "metres from Heberton Street's end to where it ends")
 
 func test_note_2_a_car_drives_from_north_negley_avenue_onto_north_highland_avenue_by_bunkerhill_street_alone() -> void:
 	if not _has_new_streets():

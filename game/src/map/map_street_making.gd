@@ -283,7 +283,7 @@ func _lay_pins() -> void:
 
 ## The pinned streets to lay, in the order of the table, as {id, name, area, line, with}: the line in real metres.
 ## Pins of one name whose ends meet, overlap or lie within MapStreets.PIN_SAME_M of each other are one street, under the
-## first of them; `with` has the others, as {id, area}.
+## first of them; `with` has the others, as {id, area}. It is kept beside another line when any of them is.
 func _pins_as_one() -> Array[Dictionary]:
 	var area_of := {}
 	for entry in map.data.areas:
@@ -305,6 +305,8 @@ func _pins_as_one() -> Array[Dictionary]:
 			pins[i]["line"] = one
 			pins[i]["with"].append({"id": pins[k]["id"], "area": pins[k]["area"]})
 			pins[i]["with"].append_array(pins[k]["with"])
+			if kept_beside.has(pins[k]["id"]):
+				kept_beside[pins[i]["id"]] = kept_beside[pins[k]["id"]]
 			pins.remove_at(k)
 			k = i + 1    # what was too far from it may be near it now
 		i += 1

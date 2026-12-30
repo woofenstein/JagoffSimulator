@@ -3,7 +3,7 @@ extends RefCounted
 ## how they were laid. `streets` are what was laid, `seeds` the roads and streets that were there before.
 ##   - Beside: no street runs within NEAR_M of another line, the same way to within SAME_WAY_DEG, for more than
 ##     NEAR_FOR_M. Lines that cross or meet at a wider angle than that do not run beside each other. A street of
-##     `kept` keeps the lesser distance that it has there, and so does what runs beside it.
+##     `kept` keeps KEPT_NEAR_M from the lines it has there, and NEAR_M from every other.
 ##   - Junctions: no two junctions on one line are nearer than JUNCTION_M, when a street has part in either.
 ##   - Free ends: a street's end that meets nothing is FREE_END_M or more from the street's last junction.
 ##   - Loose: every street can be reached from a seed by way of junctions.
@@ -53,6 +53,7 @@ const STUB_DEG := 60.0
 const SAME_PLACE_M := 1.0
 ## A street is looked at this often along its length.
 const EVERY_M := 2.0
+const KEPT_NEAR_M := 15.0
 const CELL_M := 40.0
 
 var streets: Array[PackedVector2Array]
@@ -62,8 +63,8 @@ var keep_out: Array[PackedVector2Array]
 ## For each of `keep_out`, how far the streets had to keep from it, in metres: 0, and so for all it does not reach,
 ## when they only had to keep out of it.
 var clear_of: PackedFloat32Array
-## The streets that a note of the owner's keeps beside another line: which of `streets` -> how near it may be there, in
-## metres, in place of NEAR_M.
+## The streets that a note of the owner's keeps beside another line: which of `streets` -> those lines, each as it is in
+## `seeds` or `streets`. Only from them it keeps KEPT_NEAR_M in place of NEAR_M.
 var kept: Dictionary = {}
 ## For each line, seeds first and then streets, the metres along it to each of its junctions, in order.
 var junctions: Array[PackedFloat32Array] = []
@@ -147,7 +148,7 @@ func beside() -> PackedStringArray:
 					if other == i or seen.has(_chain[other]):
 						continue
 					var nearest := Geometry2D.get_closest_point_to_segment(p, _from[stretch], _to[stretch])
-					if p.distance_to(nearest) >= minf(kept.get(i - seeds.size(), NEAR_M), kept.get(other - seeds.size(), NEAR_M)):
+					if p.distance_to(nearest) >= (KEPT_NEAR_M if _is_kept_pair(i, other) else NEAR_M):
 						continue
 					# A line that continues this one lies ahead of it or behind where its end is the nearest
 					# place of it: that is not beside.
@@ -170,6 +171,9 @@ func beside() -> PackedStringArray:
 		for other: int in runs.keys():
 			_report_run(out, i, other, runs)
 	return out
+
+func _is_kept_pair(a: int, b: int) -> bool:
+	return kept.get(a - seeds.size(), []).has(_lines[b]) or kept.get(b - seeds.size(), []).has(_lines[a])
 
 func close_junctions() -> PackedStringArray:
 	var out := PackedStringArray()
