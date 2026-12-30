@@ -1871,9 +1871,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1342
-const SIDE_METRES := 267420.1
-const SIDE_JOINS := 2762
+const SIDE_STREETS := 1343
+const SIDE_METRES := 267427.1
+const SIDE_JOINS := 2764
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
@@ -1893,7 +1893,10 @@ const SIDE_JOINS := 2762
 ## Avenue is laid, and Beechview, Knoxville, Banksville and Mt. Oliver have blocks of their own. No area but Allegheny
 ## Center loses 5 % of its metres, and of the streets with a name only the last
 ## 6 m of Schenley Drive move, which no path joins now.
-const SIDE_HASH := "fa76c444a00ded027cc90b36366185925363803cf8b3dc02505a42a92f0f1758"
+## Renewed after the review of those landmarks: the Georgia Avenue Bridge stands at its row, 44 m from where it was, and
+## Knoxville's streets by it are laid anew: 11 > 12 of them, 1,702 > 1,709 m. No other line moves. Grimes Avenue keeps
+## its own, but one of them meets it elsewhere, and its heights change by up to 5 m.
+const SIDE_HASH := "b6c7dcded5aa3967dc3a5f011cb7cc54113335aea5f924f267c8f1b833d8fad4"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
