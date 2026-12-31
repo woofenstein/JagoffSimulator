@@ -15,6 +15,8 @@ const LANDMARK_KINDS: Array[StringName] = [&"building", &"monument", &"stadium",
 ## The landmarks that must say which way they lie.
 const LAID_OUT: Array[StringName] = [&"stadium", &"trailhead", &"tower", &"church", &"hall", &"works", &"overlook", &"mall",
 	&"court", &"pool", &"dog_park", &"track", &"playground", &"garden", &"car_park"]
+## What a court may say it is of. One that says nothing is a hard one, for tennis.
+const SURFACES: Array[StringName] = [&"sand"]
 ## What grows in a park: woods with a few clearings, woods and fields, or grass all over.
 const COVERS: Array[StringName] = [&"woods", &"mixed", &"open"]
 ## The paths of a park are at least so many metres apart, and at most.
@@ -83,7 +85,7 @@ const GROUND_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, 
 ## A foot path of a park that is drawn by hand. The paths that are laid for the park start from it.
 const PATH_FIELDS: Dictionary = {"points_real": LINE, "source": TEXT}
 const LANDMARK_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "real": PLACE,
-	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "source": TEXT}
+	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "surface": [ID, &""], "source": TEXT}
 
 ## Every fault found, each naming its file and entry, the reference table's own included.
 ## An entry with a fault is left out of the lists below, so use none of them unless this is empty.
@@ -479,6 +481,10 @@ func _check_ground(e: Dictionary, where: String) -> void:
 
 func _check_landmark(e: Dictionary, where: String) -> void:
 	_check_one_of(e, "kind", LANDMARK_KINDS, where)
+	if e.get("surface", &"") != &"":
+		_check_one_of(e, "surface", SURFACES, where)
+		if e.get("kind", &"court") != &"court":
+			errors.append("%s: surface: only a court has one, and this is a %s" % [where, e["kind"]])
 	_take_shown_name(e, where)
 	_check_source(e, where)
 	if e.has("real"):

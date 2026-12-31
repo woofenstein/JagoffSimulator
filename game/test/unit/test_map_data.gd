@@ -470,6 +470,18 @@ func test_a_ground_s_ref_must_be_a_row_with_an_outline() -> void:
 	_ground("highland_park")["ref"] = "nb:Downtown"
 	assert_eq(MapData.from_tables(_files, _ref).errors, PackedStringArray())
 
+func test_a_court_may_say_that_it_is_of_sand_and_nothing_else_may() -> void:
+	_landmark("bank_tower").merge({"kind": "court", "bearing_deg": 10}, true)
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq([data.errors, data.landmarks[0]["surface"]], [PackedStringArray(), &""])
+	_landmark("bank_tower")["surface"] = "sand"
+	data = MapData.from_tables(_files, _ref)
+	assert_eq([data.errors, data.landmarks[0]["surface"]], [PackedStringArray(), &"sand"])
+	_landmark("bank_tower")["surface"] = "clay"
+	_assert_one_error(["landmarks.json: landmark bank_tower: surface", "clay", "sand"])
+	_landmark("bank_tower").merge({"kind": "pool", "surface": "sand"}, true)
+	_assert_one_error(["landmarks.json: landmark bank_tower: surface", "only a court", "pool"])
+
 func test_a_ground_or_a_landmark_says_what_it_was_placed_by() -> void:
 	for source: String in ["from memory", "hand:"]:
 		_ground("zoo")["source"] = source
