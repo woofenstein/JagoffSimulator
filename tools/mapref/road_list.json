@@ -1060,8 +1060,9 @@
   },
   {
    "wd": "Q5890508",
-   "name": "Homestead Grays Bridge",
-   "road": "homestead-bridge"
+   "name": "Homestead High Level Bridge",
+   "road": "homestead-bridge",
+   "goes_by": "The bridge's older name: the official one is a ball team's."
   },
   {
    "wd": "Q5758957",
@@ -1092,8 +1093,9 @@
   },
   {
    "wd": "Q7450061",
-   "name": "Senator Robert D. Fleming Bridge",
-   "road": "sixty-second-street-bridge"
+   "name": "62nd Street Bridge",
+   "road": "sixty-second-street-bridge",
+   "goes_by": "The street's name: the official one is a modern person's."
   },
   {
    "wd": "Q1266663",
@@ -1162,7 +1164,6 @@
   {"file": "city_pools", "id": 5446687, "type": "Pool", "slug": "highland-park-pool", "name": "swimming pool", "for": "the swimming pool north of Lake Carnegie"},
   {"file": "city_pools", "id": 1475037865, "type": "Pool", "slug": "highland-park-childrens-pool", "name": "children's pool", "for": "the children's pool beside the swimming pool"},
   {"file": "city_facilities", "id": 1117865113, "type": "Pool", "slug": "highland-park-pool-building", "name": "pool building", "for": "the bath house of the swimming pool"},
-  {"file": "city_facilities", "id": 63545891, "type": "Cabin", "slug": "highland-park-lake-cabin", "name": "cabin", "for": "the cabin by Lake Carnegie"},
   {"file": "city_facilities", "id": 1299757694, "type": "Shelter", "slug": "highland-park-tennis-shelter", "name": "shelter", "for": "the shelter of the tennis courts"}
  ],
  "grounds": [
@@ -1225,6 +1226,7 @@
   {"wd": "Q10854916", "kind": "television station", "in": "nb:Summer Hill", "for": "the TV station's tower"},
   {"wd": "Q111394462", "kind": "hotel", "in": "mu:Green Tree", "for": "the parkway hotel"},
   {"wd": "Q5905558", "kind": "statue", "in": "nb:Highland Park", "for": "the horse tamer statues where Stanton Avenue ends and Lake Drive begins"},
+  {"wd": "Q7980652", "kind": "sculpture", "in": "nb:Highland Park", "for": "the two welcome statues where North Highland Avenue enters Highland Park"},
   {"wd": "Q57382574", "kind": "urban park", "in": "nb:Highland Park", "for": "Highland Park's own row, which stands at its entry garden"},
   {"wd": "Q49483841", "kind": "park", "in": "mu:Dormont", "for": "Dormont's park, where its big swimming pool is"}
  ],

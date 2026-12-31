@@ -1196,10 +1196,10 @@ const NEW_LANDMARKS: Dictionary = {
 	&"ammunition_plant": [&"hays", &"works", "The old ammunition plant"],
 	&"tv_tower": [&"summer_hill", &"tower", "The TV station's tower"],
 	&"parkway_hotel": [&"green_tree", &"building", "The parkway hotel"],
-	&"deutschtown_corner_church": [&"deutschtown", &"church", "Corner church"],
-	&"brookline_fire_hall": [&"brookline", &"hall", "Fire hall"],
-	&"mt_oliver_borough_fire_hall": [&"mt_oliver_borough", &"hall", "Fire hall"],
-	&"hazelwood_corner_church": [&"hazelwood", &"church", "Corner church"],
+	&"old_priory": [&"deutschtown", &"church", "The old priory"],
+	&"boulevard_cannon": [&"brookline", &"monument", "The cannon on the Boulevard"],
+	&"mt_oliver_clock_tower": [&"mt_oliver_borough", &"tower", "The clock tower"],
+	&"long_mill": [&"hazelwood", &"works", "The long mill building"],
 	&"dormont_pool": [&"dormont", &"pool", "The big swimming pool"],
 	&"brighton_heights_school": [&"brighton_heights", &"building", "School"],
 	&"stanton_heights_water_tank": [&"stanton_heights", &"tower", "Water tank"],
@@ -1210,8 +1210,7 @@ const NEW_LANDMARKS: Dictionary = {
 	&"northview_heights_water_tank": [&"northview_heights", &"tower", "Water tank"],
 	&"esplen_corner_church": [&"esplen", &"church", "Corner church"],
 	&"windgap_fire_hall": [&"windgap", &"hall", "Fire hall"],
-	&"glen_hazel_school": [&"glen_hazel", &"building", "School"],
-	&"friendship_school": [&"friendship", &"building", "School"]}
+	&"glen_hazel_school": [&"glen_hazel", &"building", "School"]}
 ## The parks and cemeteries of that list. One that streets run through is drawn in part.
 const NEW_GROUNDS: Dictionary = {
 	&"grandview_park": [&"allentown", &"park", "Grandview Park"],
@@ -1223,16 +1222,21 @@ const NEW_GROUNDS: Dictionary = {
 	&"saint_peters_cemetery_lincoln": [&"lincoln_lemington_belmar", &"cemetery", "Saint Peter's Cemetery"],
 	&"hilltop_cemetery": [&"carrick", &"cemetery", "The hilltop cemetery"],
 	&"ball_field": [&"morningside", &"park", "The ball field"],
+	&"friendship_park": [&"bloomfield", &"park", "Friendship Park"],    # Friendship's, though it lies in Bloomfield
 	&"amusement_park": [&"west_mifflin", &"park", "Kennywouldn't"]}
 const STAND_INS: Array[String] = ["Fire hall", "School", "Water tank", "Corner church"]
 ## A landmark whose real place lies on a road or a named street is moved off it, by no more than this in reality.
 const MOVED_REAL_M := 60.0
 ## The landmarks that no row of the table places and a crossing or a street does: the place each was put from, and the
-## lines of the reference that it lies on.
+## lines of the reference that it lies on, where the reference has them.
 const PLACED_BY_HAND: Dictionary = {
 	&"forbes_murray_clock": [40.438056, -79.922984, [&"road:forbes-ave", &"road:murray-ave"]],
 	&"grandview_overlook": [40.434875, -80.011892, [&"road:grandview-ave"]],
-	&"canton_ave_sign": [40.409091, -80.030014, [&"pin:beechview-canton-avenue"]]}
+	&"canton_ave_sign": [40.409091, -80.030014, [&"pin:beechview-canton-avenue"]],
+	&"old_priory": [40.452264, -79.997730, []],
+	&"boulevard_cannon": [40.391828, -80.017167, []],
+	&"mt_oliver_clock_tower": [40.414440, -79.987840, [&"road:brownsville-rd"]],
+	&"long_mill": [40.415400, -79.948600, []]}
 ## How far a ground cut from an outline of the reference may reach out of that outline, in real metres.
 const CUT_REAL_M := 5.0
 const CLEAR_M := 6.0
@@ -1360,7 +1364,8 @@ func test_a_landmark_is_dry_and_stands_clear_of_roads_streets_and_other_landmark
 		# The observatory stands in its park, and Highland Park is laid out. No other landmark stands in a ground.
 		for id: StringName in _built.grounds_game:
 			var is_in := not Geometry2D.intersect_polygons(footprint, _built.grounds_game[id]).is_empty()
-			var may_be: bool = standing[i]["id"] == &"observatory" and id == &"riverview_park" or PARK_THINGS.has(standing[i]["id"]) and id == &"highland_park"
+			var may_be: bool = standing[i]["id"] == &"observatory" and id == &"riverview_park" \
+				or PARK_THINGS.has(standing[i]["id"]) and not AT_THE_ENTRANCE.has(standing[i]["id"]) and id == &"highland_park"
 			assert_eq(is_in, may_be, "%s in %s" % [standing[i]["id"], id])
 
 func test_canton_avenue_is_laid_with_its_sign_at_its_foot() -> void:
@@ -1388,9 +1393,9 @@ const PARK_THINGS: Dictionary = {
 	&"tennis_court_middle": [&"court", "Tennis courts", 1, 1, [24.0, 11.0]],
 	&"tennis_court_north": [&"court", "Tennis courts", 1, 1, [24.0, 11.0]],
 	&"tennis_shelter": [&"building", "Tennis shelter", 1, 1, []],
-	&"horse_tamers": [&"statue", "The horse tamers", 2, 0, []],
+	&"horse_tamer_west": [&"statue", "The horse tamers", 2, -1, []],
+	&"horse_tamer_east": [&"statue", "The horse tamers", 2, 1, []],
 	&"bike_oval": [&"track", "The bike oval", 3, 1, [100.0, 20.0]],
-	&"lake_cabin": [&"building", "Lake cabin", 4, -1, []],
 	&"highland_park_pool": [&"pool", "Swimming pool", 5, -1, [25.0, 12.0]],
 	&"childrens_pool": [&"pool", "Children's pool", 5, -1, [8.0, 8.0]],
 	&"bath_house": [&"building", "Bath house", 5, -1, []],
@@ -1398,6 +1403,8 @@ const PARK_THINGS: Dictionary = {
 	&"pool_car_park": [&"car_park", "Pool parking", 6, -1, []],
 	&"dog_park_south_pen": [&"dog_park", "Dog park", 7, 1, [14.5, 18.0]],
 	&"dog_park_north_pen": [&"dog_park", "Dog park", 7, 1, [14.5, 18.0]],
+	&"welcome_statue_west": [&"statue", "The welcome statues", 0, 0, []],
+	&"welcome_statue_east": [&"statue", "The welcome statues", 0, 0, []],
 	&"entry_garden": [&"garden", "Entry garden", 0, 0, []],
 	&"playground": [&"playground", "Playground", 0, 0, []]}
 ## Lake Carnegie comes between the bike oval and the pool, on the left.
@@ -1408,6 +1415,9 @@ const BY_THE_ROAD_M := 25.0
 const SHRUNK := 0.8
 ## What the park is laid out with may reach out of the park's outline by this much.
 const OUT_OF_PARK_M := 10.0
+## These two stand before the park's entrance, on the avenue that leads to it: outside the outline, and near it.
+const AT_THE_ENTRANCE: Array[StringName] = [&"welcome_statue_west", &"welcome_statue_east"]
+const ENTRANCE_M := 15.0
 ## Two things of the park stand this far apart or more: they do not touch.
 const BESIDE_M := 1.0
 ## The lake is no narrower than this from 15 to 85 hundredths of its length. Its ends are round.
@@ -1428,7 +1438,8 @@ const CHILDRENS_POOL_ROW_REAL_M := 62.5
 const PARK_ROWS: Dictionary = {
 	&"tennis_court_south": &"city:highland-park-tennis-court-13", &"tennis_court_middle": &"city:highland-park-tennis-court-10",
 	&"tennis_court_north": &"city:highland-park-tennis-court-8", &"tennis_shelter": &"city:highland-park-tennis-shelter",
-	&"horse_tamers": &"wd:Q5905558", &"highland_park_pool": &"city:highland-park-pool", &"childrens_pool": &"city:highland-park-childrens-pool",
+	&"horse_tamer_west": &"wd:Q5905558", &"horse_tamer_east": &"wd:Q5905558", &"welcome_statue_west": &"wd:Q7980652",
+	&"welcome_statue_east": &"wd:Q7980652", &"highland_park_pool": &"city:highland-park-pool", &"childrens_pool": &"city:highland-park-childrens-pool",
 	&"bath_house": &"city:highland-park-pool-building", &"sand_court": &"city:highland-park-volleyball-court-2",
 	&"entry_garden": &"wd:Q57382574"}
 ## The places that the brief names for what no row has, as [latitude, longitude], and how far from its place each
@@ -1518,7 +1529,7 @@ func test_no_modern_person_s_name_is_on_what_the_park_is_laid_out_with() -> void
 	for id: StringName in PARK_THINGS:
 		for word in String(_park_thing(id).get("name", "")).to_lower().split(" "):
 			words[word] = true
-	assert_eq(words.keys().filter(func(word: String) -> bool: return not ["tennis", "courts", "shelter", "the", "horse", "tamers", "bike", "oval", "lake", "cabin",
+	assert_eq(words.keys().filter(func(word: String) -> bool: return not ["tennis", "courts", "shelter", "the", "horse", "tamers", "bike", "oval", "welcome", "statues",
 		"swimming", "pool", "children's", "bath", "house", "sand", "volleyball", "court", "parking", "dog", "park", "entry", "garden", "playground"].has(word)), [], "words that are no plain word for a thing")
 
 func test_driving_north_on_stanton_avenue_and_lake_drive_the_things_come_in_their_order_each_on_its_side() -> void:
@@ -1551,8 +1562,6 @@ func test_driving_north_on_stanton_avenue_and_lake_drive_the_things_come_in_thei
 		takes.call(LAKE_COMES, beside[0])
 		assert_eq(beside[2], -1, "Lake Carnegie is west of Lake Drive")
 		assert_lte(beside[1], BY_THE_ROAD_M, "metres from Lake Carnegie to Lake Drive")
-		if not _park_thing(&"lake_cabin").is_empty():
-			assert_lt(_beside(drive, _footprint_of(_park_thing(&"lake_cabin")))[0], beside[0], "the cabin is at the south end of the lake")
 	assert_eq(first.keys().size(), 7, "the seven things of the owner's drive")
 	for comes in range(1, 7):
 		assert_lt(last.get(comes, INF), first.get(comes + 1, -INF), "metres along the drive: all of %d comes before any of %d" % [comes, comes + 1])
@@ -1586,8 +1595,6 @@ func test_a_thing_of_the_park_stands_by_its_row() -> void:
 		assert_eq(row, PARK_ROWS.get(id, &"hand"), "what %s is placed by" % id)
 		if PARK_ROWS.has(id) and _built.ref.has(PARK_ROWS[id]):
 			assert_lte(thing["real"].distance_to(_built.ref.real(PARK_ROWS[id])), CHILDRENS_POOL_ROW_REAL_M if id == &"childrens_pool" else PARK_ROW_REAL_M, "real metres from %s to %s" % [id, PARK_ROWS[id]])
-	var cabin := _park_thing(&"lake_cabin")
-	assert_string_contains(cabin.get("source", ""), "city:highland-park-lake-cabin")
 	for id: StringName in PARK_PLACES:
 		var thing := _park_thing(id)
 		if thing.is_empty():
@@ -1612,7 +1619,8 @@ func test_what_the_park_is_laid_out_with_is_in_it_and_touches_nothing() -> void:
 	for id: StringName in outlines:
 		var outline: PackedVector2Array = outlines[id]
 		for p in outline:
-			assert_true(MapGeo.point_in_polygon(p, park) or MapGeo.distance_to_polyline(p, park) <= OUT_OF_PARK_M, "%s is in the park or within 10 m of it" % id)
+			var out_m := ENTRANCE_M if AT_THE_ENTRANCE.has(id) else OUT_OF_PARK_M
+			assert_true(MapGeo.point_in_polygon(p, park) or MapGeo.distance_to_polyline(p, park) <= out_m, "%s is in the park or within %.0f m of it" % [id, out_m])
 		for other: StringName in [&"highland_park_reservoir", &"zoo"]:
 			assert_true(Geometry2D.intersect_polygons(outline, _built.grounds_game[other]).is_empty(), "%s is not in the %s" % [id, other])
 		for other: StringName in outlines:

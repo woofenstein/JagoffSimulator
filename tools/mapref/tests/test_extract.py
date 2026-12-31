@@ -785,13 +785,13 @@ class FurtherPiecesTest(unittest.TestCase):
         self.assertNotIn("more", item)
 
 
-# What the table held before round 2's rows were added: how many rows, and the SHA-256 of them without "more". Four bridges of
-# points.json go by their street since round 4, here and below.
+# What the table held before round 2's rows were added: how many rows, and the SHA-256 of them without "more". Six bridges of
+# points.json go by their street or an older name since rounds 4 and 5, here and below.
 ROUND_1_ROWS = {
     "neighborhoods.json": (90, "a240fd0e4439c0d10e3710d4903f1c83bd28c9bea138722a6de13adc706c1b73"),
     "municipalities.json": (53, "a3958e5f5996b72d2a3457e04b8620e65f680a0e9b33138d7933e2b350492d87"),
     "landmarks.json": (5, "1bfa0f5ab4996ca83b3b92c9f8d992c90228fa42820c37bb3c4ab93340274a6e"),
-    "points.json": (22, "0d2b938684023be2d2846ee38cca5ee05d1160eccc4887a06ca6e47f4bb07325"),
+    "points.json": (22, "46f63fb5df3d3e764ff9ba3d3569667b412aefd7ad42ae08c85b201e1391b2ca"),
     "roads.json": (91, "305869c7edf8c242088071368fae87a479a682917befbed11605f45c1ce917f1"),
     "water.json": (3, "3c01326cecc4c517d09542c379cc33c1038f87d9fa5b499b810d34ab8d33ab6b"),
 }
@@ -801,7 +801,7 @@ ROWS_BEFORE_THE_SIDE_STREETS = {
     "neighborhoods.json": (90, "39d815feb63e6019267498ca84b7fc2d3e2dcb343ff7015ac2d83b496eeff179"),
     "municipalities.json": (53, "590520cd69c8f63a393fd9da62078441a1fc5de96776e0f273ae493820b3b4e8"),
     "landmarks.json": (9, "d15409d8975cc3a71c71d4c26be0df0d81eee586f212e5d378dc5b5d08cb6858"),
-    "points.json": (27, "22578ce79b3d4c0969f00f1fce50200900573268144ebedf13dd9c218e5a250c"),
+    "points.json": (27, "53e7edd4fb7cd8288ee423adbe77ee3298ac7ad944e8ffb34c26a25ab947a3bc"),
     "roads.json": (108, "2d3dd3681d3c621a2fb5c738a3bf4ebf03b3ca7066590a5112ceb43053be0ce5"),
     "water.json": (3, "3c01326cecc4c517d09542c379cc33c1038f87d9fa5b499b810d34ab8d33ab6b"),
     "lanes.json": (5, "f8f65b323ff73ccb1aca789dec20f6144e4d06947516ff6dcfd7900b4301f246"),
@@ -1170,7 +1170,7 @@ class HighlandParkTest(unittest.TestCase):
 
     def test_each_row_is_a_plain_word_a_place_and_an_outline_inside_highland_park(self):
         park = by_id("landmarks.json")["lm:highland-park"]["outline"]
-        words = {"Lake Carnegie", "tennis court", "volleyball court", "swimming pool", "children's pool", "pool building", "cabin", "shelter"}
+        words = {"Lake Carnegie", "tennis court", "volleyball court", "swimming pool", "children's pool", "pool building", "shelter"}
         for row in self.rows:
             self.assertEqual(list(row), ["id", "name", "centroid", "outline"], row["id"])
             self.assertIn(row["name"], words, row["id"])
@@ -1383,12 +1383,13 @@ class TableTest(unittest.TestCase):
         self.assertEqual(sum(1 for point in points if point["kind"] == "incline"), 2)
         self.assertEqual(len({point["id"] for point in points}), len(points))
 
-    def test_the_bridges_that_go_by_their_street_have_its_name(self):
-        streets = {"wd:Q7351643": "Sixth Street Bridge", "wd:Q4761451": "Seventh Street Bridge",
-                   "wd:Q7279183": "Ninth Street Bridge", "wd:Q4552241": "16th Street Bridge"}
-        self.assertEqual({"wd:" + entry["wd"]: entry["name"] for entry in self.listed["crossings"] if "goes_by" in entry}, streets)
+    def test_the_bridges_that_go_by_their_street_or_an_older_name_have_it(self):
+        names = {"wd:Q7351643": "Sixth Street Bridge", "wd:Q4761451": "Seventh Street Bridge",
+                 "wd:Q7279183": "Ninth Street Bridge", "wd:Q4552241": "16th Street Bridge",
+                 "wd:Q7450061": "62nd Street Bridge", "wd:Q5890508": "Homestead High Level Bridge"}
+        self.assertEqual({"wd:" + entry["wd"]: entry["name"] for entry in self.listed["crossings"] if "goes_by" in entry}, names)
         points = by_id("points.json")
-        self.assertEqual({id: points[id]["name"] for id in streets}, streets)
+        self.assertEqual({id: points[id]["name"] for id in names}, names)
 
     def test_every_crossing_is_on_the_road_listed_for_it(self):
         points = by_id("points.json")

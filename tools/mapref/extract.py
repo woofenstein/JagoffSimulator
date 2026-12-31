@@ -5,7 +5,7 @@
 Reads the twelve downloads listed in SOURCES.md and road_list.json, and writes the small table of
 real positions and heights that the map is placed from. Every name in the table is the source's
 own, but for those of pins.json, which are written out in full words, of outlines.json, which are plain words, and of the
-bridges of points.json that go by their street; places.json has none. Coordinates are written as
+bridges of points.json that go by their street or an older name; places.json has none. Coordinates are written as
 [lat, lon]; inside this file points are (lon, lat), as geom and shapefile have them.
 """
 import argparse

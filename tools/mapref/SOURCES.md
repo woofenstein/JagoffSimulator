@@ -94,3 +94,8 @@ Carnegie from the Census area-water file, listed under `lakes`.
 The aerial photo is in the public domain. Nothing is taken from it by a program and nothing of it is in the game:
 the layout is looked at beside it. It lies about 20 m west of the corners given for it, measured at the tennis
 courts and the pools against the city's outlines.
+
+## The long mill building in Hazelwood
+
+No file has its place. The spot in `landmarks.json` was read by hand on 2026-12-31 off a public location map, against two
+crossings of streets. The two differ by some 60 m, so it is good to that. Nothing of the location map is in the table or in the game.
