@@ -2578,7 +2578,9 @@ func test_between_two_joins_a_side_street_changes_slope_only_40_m_from_them_is_n
 
 ## Asserts of these streets of the layer that they keep their slope from one join to the next, or change it only 40 m
 ## from a join and from each other, that they are no steeper than `most` gives for each, and that they keep near the
-## ground. Gives what there is, as {blocks, with_changes, steepest, farthest}.
+## ground. How steep a street is and how far from the ground are measured by the check of the layer, with
+## MapStreetChecks.steepest() and off_the_ground(): the blocks are walked here only for where they change slope.
+## Gives what there is, as {blocks, with_changes, steepest, farthest}.
 func _slopes(which: Array[int], joins_of: Array[Array], most_of: Callable) -> Dictionary:
 	var steep := PackedStringArray()
 	var near := PackedStringArray()
@@ -2590,6 +2592,14 @@ func _slopes(which: Array[int], joins_of: Array[Array], most_of: Callable) -> Di
 	for i in which:
 		var street := _built.streets.streets[i]
 		var most: float = most_of.call(street)
+		var its_steepest := MapStreetChecks.steepest(street)
+		steepest = maxf(steepest, its_steepest["pct"])
+		if its_steepest["pct"] > most + MapStreetChecks.PCT_SLACK:
+			steep.append("%s from %.0f m: %.1f in a hundred" % [street.id, its_steepest["at_m"], its_steepest["pct"]])
+		var off_it := MapStreetChecks.off_the_ground(_built, street)
+		farthest = maxf(farthest, off_it["m"])
+		if off_it["m"] > MapStreets.CUT_M:
+			far.append("%s at %s: %.2f m" % [street.id, off_it["at"].round(), off_it["m"]])
 		var along := PackedFloat32Array([0.0])
 		for k in range(1, street.line.size()):
 			along.append(along[k - 1] + street.line[k - 1].distance_to(street.line[k]))
@@ -2616,19 +2626,8 @@ func _slopes(which: Array[int], joins_of: Array[Array], most_of: Callable) -> Di
 			places.append(Vector2(stops[k], _height_on(street, stops[k])))
 			with_changes += 1 if places.size() > 2 else 0
 			for n in range(1, places.size()):
-				var pct := absf(places[n].y - places[n - 1].y) / (places[n].x - places[n - 1].x) * 100.0
-				steepest = maxf(steepest, pct)
-				if pct > most + 0.01:
-					steep.append("%s from %.0f m: %.1f in a hundred" % [street.id, places[n - 1].x, pct])
 				if places.size() > 2 and places[n].x - places[n - 1].x < MapStreets.KNOT_APART_M - 0.5:
 					near.append("%s at %.0f m and %.0f m" % [street.id, places[n - 1].x, places[n].x])
-			# Every metre from half a metre along: not at the places where the making measures.
-			for step in floori(length):
-				var metres := stops[k - 1] + 0.5 + step
-				var off := absf(_height_on(street, metres) - _built.heights.height_at(MapStreets.place_on(street.line, metres)))
-				farthest = maxf(farthest, off)
-				if off > MapStreets.CUT_M:
-					far.append("%s at %.0f m: %.2f m" % [street.id, metres, off])
 	assert_eq(steep.size(), 0, "stretches too steep: %s" % ", ".join(steep.slice(0, 5)))
 	assert_eq(near.size(), 0, "changes of slope under 40 m from each other or from a join: %s" % ", ".join(near.slice(0, 5)))
 	assert_eq(far.size(), 0, "blocks too far above or below the ground: %s" % ", ".join(far.slice(0, 5)))
@@ -3659,6 +3658,34 @@ func test_the_check_of_the_layer_finds_a_street_that_is_too_steep_or_far_from_th
 	# Its joins are not level then, and each has a key of its own, though two may be with one street.
 	assert_gt(found.keys().filter(func(key: String) -> bool: return key.contains(" + ")).size(), 1)
 	assert_eq(MapStreetChecks.slope_limit(street), 25.0)
+
+## The heights of a line that rises by `slope` all the way from `first`.
+func _rising(line: PackedVector2Array, first: float, slope: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array([first])
+	for k in range(1, line.size()):
+		out.append(out[k - 1] + slope * line[k - 1].distance_to(line[k]))
+	return out
+
+func test_the_check_of_the_layer_holds_each_kind_to_its_own_slope() -> void:
+	if not _has_layer():
+		return
+	# A drive of a park, which has a name, may rise 35; a path 15; a flight of steps 100 from its foot to its head.
+	# Each is made a little steeper than a kind that may rise more could be, and then steeper than it may be itself.
+	var streets := _built.streets.streets
+	var flight: MapStreets.Street = streets.filter(func(street: MapStreets.Street) -> bool: return street.kind == &"steps")[0]
+	for case: Array in [[streets[_later(&"local")[0]], 0.30, 0.50, 35], [streets[_later(&"path")[0]], 0.12, 0.30, 15], [flight, 0.90, 1.20, 100]]:
+		var street: MapStreets.Street = case[0]
+		assert_eq(MapStreetChecks.slope_limit(street), float(case[3]), String(street.id))
+		assert_does_not_have(_found_with(street, street.line, _rising(street.line, street.heights[0], case[1])), "%s steep" % street.id)
+		var found := _found_with(street, street.line, _rising(street.line, street.heights[0], case[2]))
+		assert_string_contains(found.get("%s steep" % street.id, ""), "rises %.1f in a hundred from 0 m along it, and may rise %d" % [case[2] * 100.0, case[3]])
+	# A flight is judged from its foot to its head: one with a landing and a steeper run is no steeper for it.
+	if flight.line.size() > 2:
+		var uneven := _rising(flight.line, flight.heights[0], 0.9)
+		var head := uneven[uneven.size() - 1]
+		uneven[1] = uneven[0]
+		assert_does_not_have(_found_with(flight, flight.line, uneven), "%s steep" % flight.id, "the head is at %.1f m still" % head)
+	assert_eq(_found_in_the_layer(), [], "the layer is as it was")
 
 func test_the_check_of_the_layer_finds_a_street_by_a_parkway_in_the_water_or_in_a_ground() -> void:
 	if not _has_layer():
