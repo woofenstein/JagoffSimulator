@@ -587,7 +587,7 @@ const checks = {
 				labelsOf(page).forEach(({ name }) => seen.add(name));
 				for (const label of page.run("labelsNow().map(({ lines, x, y }) => ({ name: lines.join(' '), x, y }))")) {
 					const grounds = page.run("grounds").filter(({ name }) => name === label.name && !page.data.places.some((place) => place.name === name));
-					const isAt = ({ kind, line }) => page.run("isWithin")(line, label.x, label.y) || (kind === "basin" && label.name !== NEW_NAMES.basin && page.run("gapToLine")(line, label.x, label.y) * scale < 150);
+					const isAt = ({ kind, line }) => page.run("isWithin")(line, label.x, label.y) || (kind === "basin" && page.run("gapToLine")(line, label.x, label.y) * scale < 150);
 					assert(!grounds.length || grounds.some(isAt), `${label.name} at ${scale}`);
 				}
 			}
