@@ -12,12 +12,10 @@ const READ_SECONDS := 2.0
 
 var _laid: BuiltMap    # the real map with its side streets laid anew
 var _read: BuiltMap    # the same with them read from the file
-var _bare: BuiltMap    # and without them
 
 func before_all() -> void:
 	_laid = MapBuild.build(DIR, true, true, true)
 	_read = MapBuild.build(DIR, true, true)
-	_bare = MapBuild.build(DIR)
 
 func after_all() -> void:
 	_remove(COPY)
@@ -195,8 +193,8 @@ func test_the_real_maps_file_holds_the_layer_that_laying_it_anew_gives_and_in_no
 		fail_test("the map has no side streets: %s" % ", ".join(_laid.data.errors.slice(0, 3)))
 		return
 	_assert_same_layer(_laid.streets, _read.streets)
-	gut.p("the layer took %.1f s to lay; the map takes %.1f s without it and %.1f s with it read" % [
-		_laid.streets_seconds, _bare.build_seconds, _read.build_seconds])
+	gut.p("the layer took %.1f s to lay; the map takes %.1f s to build with it laid and %.1f s with it read" % [
+		_laid.streets_seconds, _laid.build_seconds, _read.build_seconds])
 	assert_lt(_laid.streets_seconds, LAYER_SECONDS)
 
 func test_the_real_maps_file_is_read_in_under_two_seconds() -> void:
@@ -219,8 +217,9 @@ func test_one_changed_point_of_a_road_puts_the_file_out_of_date_and_the_map_then
 	var without := MapBuild.build(_copy({"streets.json": func(_text: String) -> String: return ""}), false, true)
 	assert_null(without.streets)
 	assert_string_contains(without.streets_fault, "streets.json is missing: run tools/map.sh lay")
-	assert_null(MapBuild.build(COPY, false).streets, "a map built without them has none")
-	assert_eq(MapBuild.build(COPY, false).streets_fault, "", "and nothing is wrong with that")
+	var unasked := MapBuild.build(COPY, false)
+	assert_null(unasked.streets, "a map built without them has none")
+	assert_eq(unasked.streets_fault, "", "and nothing is wrong with that")
 
 func test_the_file_is_out_of_date_only_when_something_the_laying_reads_has_changed() -> void:
 	assert_true(_is_fresh(_copy()))

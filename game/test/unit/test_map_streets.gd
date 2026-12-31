@@ -3633,7 +3633,92 @@ func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception
 		assert_ne(result["state"], "fail", "%s: %s" % [result["id"], ", ".join(result["entries"].slice(0, 4))])
 	assert_has(states, &"local_streets")
 	var later := states.keys().filter(func(id: StringName) -> bool: return states[id] == "later")
-	assert_eq(later, [&"roads_apart", &"bends", &"landmarks_each"], "round 3 leaves no check for later but the three that round 4 brought")
+	assert_eq(later, [&"roads_apart", &"bends", &"landmarks_each", &"side_streets"], "round 3 leaves no check for later but the four that round 4 brought")
+
+## What the check of the layer's own rules finds on the real map, as [key, text] each.
+func _found_in_the_layer() -> Array:
+	var found := MapFindings.new(_built)
+	MapStreetChecks.side_streets(found)
+	return found.list.map(func(entry: Dictionary) -> Array: return [entry["key"], entry["text"]])
+
+func test_the_check_of_the_layer_finds_nothing_on_the_real_map_and_is_made_from_round_4() -> void:
+	if not _has_layer():
+		return
+	assert_eq(_found_in_the_layer(), [])
+	for result in MapChecks.run(_built, 4):
+		if result["id"] == &"side_streets":
+			assert_eq(result["state"], "pass")
+			assert_string_ends_with(result["message"], "(%d streets and %d joins)" % [_built.streets.streets.size(), _built.streets.joins.size()])
+	assert_eq(MapChecks.first_round(&"side_streets"), 4)
+
+func test_the_check_of_the_layer_finds_a_street_under_the_roads_by_the_water_an_uneven_join_and_an_id_that_two_have() -> void:
+	if not _has_layer():
+		return
+	# Each of these is done to the layer as a hand could do it to the file, and undone.
+	var river := MapRiverside.of(_built)
+	var by_water: MapStreets.Street = null
+	for street in _side.streets:
+		if street.kind == &"local" and river.is_by_water(street.line) and by_water == null:
+			by_water = street
+	assert_not_null(by_water, "a street by the water")
+	if by_water == null:
+		return
+	var lowest: float = river.lowest_road_by(by_water.line)
+	var heights := by_water.heights.duplicate()
+	for k in heights.size():
+		by_water.heights[k] = lowest - 2.0
+	var found := _found_in_the_layer()
+	by_water.heights = heights
+	var keys := found.map(func(entry: Array) -> String: return entry[0])
+	assert_has(keys, String(by_water.id), "the street that was put 2 m under the lowest road by the water")
+	for entry: Array in found:
+		if entry[0] == String(by_water.id):
+			assert_string_contains(entry[1], "lies 2.00 m lower than the lowest road by the water there, which is at %.2f m" % lowest)
+		else:
+			assert_string_contains(entry[0], "%s + " % by_water.id if String(entry[0]).begins_with(String(by_water.id)) else " + %s" % by_water.id)
+			assert_string_contains(entry[1], "where they join")
+	assert_gt(found.size(), 1, "and its joins are not level now")
+	# One end of a street a metre up: its join there is not level.
+	var join: MapStreets.Join = _side.joins.filter(func(one: MapStreets.Join) -> bool: return one.street_m < 0.01)[0]
+	var street := _side.streets[join.street]
+	street.heights[0] += 1.0
+	found = _found_in_the_layer()
+	street.heights[0] -= 1.0
+	assert_gt(found.size(), 0)
+	for entry: Array in found:
+		assert_string_contains(entry[0], String(street.id))
+		assert_string_contains(entry[1], "where they join")
+	# Two streets with one id.
+	var id := _side.streets[1].id
+	_side.streets[1].id = _side.streets[0].id
+	found = _found_in_the_layer()
+	_side.streets[1].id = id
+	assert_eq(found.filter(func(entry: Array) -> bool: return String(entry[1]).ends_with("is the id of more than one street")).size(), 1)
+	# A join with a road that the map does not have, and one at a place beyond the end of its street.
+	var road := join.with_road
+	var with_street := join.with_street
+	join.with_road = &"no_such_road"
+	join.with_street = -1
+	found = _found_in_the_layer()
+	join.with_road = road
+	join.with_street = with_street
+	assert_eq(found.size(), 1)
+	assert_string_contains(found[0][1] if found.size() == 1 else "", "a join is of a street or a road that the map does not have")
+	var at := join.street_m
+	join.street_m = MapGeo.polyline_length(street.line) + 50.0
+	found = _found_in_the_layer()
+	join.street_m = at
+	assert_eq(found.size(), 1)
+	assert_string_contains(found[0][1] if found.size() == 1 else "", "at a place that is not on both")
+	assert_eq(_found_in_the_layer(), [], "the layer is as it was")
+
+func test_the_check_of_the_layer_says_why_the_map_has_no_side_streets() -> void:
+	var without := BuiltMap.new()
+	without.streets_fault = MapStreetFile.OUT_OF_DATE
+	var found := MapFindings.new(without)
+	MapStreetChecks.side_streets(found)
+	assert_false(found.was_made)
+	assert_eq(found.list.map(func(entry: Dictionary) -> String: return entry["text"]), ["the side streets are out of date: run tools/map.sh lay"])
 
 # How long the layer takes to lay is tested where it is laid: test_map_street_file.gd. Here it is read from its file.
 

@@ -14,8 +14,8 @@ writers=(test_map_build test_map_data test_map_drawing test_map_street_file test
 # Roughly how many seconds each slow script takes, used by --jobs to share the scripts out,
 # longest first. A script that is not listed still runs, and counts as unlisted_seconds.
 declare -A seconds=(
-	[test_vehicle_impacts]=96 [test_map_checks]=79 [test_map_warp]=71 [test_map_streets]=140
-	[test_map_roads]=62 [test_map_street_file]=58 [test_map_round2]=32 [test_main_scene]=29 [test_pedestrian]=25
+	[test_vehicle_impacts]=96 [test_map_checks]=79 [test_map_warp]=71 [test_map_streets]=170
+	[test_map_roads]=62 [test_map_street_file]=50 [test_map_round2]=32 [test_main_scene]=29 [test_pedestrian]=25
 	[test_knockdown]=23 [test_map_round1]=23 [test_raycast_car]=22 [test_map_heights]=22
 	[test_bike]=22
 	[test_vehicle_entry]=10 [test_player_on_foot]=9 [test_map_grades]=9 [test_map_drawing]=9
@@ -121,7 +121,7 @@ total_of() {
 run_in_parts() {
 	local dirs=() names=() loads=() counts=()
 	local dir script name weight i lightest first status failed=0
-	local log ran tests asserts why others
+	local log ran tests asserts why others took
 	local all_scripts=0 all_tests=0 all_asserts=0
 
 	# The same dirs GUT would take from its config, so that no script is left out.
@@ -212,7 +212,9 @@ run_in_parts() {
 		fi
 		# The other counts GUT gives only when there are some.
 		others="$(sed -nE '/^Totals/,$ s/^(Errors|Warnings|Deprecated|Risky\/Pending|Orphans) +([0-9]+)\r?$/, \2 \1/p' "$log" | tr -d '\n')"
-		echo "part $((i + 1)) of $jobs: $([ "$status" -eq 0 ] && echo passed || echo FAILED): ${ran:-no} scripts of ${counts[i]}, ${tests:-no} tests, ${asserts:-no} asserts$others"
+		# How long its tests ran, so that the seconds above can be kept true.
+		took="$(sed -nE '/^Totals/,$ s/^Time +([0-9]+)(\.[0-9]+)?s\r?$/, \1 s/p' "$log" | tail -n 1)"
+		echo "part $((i + 1)) of $jobs: $([ "$status" -eq 0 ] && echo passed || echo FAILED): ${ran:-no} scripts of ${counts[i]}, ${tests:-no} tests, ${asserts:-no} asserts$others$took"
 		all_scripts=$((all_scripts + ${ran:-0}))
 		all_tests=$((all_tests + ${tests:-0}))
 		all_asserts=$((all_asserts + ${asserts:-0}))

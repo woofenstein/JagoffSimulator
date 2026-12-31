@@ -6,7 +6,7 @@ const SMALL := "res://test/fixtures/map_small"
 const LIVE: Array[StringName] = [&"well_formed", &"places_present", &"links_present", &"reachable", &"slopes", &"targets", &"reach",
 	&"river_floor", &"bearings", &"touching", &"no_folds", &"room", &"crossings", &"build_time", &"dry", &"landmarks_dry"]
 ## Live from round 3, and the last three from round 4.
-const LATER: Array[StringName] = [&"local_streets", &"roads_apart", &"bends", &"landmarks_each"]
+const LATER: Array[StringName] = [&"local_streets", &"roads_apart", &"bends", &"landmarks_each", &"side_streets"]
 
 var _small: BuiltMap    # as it is, with heights
 var _files: Dictionary    # the map file, to be changed
@@ -117,9 +117,9 @@ func test_rounds_1_and_2_report_local_streets_as_later() -> void:
 		assert_eq(result["state"], "later")
 		assert_string_ends_with(result["message"], "from round 3")
 
-func test_the_rounds_before_4_report_its_three_checks_as_later() -> void:
+func test_the_rounds_before_4_report_its_four_checks_as_later() -> void:
 	for round_number: int in [1, 2, 3]:
-		for check: StringName in [&"roads_apart", &"bends", &"landmarks_each"]:
+		for check: StringName in [&"roads_apart", &"bends", &"landmarks_each", &"side_streets"]:
 			var result := _result(_small, check, round_number)
 			assert_eq(result["state"], "later")
 			assert_string_ends_with(result["message"], "from round 4")
@@ -146,7 +146,7 @@ func test_a_map_with_areas_and_no_roads_yet_can_be_checked() -> void:
 				_assert_fails(result, [["downtown_centre", "no road is within 150 m"]])
 			&"targets":
 				_assert_fails(result, [[HIGHLAND, "no such road is within 150 m"]])
-			&"local_streets", &"roads_apart", &"bends", &"landmarks_each":
+			&"local_streets", &"roads_apart", &"bends", &"landmarks_each", &"side_streets":
 				assert_eq(result["state"], "later")
 			_:
 				_assert_passes(result)
@@ -1377,9 +1377,14 @@ func test_a_map_built_without_its_side_streets_fails_in_plain_words_and_blames_n
 	_except("local_streets", "the_hill", "made up", 0.5)
 	var built := _built()
 	var results := MapChecks.run(built, 3)
-	assert_eq(results[-4]["id"], &"local_streets")
-	_assert_fails(results[-4], [["side streets", "the map was built without its side streets"]])
+	assert_eq(results[-5]["id"], &"local_streets")
+	_assert_fails(results[-5], [["side streets", "the map was built without its side streets"]])
 	_assert_passes(results[0])
+	# The check of the layer itself says the same from round 4, or what is wrong with the layer's file.
+	assert_eq(MapChecks.run(built, 4)[-1]["id"], &"side_streets")
+	_assert_fails(MapChecks.run(built, 4)[-1], [["side streets", "the map was built without its side streets"]])
+	built.streets_fault = MapStreetFile.OUT_OF_DATE
+	_assert_fails(MapChecks.run(built, 4)[-1], [["side streets", "the side streets are out of date: run tools/map.sh lay"]])
 
 func test_an_exception_for_thin_streets_is_not_blamed_before_round_3() -> void:
 	_except("local_streets", "the_hill", "made up", 0.5)
