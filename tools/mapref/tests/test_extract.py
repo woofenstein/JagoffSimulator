@@ -686,6 +686,34 @@ class PlacesTest(unittest.TestCase):
             self.places([("Q1", "skyscraper", at(1500, 500))], self.TOWER)
 
 
+class PointsTest(unittest.TestCase):
+    """The rows of points.json from a made-up file of crossings."""
+
+    LINES = {"road:first-st": line((0, 0), (1000, 0))}
+    BRIDGE = {"wd": "Q1", "name": "Some Person Bridge", "road": "first-st"}
+    RENAMED = {**BRIDGE, "name": "First Street Bridge", "goes_by": "It goes by its street."}
+
+    def points(self, spot, *listed):
+        with tempfile.TemporaryDirectory() as downloads:
+            os.mkdir(os.path.join(downloads, "wikidata"))
+            row = {"item": "http://www.wikidata.org/entity/Q1", "itemLabel": "Some Person Bridge", "kindLabel": "bridge",
+                   "coord": f"Point({spot[0]} {spot[1]})"}
+            with open(os.path.join(downloads, "wikidata", "wikidata_crossings.json"), "w", encoding="utf-8") as f:
+                json.dump({"results": {"bindings": [{key: {"value": value} for key, value in row.items()}]}}, f)
+            return extract.points(downloads, list(listed), self.LINES)
+
+    def test_a_crossing_goes_by_its_official_name_and_another_name_fails(self):
+        self.assertEqual(self.points(at(500, 0), self.BRIDGE)[0]["name"], "Some Person Bridge")
+        with self.assertRaisesRegex(ValueError, "Q1 is .* in Wikidata, not 'First Street Bridge'"):
+            self.points(at(500, 0), {**self.BRIDGE, "name": "First Street Bridge"})
+
+    def test_one_that_goes_by_another_name_is_found_by_its_id_and_stands_where_it_did(self):
+        named, renamed = (self.points(at(500, 0), entry)[0] for entry in (self.BRIDGE, self.RENAMED))
+        self.assertEqual(renamed, {**named, "name": "First Street Bridge"})
+        with self.assertRaisesRegex(ValueError, "First Street Bridge is .* m from road:first-st"):
+            self.points(at(500, 900), self.RENAMED)
+
+
 class CityThingsTest(unittest.TestCase):
     """The rows of outlines.json that come from a made-up file of the city's."""
 
@@ -757,12 +785,13 @@ class FurtherPiecesTest(unittest.TestCase):
         self.assertNotIn("more", item)
 
 
-# What the table held before round 2's rows were added: how many rows, and the SHA-256 of them without "more".
+# What the table held before round 2's rows were added: how many rows, and the SHA-256 of them without "more". Four bridges of
+# points.json go by their street since round 4, here and below.
 ROUND_1_ROWS = {
     "neighborhoods.json": (90, "a240fd0e4439c0d10e3710d4903f1c83bd28c9bea138722a6de13adc706c1b73"),
     "municipalities.json": (53, "a3958e5f5996b72d2a3457e04b8620e65f680a0e9b33138d7933e2b350492d87"),
     "landmarks.json": (5, "1bfa0f5ab4996ca83b3b92c9f8d992c90228fa42820c37bb3c4ab93340274a6e"),
-    "points.json": (22, "6aa7b918fa4675b93b7b537366537cd921695cc5a401400e592ba1541aff17e9"),
+    "points.json": (22, "0d2b938684023be2d2846ee38cca5ee05d1160eccc4887a06ca6e47f4bb07325"),
     "roads.json": (91, "305869c7edf8c242088071368fae87a479a682917befbed11605f45c1ce917f1"),
     "water.json": (3, "3c01326cecc4c517d09542c379cc33c1038f87d9fa5b499b810d34ab8d33ab6b"),
 }
@@ -772,7 +801,7 @@ ROWS_BEFORE_THE_SIDE_STREETS = {
     "neighborhoods.json": (90, "39d815feb63e6019267498ca84b7fc2d3e2dcb343ff7015ac2d83b496eeff179"),
     "municipalities.json": (53, "590520cd69c8f63a393fd9da62078441a1fc5de96776e0f273ae493820b3b4e8"),
     "landmarks.json": (9, "d15409d8975cc3a71c71d4c26be0df0d81eee586f212e5d378dc5b5d08cb6858"),
-    "points.json": (27, "ebea2b5a38f49aec5743b84c615af9e9a87e582be4a5f2dfe7cef59fbe26e7c4"),
+    "points.json": (27, "22578ce79b3d4c0969f00f1fce50200900573268144ebedf13dd9c218e5a250c"),
     "roads.json": (108, "2d3dd3681d3c621a2fb5c738a3bf4ebf03b3ca7066590a5112ceb43053be0ce5"),
     "water.json": (3, "3c01326cecc4c517d09542c379cc33c1038f87d9fa5b499b810d34ab8d33ab6b"),
     "lanes.json": (5, "f8f65b323ff73ccb1aca789dec20f6144e4d06947516ff6dcfd7900b4301f246"),
@@ -1353,6 +1382,13 @@ class TableTest(unittest.TestCase):
             self.assertIn(("bridge", name), kinds)
         self.assertEqual(sum(1 for point in points if point["kind"] == "incline"), 2)
         self.assertEqual(len({point["id"] for point in points}), len(points))
+
+    def test_the_bridges_that_go_by_their_street_have_its_name(self):
+        streets = {"wd:Q7351643": "Sixth Street Bridge", "wd:Q4761451": "Seventh Street Bridge",
+                   "wd:Q7279183": "Ninth Street Bridge", "wd:Q4552241": "16th Street Bridge"}
+        self.assertEqual({"wd:" + entry["wd"]: entry["name"] for entry in self.listed["crossings"] if "goes_by" in entry}, streets)
+        points = by_id("points.json")
+        self.assertEqual({id: points[id]["name"] for id in streets}, streets)
 
     def test_every_crossing_is_on_the_road_listed_for_it(self):
         points = by_id("points.json")

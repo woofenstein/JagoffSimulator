@@ -1,6 +1,6 @@
 {
  "about": [
-  "What extract.py takes from the downloads. Every name here is the source's own spelling.",
+  "What extract.py takes from the downloads. Every name here is the source's own spelling, but for the crossings with 'goes_by'.",
   "roads: 'names' are FULLNAME values of the Census roads file; all their pieces are joined county-wide and 'box' [south, west, north, east] picks the one line that enters it. The box need not hold the road: it is the bounding box of the outlines in 'box_from' (ids of the reference table), chosen because the road runs through them and no other line of its name does. 'kind' is a first guess at the road kind of the design's section 5.3; the map file decides.",
   "roads, 'through': outlines of the reference table that the kept line runs through, in order along it, found by walking the line through the outlines. A test holds the line to them, so a road that comes out cut short or as some other road of its name fails.",
   "roads, 'forks' and 'left_out': any other line of the names that ends within 100 m of the kept one without running alongside it stops the run until it is settled here, with a reason. A point [lat, lon] in 'forks' is where one record runs through a fork of the road: the record is split there so that the way on can join. A point in 'left_out' is an end of a line that is not the road. The points are the ones the stopped run printed.",
@@ -8,7 +8,7 @@
   "roads, 'closed': for a road that is one record closing on itself, with the reason in 'why_closed'. Without it such a line stops the run. Every other line of the name within 100 m of it has to be in 'left_out'.",
   "roads, 'hooked': for a road whose one line comes back beside itself within 400 m of an end, with the reason in 'why_hooked'. Without it such a line stops the run, as it may have a leg that is not the road.",
   "roads, 'brings_no_places': the reason why the boroughs and townships that the road runs through do not come into the table. Its 'through' holds only places that are in the table without it, most often none, and a test holds it to run through no other outline of the table; its box is that of outlines on either side of it.",
-  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road. 'over' is for a bridge that is not over one unbroken stretch of water: 'valley' for none, 'island' for two with an island between.",
+  "crossings: Wikidata items by id; 'name' must equal the item's label and its point must lie within 50 m of the 'road' (a slug above) that carries it. An incline has no road. With 'goes_by', which says why, 'name' is the one that the game uses, the item is known by its id alone, and the table holds that name. 'over' is for a bridge that is not over one unbroken stretch of water: 'valley' for none, 'island' for two with an island between.",
   "municipalities: NAMELSAD values of the Census county-subdivision file, for the suburbs of the parent design's A5. extract.py adds every other one that a listed road passes through (Mount Oliver borough, inside the city, comes in with Brownsville Rd and Arlington Ave) or that holds a listed landmark.",
   "landmarks: FULLNAME values of the Census area-landmark file. One whose id is not to be made from that name, as where the Census shortens it, gives 'name' and 'slug'.",
   "basins: FULLNAME values of reservoirs in the Census area-water file; their rows go into landmarks.json.",
@@ -1017,18 +1017,21 @@
   },
   {
    "wd": "Q7351643",
-   "name": "Roberto Clemente Bridge",
-   "road": "sixth-street-bridge"
+   "name": "Sixth Street Bridge",
+   "road": "sixth-street-bridge",
+   "goes_by": "The street's name: the official one is a modern person's."
   },
   {
    "wd": "Q4761451",
-   "name": "Andy Warhol Bridge",
-   "road": "seventh-street-bridge"
+   "name": "Seventh Street Bridge",
+   "road": "seventh-street-bridge",
+   "goes_by": "The street's name: the official one is a modern person's."
   },
   {
    "wd": "Q7279183",
-   "name": "Rachel Carson Bridge",
-   "road": "ninth-street-bridge"
+   "name": "Ninth Street Bridge",
+   "road": "ninth-street-bridge",
+   "goes_by": "The street's name: the official one is a modern person's."
   },
   {
    "wd": "Q7545513",
@@ -1078,8 +1081,9 @@
   },
   {
    "wd": "Q4552241",
-   "name": "David McCullough Bridge",
-   "road": "sixteenth-street-bridge"
+   "name": "16th Street Bridge",
+   "road": "sixteenth-street-bridge",
+   "goes_by": "The street's name: the official one is a modern person's."
   },
   {
    "wd": "Q7971800",

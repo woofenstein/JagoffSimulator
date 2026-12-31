@@ -4,8 +4,8 @@
 
 Reads the twelve downloads listed in SOURCES.md and road_list.json, and writes the small table of
 real positions and heights that the map is placed from. Every name in the table is the source's
-own, but for those of pins.json, which are written out in full words, and of outlines.json, which are plain words; places.json
-has none. Coordinates are written as
+own, but for those of pins.json, which are written out in full words, of outlines.json, which are plain words, and of the
+bridges of points.json that go by their street; places.json has none. Coordinates are written as
 [lat, lon]; inside this file points are (lon, lat), as geom and shapefile have them.
 """
 import argparse
@@ -926,7 +926,8 @@ def _simplified_between(line: list, stops: list, tolerance_m: float) -> list:
 
 
 def points(downloads: str, crossings: list, lines: dict) -> list:
-    """The listed bridges, tunnels and inclines, each checked against the road said to carry it."""
+    """The listed bridges, tunnels and inclines, each checked against the road said to carry it. One whose entry has
+    "goes_by" has the name of the list, and its official one is not compared: it is known by its id."""
     with open(os.path.join(downloads, "wikidata", "wikidata_crossings.json"), encoding="utf-8") as f:
         rows = json.load(f)["results"]["bindings"]
     found = {}
@@ -941,9 +942,10 @@ def points(downloads: str, crossings: list, lines: dict) -> list:
         if len(rows) != 1:
             raise ValueError(f"{crossing['wd']} ({crossing['name']}): expected one place and kind, "
                              f"found {sorted(rows)}")
-        (name, kind, lon, lat), = rows
-        if name != crossing["name"]:
-            raise ValueError(f"{crossing['wd']} is {name!r} in Wikidata, not {crossing['name']!r}")
+        (official, kind, lon, lat), = rows
+        name = crossing["name"]
+        if name != official and "goes_by" not in crossing:
+            raise ValueError(f"{crossing['wd']} is {official!r} in Wikidata, not {name!r}")
         if crossing["road"]:
             away = _distance_m((lon, lat), lines["road:" + crossing["road"]])
             if away > CROSSING_ON_ROAD_M:
