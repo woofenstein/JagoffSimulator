@@ -3781,12 +3781,17 @@ func test_laying_after_a_change_to_one_area_leaves_the_ids_of_what_lies_as_it_la
 	var hill_after := after.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == &"the_hill").size()
 	gut.p("the Hill had %d streets and has %d; streets that lie as they lay: %s" % [hill_before, hill_after, kept])
 	assert_ne(hill_before, hill_after, "the Hill has another number of streets, so a count would have gone on differently")
-	# Highland Park is laid after the Hill and from its streets, so it is laid anew. The other two are not touched, but
-	# for one street of Downtown that comes out otherwise.
+	# Highland Park is laid after the Hill and from its streets: none of its lines is as it was. The other two are
+	# not touched, but that one street of Downtown has a point fewer, where a street of the Hill joined it and none
+	# does now. Its ends and its length are the same, so its middle is, and it has the id it had.
 	for area: StringName in [&"downtown", &"southview"]:
-		var there := before.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == area).size()
-		assert_gt(there, 8, "%s has streets" % area)
-		assert_gte(kept.get(area, 0), there - 1, "the streets of %s lie as they lay, and have the ids they had" % area)
+		var ids_before := before.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == area).map(
+			func(street: MapStreets.Street) -> StringName: return street.id)
+		var ids_after := after.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == area).map(
+			func(street: MapStreets.Street) -> StringName: return street.id)
+		assert_gt(ids_before.size(), 8, "%s has streets" % area)
+		assert_gte(kept.get(area, 0), ids_before.size() - 1, "the streets of %s lie as they lay" % area)
+		assert_eq(ids_after, ids_before, "and every street of %s has the id it had" % area)
 
 func test_every_id_of_the_real_map_is_a_pins_or_says_where_its_line_lies_and_no_two_are_the_same() -> void:
 	if not _has_layer():
