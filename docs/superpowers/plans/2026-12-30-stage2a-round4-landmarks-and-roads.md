@@ -61,15 +61,17 @@
 
 ### Task 2: Note 3, Route 28 up the Allegheny
 
-**Facts, from a trial on a copy in memory.** The row reaches the county line. Carried on past Tarentum to [40.602449, -79.766874] it is 4.5 km longer in the game. Measured drives from Downtown: Hulton Bridge 253 s, Harmar 285 s, Frazer (the exit at [40.5663, -79.7980]) 310 s, Tarentum 358 s. Steepest 8.0 %, its cap. No part is in water. Tightest bend 67.6 m at (3562, -1691). Two findings: a cut of 11.0 m at (5211, -4034), where 10 m is allowed, and 7,467 m from the Point, where 7,000 is allowed.
+**Facts, from a trial on a copy in memory.** The row reaches the county line. Carried on past Tarentum to [40.602449, -79.766874] it is 4.5 km longer in the game. Measured drives from Downtown: Hulton Bridge 253 s, Springdale 285 s, Frazer (the exit at [40.5663, -79.7980]) 310 s, Tarentum 358 s. Steepest 8.0 %, its cap. No part is in water. Tightest bend 67.6 m at (3562, -1691). Two findings: a cut of 11.0 m at (5211, -4034), where 10 m is allowed, and 7,467 m from the Point, where 7,000 is allowed.
 
 **The trap.** `MapHeights` hangs its 20 m grid on the north-west corner of the map's box. The longer road moves that corner 353 m north, which is not a whole number of cells, and every height on the map shifts with it: 0.21 m on average, 10 m at most. Side streets and park paths would move all over the city.
 
 - [ ] **Step 1, the grid stays put:** the grid's corner is today's (-6359.755, -4722.686) less a whole number of cells. Test: a map whose box is made larger to the north and west has the same height at every old node. This lands before the road is touched, with the layer unchanged to the last digit.
-- [ ] **Step 2, tests first:** the road runs unbroken from Downtown to anchor `route_28_north_end`; a listed drive `downtown_centre > route_28_north_end`, 240 to 360 s; the road's end is a join with a street that leads round and back to it, and so is the exit at Harmar.
+- [ ] **Step 2, tests first:** the road runs unbroken from Downtown to anchor `route_28_north_end`; a listed drive `downtown_centre > route_28_north_end`, 240 to 360 s; the road's end is a join with a street that leads round and back to it, and so is the exit at Springdale.
 - [ ] **Step 3:** carry `route_28` on to Tarentum, the owner's choice (2026-12-30). It ends where West 9th Avenue comes nearest it, about [40.5971, -79.7695], a little short of the trial's end. Its distance from the Point is an entry in `exceptions` (`reach`, limit its own figure); `FARTHEST_M` stays. A height edit for the cut, with its reason.
-- [ ] **Step 4, exits:** at Harmar, Pillow Ave (Census, 1,750 m, from [40.556309, -79.807464], 57 m off the highway, to [40.541055, -79.804178]); at the end, W 9th Ave (Census, 945 m), closed into a loop by hand. Each is an `interchange` join. No new suburb: the land between is wooded hills.
+- [ ] **Step 4, exits:** at Springdale, Pillow Ave (Census, 1,750 m, from [40.556309, -79.807464], 57 m off the highway, to [40.541055, -79.804178]); at the end, W 9th Ave (Census, 945 m), closed into a loop by hand. Each is an `interchange` join. No new suburb: the land between is wooded hills.
 - [ ] **Step 5:** no bend of the new part under 80 m (Task 4's rule). Checks, commit.
+
+(The first exit was called Harmar here until the build showed that it lies in Springdale Township.)
 
 ### Task 3: The Panther Hollow Bridge
 
