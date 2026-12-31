@@ -54,9 +54,9 @@ Drawing: [docs/map/round-03/map.html](map/round-03/map.html). What changed and w
 
 | # | The owner's words | What was changed |
 |---|---|---|
-| 1 | Square V14, near Highland Park, near Jackson Street: Jackson street bends here and runs parallel behind Stanton Avenue to the park | |
-| 2 | Square V14, near Highland Park, near Sheridan Avenue: Use Heberton instead of Sheridan as this road going into the park.  Note it has a large steep grade | |
-| 3 | Square W13, near Aspinwall: Let's extend 28 further so the highway can be driven for longer drives | |
+| 1 | Square V14, near Highland Park, near Jackson Street: Jackson street bends here and runs parallel behind Stanton Avenue to the park | Jackson Street bends north and runs behind Stanton Avenue into the park, and on to Lake Drive. |
+| 2 | Square V14, near Highland Park, near Sheridan Avenue: Use Heberton instead of Sheridan as this road going into the park.  Note it has a large steep grade | Heberton Street in place of Sheridan Avenue. It climbs 20 m, 14.5 % at its steepest, to the east end of Bunkerhill Street. |
+| 3 | Square W13, near Aspinwall: Let's extend 28 further so the highway can be driven for longer drives | Route 28 goes on to Tarentum, 5 min 50 s from Downtown, with an exit in Springdale Township and a way round at the end. |
 
 With the notes, on 2026-12-30, the owner said: "Neighborhoods feel right to me.  City steps use your judgment to create an
 engaging environment. Add the Panther Hollow bridge."
@@ -78,3 +78,8 @@ the jagoff name.  Approve it all." So these are settled:
   Lake Drive to Negley keeps the name Lake Drive. One more way onto the GASP Trail along Carson Street. East Hills, the
   Hot Metal bike span and the Squirrel Hill ramp stay. No I-79 and no Turnpike now.
 - **Places:** the zoo, and Allegheny Center's apartments and museum, stay as drawn.
+
+## Round 4
+
+Drawing: [docs/map/round-04/map.html](map/round-04/map.html). What changed and what is asked:
+[changes.md](map/round-04/changes.md).
