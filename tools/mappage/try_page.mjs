@@ -944,7 +944,7 @@ const checks = {
 		}
 	},
 	"side streets, steps and paths go with their own switches, and so do their names and their lines in the legend": () => {
-		const page = openPage(file, { change: addAll });
+		const page = openPage(file, { change: (data) => { clearMap(data); addAll(data); } });
 		page.look(...besideFirst(page, -300, -450), 1.2);
 		const inks = page.run('({ street: "stroke " + colors[KINDS.street.edge], steps: "dashed " + colors.steps, path: "dashed " + colors.path })');
 		const drawn = () => Object.keys(inks).filter((kind) => drawnNow(page).some(({ words }) => words.startsWith(inks[kind])));
