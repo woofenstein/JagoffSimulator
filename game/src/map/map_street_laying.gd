@@ -907,12 +907,14 @@ func _join_beside(half: Half, other: int, q: Vector2, way: Vector2, own_m: float
 	for step in range(-reach, reach + 1):
 		places.append(clampf(nearest + step * STEP_M, 0.0, _length(other)))
 	for m in join_m[other]:
-		if absf(m - nearest) <= SLANT_ALONG_M and not _is_crowded(_place(other, m)):
+		if absf(m - nearest) <= SLANT_ALONG_M:
 			places.append(m)
 	var tries: Array[Array] = []
 	for m in places:
 		var apart := _to_join(other, m)
 		if (apart > SAME_M and apart < JUNCTION_M + SPARE_M) or (apart > SAME_M and minf(m, _length(other) - m) < FREE_END_M + SPARE_M):
+			continue
+		if apart <= SAME_M and _is_crowded(_place(other, m)):
 			continue
 		tries.append([(_place(other, m) - half.place(maxf(last_m, half.length() - BEND_BACK_M))).normalized().dot(way), m])
 	tries.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])

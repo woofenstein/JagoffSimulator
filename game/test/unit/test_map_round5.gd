@@ -70,6 +70,7 @@ func test_notes_2_and_3_the_statues_stand_in_pairs_one_on_each_side_of_the_road_
 		for id: StringName in pair:
 			var statue := _landmark(id)
 			assert_eq([statue["kind"], statue["name"], statue["footprint_m"], statue["height_m"]], [&"statue", wanted[0], Vector2(3.0, 3.0), wanted[1]], str(id))
+			assert_true(statue["named_first"], "%s is named first: the name of the pair must show at zoom 1.0" % id)
 			var road := _road(wanted[2][0])
 			var from_edge: float = _gap(MapStreets.footprint_of(_built, statue), way) - road["lanes_each_way"] * MapStreets.LANE_M
 			assert_between(from_edge, 0.0, FROM_EDGE_M, "metres from the edge of the road to %s" % id)
