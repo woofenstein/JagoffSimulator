@@ -24,6 +24,7 @@ questions that the 2b design must settle. They are not repeated here.
 | Local and steep streets of the map file | 5.5 km, 28.0 % (Rialto Street), 10 m |
 | Bike trails | 13.6 km, 10.0 %, 13 m |
 | Side streets | 1,342, 267.3 km together, with 3,138 joins between them, the paths and the steps |
+| Blocks | Not counted. The report gives each area's fill instead: the share of its usable ground within 60 m of a street, 0.75 to 1.00 in the city |
 | Park paths | 10.7 km: Frick 4.6, Riverview 2.8, Schenley 2.0, Highland Park 1.4 |
 | City steps | 85 flights, 8 of them real ones |
 | Landmarks | 91, of which 15 are plain stand-ins |

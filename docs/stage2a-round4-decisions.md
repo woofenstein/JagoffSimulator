@@ -103,8 +103,14 @@ The rest of this page is in engineers' language.
 
 What the last review made of the small findings of each task:
 
-- **Dropped as harmless or done:** the check says "6 m" for a limit of 6.09 m; a failed put-back of the street file is
-  untested; a killed process leaves `streets.json.old`; the cost of laying names grows with the size of a ground, within
-  a bound.
+- **Done:** the walk that `meetings` and `meetings_of_both` repeated; a test for the bound of the draw-back; `Walk` and the
+  making of steps in a file of their own; the tread-by-tread check of the new flights; the case of "head first, then foot";
+  the suite's two warnings; names compared by thing and not by name in the page's check; the wording of the plan
+  ("Springdale").
+- **Told to the owner in the list of changes:** the 4.4 m cut at the end of the Boulevard of the Allies.
+- **Dropped as harmless:** the check says "6 m" for a limit of 6.09 m; a failed put-back of the street file is untested; a
+  killed process leaves `streets.json.old`; the cost of laying names grows with the size of a ground, within a bound.
+- **Not traced:** one small finding of Task 5, on where `var made` stands in the code, could not be found again by the last
+  review, and two more of Task 5 were not written down. The review that found them called all three minor.
 - **To 2b:** everything under "What 2b should do first" and "Known, and not mended" in
   [the record for 2b](stage2a-record-for-2b.md).

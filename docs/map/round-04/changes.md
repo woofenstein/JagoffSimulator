@@ -51,7 +51,9 @@ cemeteries. Your approved names are on the map.
   - Friendship: its park, which the city's data puts in Bloomfield (now a school)
 - **Uptown and Garfield** count a landmark just over their line: the Wet Paint Arena and the glassblowers' studio.
 - **Canton Avenue** has its sign, but the street itself is still too flat. It gets its real slope in the 3D stage.
-- **Some parks and cemeteries are drawn only in part,** so that the streets around them could stay.
+- **Seven parks and cemeteries are drawn only in part,** so that the streets around them could stay: McKinley Park, Sheraden
+  Park, Uniondale, Highwood and Saint Peter's cemeteries, the ball field by the zoo, and the hilltop cemetery in Carrick,
+  which is about a third of its size.
 
 ## City steps
 
@@ -84,7 +86,7 @@ To make room, I moved a few things you did not ask about:
 |---|---|
 | Green Tree | 2 min 2 s (was 2 min 4 s) |
 | Millvale | 2 min 10 s |
-| Dormont | 3 min |
+| Dormont | 2 min 59 s |
 | Aspinwall | 3 min 3 s |
 | Homestead | 3 min 8 s |
 | Sharpsburg | 3 min 30 s |
@@ -111,6 +113,8 @@ No need to note these.
 
 **On this map**
 
+- Some names wait until you zoom in, even where the sign shows: in Highland Park the bath house, the lake cabin and the
+  pool's parking.
 - Two streets in Monroeville stop just short of the William Penn Highway.
 - The north of Millvale, and the island in the Ohio by Marshall-Shadeland, are empty.
 - Highland Park has no paths on its river side.
