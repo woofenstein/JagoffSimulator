@@ -4,8 +4,9 @@ extends SceneTree
 ##   fit      finds the city factor that gives the drive to Highland Park its time; changes no file
 ##   report   prints what there is to measure on the map
 ##   draw     writes the page for the owner to look at and mark up, and says what the checks found
+##   lay      lays the side streets anew and writes them to the file that every other command reads them from
 
-const USAGE := "usage: bash tools/map.sh check|fit|report|draw [--dir <map folder, from the top of the repository>] [--round N]
+const USAGE := "usage: bash tools/map.sh check|fit|report|draw|lay [--dir <map folder, from the top of the repository>] [--round N]
        draw also takes [--out <file, from the top of the repository>], and writes docs/map/round-NN/map.html without it"
 
 ## The report marks a pass with less room than this between the two roads.
@@ -29,7 +30,7 @@ func _run(args: PackedStringArray) -> void:
 	var round_number := 1
 	var out := ""
 	var command := args[0] if args.size() > 0 else ""
-	var is_known := command in ["check", "fit", "report", "draw"] and args.size() % 2 == 1
+	var is_known := command in ["check", "fit", "report", "draw", "lay"] and args.size() % 2 == 1
 	for i in range(1, args.size() - 1, 2):
 		if args[i] == "--dir":
 			dir = args[i + 1]
@@ -55,6 +56,8 @@ func _run(args: PackedStringArray) -> void:
 			_report(dir)
 		"draw":
 			_draw(dir, round_number, _from_top("docs/map/round-%02d/map.html" % round_number if out == "" else out))
+		"lay":
+			_lay(dir)
 
 ## A path given from the top of the repository, in full.
 func _from_top(path: String) -> String:
@@ -62,6 +65,8 @@ func _from_top(path: String) -> String:
 
 func _check(dir: String, round_number: int) -> void:
 	var built := MapBuild.build(dir, true, MapChecks.needs_streets(round_number))
+	if not _has_its_streets(built, "FAIL     %-16s" % "side_streets"):
+		return
 	var counts := {}
 	for result in MapChecks.run(built, round_number):
 		counts[result["state"]] = counts.get(result["state"], 0) + 1
@@ -74,6 +79,13 @@ func _check(dir: String, round_number: int) -> void:
 		counts.get("pass", 0), counts.get("fail", 0), counts.get("excepted", 0), counts.get("later", 0), built.build_seconds])
 	_exit_code = 1 if counts.has("fail") else 0
 
+## Whether a map that was built with its side streets has them. Says why not otherwise, after `before`: a command
+## that needs them does not go on without them, or with old ones.
+func _has_its_streets(built: BuiltMap, before: String = "") -> bool:
+	if built.streets_fault != "":
+		print(before + built.streets_fault)
+	return built.streets_fault == ""
+
 ## Whether the map file loaded. Says what is wrong with it otherwise.
 func _is_loaded(data: MapData) -> bool:
 	if not data.errors.is_empty():
@@ -81,6 +93,28 @@ func _is_loaded(data: MapData) -> bool:
 		for error in data.errors:
 			print("  - ", error)
 	return data.errors.is_empty()
+
+# --- lay ---
+
+func _lay(dir: String) -> void:
+	var built := MapBuild.build(dir, true, true, true)
+	if not _is_loaded(built.data):
+		return
+	var path := dir.path_join(MapStreetFile.NAME)
+	if built.streets.made_from == "":
+		print("The side streets were laid but not written: what they are laid from could not all be read.")
+		return
+	var fault := MapStreetFile.save(built.streets, path)
+	if fault != "":
+		print("The side streets were laid but not written: ", fault)
+		return
+	var kinds := {}
+	for street in built.streets.streets:
+		kinds[street.kind] = kinds.get(street.kind, 0) + 1
+	print("Wrote %s, %.2f MB: %d side streets and drives, %d paths, %d flights of steps, %d joins. The map took %.1f s to build and lay." % [
+		path, FileAccess.get_file_as_bytes(path).size() / 1000000.0, kinds.get(&"local", 0), kinds.get(&"path", 0), kinds.get(&"steps", 0),
+		built.streets.joins.size(), built.build_seconds])
+	_exit_code = 0
 
 # --- fit ---
 
@@ -117,7 +151,7 @@ func _fit(dir: String) -> void:
 
 func _report(dir: String) -> void:
 	var built := MapBuild.build(dir, true, true)
-	if not _is_loaded(built.data):
+	if not _is_loaded(built.data) or not _has_its_streets(built):
 		return
 	var roads := built.roads
 	var words := MapFindings.new(built)
@@ -340,7 +374,7 @@ func _depth(deepest: Dictionary) -> String:
 
 func _draw(dir: String, round_number: int, path: String) -> void:
 	var built := MapBuild.build(dir, true, MapChecks.needs_streets(round_number))
-	if not _is_loaded(built.data):
+	if not _is_loaded(built.data) or not _has_its_streets(built):
 		return
 	var results := MapChecks.run(built, round_number)
 	var started := Time.get_ticks_msec()

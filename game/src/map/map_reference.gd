@@ -30,6 +30,19 @@ var _touches: Dictionary = {}       # id -> Array[StringName]
 var _patterns: Dictionary = {}      # id of a place -> {bearing_deg, share, km}
 var _pins: Array[Dictionary] = []   # {id, of, name, kind}; their lines are in _lines
 
+## The table says what was asked of it, so that what is made from it can tell later whether that has changed: see
+## asked() and add_to().
+const WHOLE := "all of "
+const HEIGHTS := "the heights"
+var _row_text: Dictionary = {}      # id -> the row as it is filed, as text
+var _file_rows: Dictionary = {}     # file -> the ids of its rows, in their order
+var _asked: Dictionary = {}         # the id of a row, or WHOLE and a file -> true
+var _asked_heights := false
+var _asked_water := false
+var _asked_patterns := false
+var _asked_pins := false
+var _heights_head := ""
+
 var _origin_lat := 0.0
 var _origin_lon := 0.0
 var _points_real: Dictionary = {}   # id -> Vector2
@@ -125,6 +138,7 @@ func real(id: StringName) -> Vector2:
 	if not _points_real.has(id):
 		push_error("MapReference.real: no position for %s (unknown, or project() not called)" % id)
 		return Vector2.ZERO
+	_asked[id] = true
 	return _points_real[id]
 
 ## An outline (its first point repeated last), or the line of a road, a lane or a pin. A place in several pieces
@@ -133,6 +147,7 @@ func line_real(id: StringName) -> PackedVector2Array:
 	if not _lines_real.has(id):
 		push_error("MapReference.line_real: no line for %s (unknown, or project() not called)" % id)
 		return PackedVector2Array()
+	_asked[id] = true
 	return _lines_real[id]
 
 ## The outline's further pieces, largest first: closed loops, the first point repeated last. Empty for a
@@ -141,35 +156,41 @@ func more_real(id: StringName) -> Array[PackedVector2Array]:
 	if not _lines_real.has(id):
 		push_error("MapReference.more_real: no outline for %s (unknown, or project() not called)" % id)
 		return []
+	_asked[id] = true
 	return _more_real.get(id, [] as Array[PackedVector2Array])
 
 func touches(id: StringName) -> Array[StringName]:
+	_asked[id] = true
 	return _touches.get(id, [] as Array[StringName])
 
 ## Which way the streets of a neighborhood or municipality run, as {bearing_deg, share, km}, all floats: the
 ## bearing, from 0 up to 90 degrees east of north, that most of their length runs along or across, the share of
 ## it that does, and the length of all of them. Empty for a place without one.
 func pattern(id: StringName) -> Dictionary:
+	_asked_patterns = true    # that a place has none is known from all of them
 	return _patterns.get(id, {})
 
 ## The real side streets, steps and park drives to draw by name, in the order of the table: in each neighborhood
 ## the one to draw first comes first. Each is {id: StringName, of: StringName, name: String, kind: StringName,
 ## line: PackedVector2Array}, `of` the place it lies in, `kind` one of PIN_KINDS, and the line in real metres.
 func pins() -> Array[Dictionary]:
+	_asked_pins = true
 	var out: Array[Dictionary] = []
 	for pin in _pins:
-		out.append(pin.merged({"line": line_real(pin["id"])}))
+		out.append(pin.merged({"line": _lines_real.get(pin["id"], PackedVector2Array())}))
 	return out
 
 ## The outer shore of all the water taken together: closed loops, the first point repeated last.
 ## Where two stretches of water meet at a single point, one loop passes through it twice.
 func banks_real() -> Array[PackedVector2Array]:
+	_asked_water = true
 	return _banks_real
 
 ## The shores of the land standing in the water: closed loops, the first point repeated last.
 ## Water that the table files inside an island's ring is taken out of the island, and land that
 ## water shapes ring round is an island whether or not the table lists it.
 func islands_real() -> Array[PackedVector2Array]:
+	_asked_water = true
 	return _islands_real
 
 ## The shapes filed under one river's name, for placing its label only: the lines between
@@ -178,9 +199,11 @@ func water_rings_real(id: StringName) -> Array[PackedVector2Array]:
 	if not _rings_real.has(id):
 		push_error("MapReference.water_rings_real: no river %s (or project() not called)" % id)
 		return []
+	_asked_water = true
 	return _rings_real[id]
 
 func is_water(pt: Vector2) -> bool:
+	_asked_water = true
 	return _in_any(pt, _banks_real) and not _in_any(pt, _islands_real)
 
 func _in_any(pt: Vector2, loops: Array[PackedVector2Array]) -> bool:
@@ -195,6 +218,7 @@ func height_real(lat: float, lon: float) -> float:
 	if _heights.is_empty():
 		push_error("MapReference.height_real: the reference has no heights")
 		return 0.0
+	_asked_heights = true
 	var down := clampf((_north - lat) * _per_degree, 0.0, _rows - 1.0)
 	var across := clampf((lon - _west) * _per_degree, 0.0, _cols - 1.0)
 	var row := mini(int(down), _rows - 2)
@@ -212,6 +236,37 @@ func height_at(pt: Vector2) -> float:
 
 func _node(row: int, col: int) -> int:
 	return _heights.decode_s16((row * _cols + col) * 2)
+
+## What was asked of the table since it was loaded, in the order of the alphabet: the id of each row whose place,
+## line, pieces or neighbours were asked for, WHOLE and the name of a file for the patterns, the pins and the water,
+## and HEIGHTS for the heights. Whether an id is there (has() and ids()) is not asking.
+func asked() -> PackedStringArray:
+	var out := PackedStringArray()
+	for one: Variant in _asked:
+		out.append(String(one))
+	for whole: Array in [[_asked_patterns, "patterns"], [_asked_pins, "pins"], [_asked_water, "water"]]:
+		if whole[0]:
+			out.append(WHOLE + whole[1])
+	if _asked_heights:
+		out.append(HEIGHTS)
+	out.sort()
+	return out
+
+## Adds to a hash what the table holds of each thing that asked() can name: a row as it is filed, every row of a
+## file, or the heights. A row that is not there adds that it is not.
+func add_to(sum: HashingContext, of: PackedStringArray) -> void:
+	for one in of:
+		var text := "\n%s\n" % one
+		if one == HEIGHTS:
+			text += _heights_head
+		elif one.begins_with(WHOLE):
+			for id: StringName in _file_rows.get(one.trim_prefix(WHOLE), []):
+				text += _row_text[id] + "\n"
+		else:
+			text += _row_text.get(StringName(one), "no such row")
+		sum.update(text.to_utf8_buffer())
+		if one == HEIGHTS and not _heights.is_empty():
+			sum.update(_heights)
 
 func _to_real(flat: PackedFloat64Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -257,6 +312,8 @@ func _add(file: String, index: int, raw: Variant, ids: Dictionary) -> void:
 		errors.append("%s: the id is used twice" % where)
 		return
 	_ids[id] = true
+	_row_text[id] = JSON.stringify(raw, "", true, true)
+	_file_rows.get_or_add(file, []).append(id)
 	if file == "points" or file == "places":
 		_take_point(item, "at", id, where)
 	elif file == "roads" or file == "lanes":
@@ -392,6 +449,7 @@ func _take_heights(raw: Variant, bytes: PackedByteArray) -> void:
 		errors.append("reference/heights.bin: should be %d bytes (cols x rows x 2) and is %d" % [_cols * _rows * 2, bytes.size()])
 		return
 	_heights = bytes
+	_heights_head = JSON.stringify(head, "", true, true)
 
 # --- The shores ---
 

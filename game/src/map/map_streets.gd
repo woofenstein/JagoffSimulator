@@ -130,6 +130,9 @@ const DRAWN_LEAST_M := 20.0
 const NO_POINT := -1
 ## A lane of a road is this wide, and a side street has one each way.
 const LANE_M := 3.0
+## How wide each kind of street is: a side street or a drive has a lane each way, and a path or a flight of steps
+## is as wide as two people side by side.
+const WIDTH_M: Dictionary = {&"local": 2.0 * LANE_M, &"path": 2.0, &"steps": 2.0}
 ## The shoulder and the barrier of a parkway or a ramp, between its lanes and the edge of a street beside it: as wide
 ## as a lane. Less, and a street's kerb would be the parkway's; more takes streets from the neighborhoods that lie
 ## against a parkway, Downtown and the North Shore first.
@@ -161,7 +164,8 @@ class Street:
 	var line: PackedVector2Array
 	var heights: PackedFloat32Array   # one for each point of line
 
-## A place where a street meets a road or another street.
+## A place where a street meets a road or another street. The metres are numbers of 32 bits, as the points of a
+## line are: see single().
 class Join:
 	var street: int             # index in streets
 	var street_m: float
@@ -262,6 +266,10 @@ class Filling:
 				return true
 		return false
 
+## A hash of what the layer was laid from, and what of the reference table that was: see MapStreetFile.stamp(). Both
+## are empty for a layer that was not laid from a folder.
+var made_from := ""
+var reads := PackedStringArray()
 var streets: Array[Street] = []
 ## Each place where a street meets a road, once, and each where two streets meet, once: with the earlier street as
 ## `street`. Where several lines meet at one place there is one for each street with the road, and one for each two
@@ -292,7 +300,19 @@ static func make(map: BuiltMap) -> MapStreets:
 	MapStreetMaking.new(map, out).run()
 	MapFootWays.new(map, out).run()
 	MapCitySteps.new(map, out).run()
+	for join in out.joins:
+		join.street_m = single(join.street_m)
+		join.with_m = single(join.with_m)
+	for entry in out.left_out + out.changed:
+		for key: String in entry:
+			if entry[key] is float:
+				entry[key] = single(entry[key])
 	return out
+
+## A number as 32 bits keep it. Every number of a layer is one of these: its points and heights are kept so, and what
+## is measured along them is no finer. So the layer can be written to a file and read back as it was: see MapStreetFile.
+static func single(value: float) -> float:
+	return PackedFloat32Array([value])[0]
 
 ## The length and depth of the blocks of an area of the map file: what the file gives, or else what its level has.
 static func block_of(area: Dictionary) -> Vector2:

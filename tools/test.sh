@@ -9,13 +9,13 @@ set -u
 
 # Scripts that write to user://, which every Godot of this project shares. With --jobs they
 # run one after another in one part.
-writers=(test_map_build test_map_data test_map_drawing test_tunables test_ui)
+writers=(test_map_build test_map_data test_map_drawing test_map_street_file test_tunables test_ui)
 
 # Roughly how many seconds each slow script takes, used by --jobs to share the scripts out,
 # longest first. A script that is not listed still runs, and counts as unlisted_seconds.
 declare -A seconds=(
-	[test_vehicle_impacts]=96 [test_map_checks]=79 [test_map_warp]=71 [test_map_streets]=84
-	[test_map_roads]=62 [test_map_round2]=32 [test_main_scene]=29 [test_pedestrian]=25
+	[test_vehicle_impacts]=96 [test_map_checks]=79 [test_map_warp]=71 [test_map_streets]=140
+	[test_map_roads]=62 [test_map_street_file]=58 [test_map_round2]=32 [test_main_scene]=29 [test_pedestrian]=25
 	[test_knockdown]=23 [test_map_round1]=23 [test_raycast_car]=22 [test_map_heights]=22
 	[test_bike]=22
 	[test_vehicle_entry]=10 [test_player_on_foot]=9 [test_map_grades]=9 [test_map_drawing]=9

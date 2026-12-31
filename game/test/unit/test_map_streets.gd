@@ -1803,8 +1803,6 @@ func test_on_ground_that_does_not_slant_a_street_as_flat_as_that_is_not_laid_up_
 ## footprint, on a road drawn along it.
 const OUTSIDE_M := MapStreetLaying.SHORT_OF_M + MapStreetLaying.SPARE_M
 const ALONG_M := MapStreetLaying.ALONG_M
-## The whole layer may add this many seconds to the building of the map.
-const LAYER_SECONDS := 30.0
 ## Heights at a join agree to within this.
 const JOIN_LEVEL_M := 0.1
 
@@ -1834,7 +1832,7 @@ func _has_layer() -> bool:
 	if not _is_loaded():
 		return false
 	if _built.streets == null:
-		fail_test("the map was built without its side streets")
+		fail_test("the map has no side streets: %s" % _built.streets_fault)
 		return false
 	if _joins_of.is_empty():
 		_take_layer()
@@ -3635,15 +3633,11 @@ func test_every_check_of_round_3_passes_on_the_real_map_or_is_a_listed_exception
 	var later := states.keys().filter(func(id: StringName) -> bool: return states[id] == "later")
 	assert_eq(later, [&"roads_apart", &"bends", &"landmarks_each"], "round 3 leaves no check for later but the three that round 4 brought")
 
-func test_the_side_streets_add_no_more_than_thirty_seconds_to_the_building_of_the_map() -> void:
-	if not _has_layer():
-		return
-	gut.p("the map takes %.1f s with its side streets and %.1f s without" % [_built.build_seconds, _probed.build_seconds])
-	assert_lt(_built.build_seconds - _probed.build_seconds, LAYER_SECONDS)
+# How long the layer takes to lay is tested where it is laid: test_map_street_file.gd. Here it is read from its file.
 
 func test_the_same_map_gets_the_same_side_streets() -> void:
-	var first := MapBuild.build(SMALL, true, true)
-	var second := MapBuild.build(SMALL, true, true)
+	var first := MapBuild.build(SMALL, true, true, true)
+	var second := MapBuild.build(SMALL, true, true, true)
 	assert_eq(first.data.errors.size(), 0, "the small map loads")
 	if first.streets == null or second.streets == null:
 		fail_test("the small map got no layer")

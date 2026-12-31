@@ -7,16 +7,35 @@ const MARGIN_M := 200.0
 ## The map goes no farther from the origin than this on any side.
 const REACH_M := 8000.0
 
-## A map whose `data.errors` is not empty has nothing more in it. Without heights the rest is the same. The side
-## streets are laid only when asked for: they take longer than all the rest.
-static func build(dir: String, with_heights: bool = true, with_streets: bool = false) -> BuiltMap:
+## A map whose `data.errors` is not empty has nothing more in it. Without heights the rest is the same.
+## The side streets are there only when asked for. They are read from the file that MapStreetFile keeps in the
+## folder, and not laid, which takes longer than all the rest: when that file is missing, not whole or out of date,
+## the map has none, and `streets_fault` says why. With `lays` they are laid anew, as `tools/map.sh lay` does to
+## write the file, and as a folder made up for a test needs it.
+static func build(dir: String, with_heights: bool = true, with_streets: bool = false, lays: bool = false) -> BuiltMap:
 	var started := Time.get_ticks_usec()
 	var ref := MapReference.load_from(dir + "/reference")
-	var map := build_from(MapData.load_from(dir, ref), ref, with_heights, with_streets)
+	var map := build_from(MapData.load_from(dir, ref), ref, with_heights, with_streets and lays)
+	if with_streets and map.data.errors.is_empty():
+		var read_from := Time.get_ticks_usec()
+		if lays:
+			map.streets.reads = ref.asked()
+			map.streets.made_from = MapStreetFile.stamp(dir, ref, map.streets.reads)
+		else:
+			var faults := PackedStringArray()
+			var streets := MapStreetFile.load(dir.path_join(MapStreetFile.NAME), faults)
+			if streets == null:
+				map.streets_fault = faults[0]
+			elif streets.made_from == "" or streets.made_from != MapStreetFile.stamp(dir, ref, streets.reads):
+				map.streets_fault = MapStreetFile.OUT_OF_DATE
+			else:
+				map.streets = streets
+			map.streets_seconds = (Time.get_ticks_usec() - read_from) / 1000000.0
 	map.build_seconds = (Time.get_ticks_usec() - started) / 1000000.0
 	return map
 
 ## The same from a map file already loaded, for one that was changed after it was read. `data` is loaded with `ref`.
+## Its side streets are always laid: there is no file of them for a map that is on no disk.
 static func build_from(data: MapData, ref: MapReference, with_heights: bool = true, with_streets: bool = false) -> BuiltMap:
 	var started := Time.get_ticks_usec()
 	var map := BuiltMap.new()
@@ -25,7 +44,9 @@ static func build_from(data: MapData, ref: MapReference, with_heights: bool = tr
 	if data.errors.is_empty():
 		_build(map, with_heights)
 		if with_streets:
+			var laid_from := Time.get_ticks_usec()
 			map.streets = MapStreets.make(map)
+			map.streets_seconds = (Time.get_ticks_usec() - laid_from) / 1000000.0
 	map.build_seconds = (Time.get_ticks_usec() - started) / 1000000.0
 	return map
 
