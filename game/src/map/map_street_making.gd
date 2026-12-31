@@ -1121,6 +1121,7 @@ func _file() -> void:
 	var ends_of: Array[PackedInt32Array] = []    # for each street made here, its points that end a block or change its slope
 	var stubs_of: Array[Vector2i] = []           # for each street made here, what may be done with a stub at each end
 	var cap_of := PackedFloat32Array()           # for each street made here, how steep it may be
+	var lowest_of := PackedFloat32Array()        # for each street made here, what it may not be lower than
 	for block in block_line.size():
 		var i := block_line[block]
 		var is_first := block_from[block] == 0 or alive[i][block_from[block] - 1] == 0
@@ -1141,6 +1142,7 @@ func _file() -> void:
 			ends_of.append(PackedInt32Array([0]))
 			stubs_of.append(Vector2i(_stub_at(i, _first(block)), MapStreets.NO_STUB))
 			cap_of.append(_cap(block))
+			lowest_of.append(_lowest_of(block, _run_end(block)))
 			at_node[_first(block)].append([out.streets.size() - 1, 0])
 		var street: MapStreets.Street = out.streets[out.streets.size() - 1]
 		var start := stop_m[i][block_from[block]]
@@ -1167,7 +1169,7 @@ func _file() -> void:
 	# where it changes slope stay where they are, with their heights.
 	var metres_of: Array[Dictionary] = []    # for each street made here: each of those points -> how far along it lies
 	for k in ends_of.size():
-		metres_of.append(_tidy(out.streets[first_street + k], ends_of[k], stubs_of[k], cap_of[k]))
+		metres_of.append(_tidy(out.streets[first_street + k], ends_of[k], stubs_of[k], cap_of[k], lowest_of[k]))
 		_tell_by_a_trail(out.streets[first_street + k])
 	for node in node_at.size():
 		for here: Array in at_node[node]:
@@ -1203,7 +1205,7 @@ func _stub_at(i: int, node: int) -> int:
 ## then is. `stubs` says what is done with a stub at each end. A street that would then be steeper than `cap_pct`
 ## or too far from the ground keeps its stubs, and if it would be so still, its hooks too. Gives, for each point
 ## of `ends`, how far along the street it then lies.
-func _tidy(street: MapStreets.Street, ends: PackedInt32Array, stubs: Vector2i, cap_pct: float) -> Dictionary:
+func _tidy(street: MapStreets.Street, ends: PackedInt32Array, stubs: Vector2i, cap_pct: float, lowest: float = -INF) -> Dictionary:
 	var is_end := PackedByteArray()
 	is_end.resize(street.line.size())
 	for k in ends:
@@ -1225,7 +1227,7 @@ func _tidy(street: MapStreets.Street, ends: PackedInt32Array, stubs: Vector2i, c
 		tried.line = tidy[0].duplicate()
 		tried.heights = heights.duplicate()
 		_without_crumbs(tried, tidy[1])
-		if _keeps_limits(tried, cap_pct):
+		if _keeps_limits(tried, cap_pct, lowest):
 			_tell_tidied(street, tidy[0], tidy[2])
 			street.line = tidy[0]
 			street.heights = heights
@@ -1263,8 +1265,11 @@ func _tell_eased(id: StringName, its_name: String, where: StringName, note: Stri
 	_tell_cut(id, its_name, where, note)
 
 ## Whether a street with these heights is nowhere steeper than `cap_pct` in a hundred, nor farther from the ground
-## than a block may be, measured as a block is: every MapStreets.CUT_STEP_M.
-func _keeps_limits(street: MapStreets.Street, cap_pct: float) -> bool:
+## than a block may be, measured as a block is: every MapStreets.CUT_STEP_M. Nor is it anywhere lower than `lowest`.
+func _keeps_limits(street: MapStreets.Street, cap_pct: float, lowest: float = -INF) -> bool:
+	for height in street.heights:
+		if height < lowest:
+			return false
 	for k in range(1, street.line.size()):
 		var length := street.line[k - 1].distance_to(street.line[k])
 		if absf(street.heights[k] - street.heights[k - 1]) > cap_pct / 100.0 * length + 0.005:

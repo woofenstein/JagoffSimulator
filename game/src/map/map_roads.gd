@@ -187,6 +187,12 @@ func height_at(road_id: StringName, metres: float) -> float:
 	var road := _road(road_id, "height_at")
 	return 0.0 if road == null else _grades.height_at(road, metres)
 
+## How far along the road each place lies at which its height is set: from one to the next it has one slope. They
+## are the road's own: do not change them.
+func height_places(road_id: StringName) -> PackedFloat64Array:
+	var road := _road(road_id, "height_places")
+	return PackedFloat64Array() if road == null else _grades.places(road)
+
 ## The road's height at 0, 25, 50 ... metres along its line, and at its end.
 func profile(road_id: StringName) -> PackedFloat32Array:
 	var road := _road(road_id, "profile")

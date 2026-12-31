@@ -1678,6 +1678,89 @@ func test_a_block_that_no_change_of_slope_brings_within_its_limits_has_no_profil
 	var bump := func(m: float) -> float: return 12.0 if m > 20.0 and m < 50.0 else 0.0
 	assert_eq(MapStreets.profile_over(_under(70.0, bump), 70.0, 0.0, 0.0, 25.0).size(), 0)
 
+func test_a_block_is_nowhere_lower_than_it_may_be_and_bends_to_be_so() -> void:
+	# Level ground at 1 m, and a block from 5 m at one end to 1 m at the other, which may not be lower than 4 m.
+	var flat := func(_m: float) -> float: return 1.0
+	var one_slope := PackedVector2Array([Vector2(0.0, 5.0), Vector2(200.0, 1.0)])
+	assert_eq(MapStreets.beyond_of(one_slope, _under(200.0, flat), 25.0), 0.0, "it keeps its slope and the ground")
+	assert_almost_eq(MapStreets.beyond_of(one_slope, _under(200.0, flat), 25.0, 4.0), 3.0, 0.001, "and is 3 m lower than it may be at its end")
+	assert_eq(MapStreets.profile_over(_under(200.0, flat), 200.0, 5.0, 1.0, 25.0, 4.0).size(), 0, "an end that is too low stays too low")
+	assert_eq(MapStreets.profile_over(_under(200.0, flat), 200.0, 5.0, 4.0, 25.0, 4.0), PackedVector2Array([Vector2(0.0, 5.0), Vector2(200.0, 4.0)]))
+	# A dip in the ground between two ends that are high enough: at one slope the block is high enough too, but too
+	# far above the dip, which is 8 m deep. It bends down into it, and no lower than it may be.
+	var dip := func(m: float) -> float: return 6.0 - 8.0 * maxf(0.0, 1.0 - absf(m - 150.0) / 60.0)
+	var profile := MapStreets.profile_over(_under(300.0, dip), 300.0, 6.0, 6.0, 25.0, 1.5)
+	assert_gt(profile.size(), 2, "it changes slope")
+	var lowest := INF
+	for knot in profile:
+		lowest = minf(lowest, knot.y)
+	assert_between(lowest, 1.5, 6.0 - 8.0 + MapStreets.CUT_M, "it goes down, to where it may be")
+	# And where it may not go down far enough, there is no such block: 5 m is 7 m above the bottom of the dip.
+	assert_eq(MapStreets.profile_over(_under(300.0, dip), 300.0, 6.0, 6.0, 25.0, 5.0).size(), 0)
+
+# --- By the water ---
+
+## Water from y = -200 to y = 0, with a bank on each side, and roads along it: each [y, height] from x = -1000 to 1000.
+func _riverside(roads: Array) -> MapRiverside:
+	var river := MapRiverside.new()
+	river.add_shore(PackedVector2Array([Vector2(-2000, -200), Vector2(2000, -200), Vector2(2000, 0), Vector2(-2000, 0)]), true)
+	for road: Array in roads:
+		var at := PackedVector2Array()
+		var heights := PackedFloat32Array()
+		for x in range(-1000, 1001, 5):
+			at.append(Vector2(x, road[0]))
+			heights.append(road[1])
+		river.add_road(at, heights)
+	river.settle()
+	return river
+
+func _across(y: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(-100, y), Vector2(0, y), Vector2(100, y)])
+
+func test_a_street_is_by_the_water_within_60_m_of_the_bank_or_where_no_road_is_nearer_to_it() -> void:
+	var river := _riverside([[150.0, 5.0]])
+	assert_true(river.is_by_water(_across(60.0)), "60 m from the bank")
+	assert_true(river.is_by_water(PackedVector2Array([Vector2(0, 300), Vector2(0, 59)])), "one end of it is")
+	assert_true(river.is_by_water(_across(100.0)), "the road is 150 m from the bank, and this is nearer")
+	assert_false(river.is_by_water(_across(200.0)), "behind the road")
+	assert_false(river.is_by_water(PackedVector2Array([Vector2(0, 900), Vector2(0, 160)])))
+	assert_true(river.is_by_water(PackedVector2Array([Vector2(0, 900), Vector2(0, 140)])), "its end is nearer than the road")
+	# A road that is nearer to the bank counts only within 400 m of the place.
+	assert_true(river.is_by_water(PackedVector2Array([Vector2(1450, 200), Vector2(1700, 200)])), "the road ends 450 m from it")
+	assert_false(river.is_by_water(PackedVector2Array([Vector2(1250, 200), Vector2(1350, 200)])), "and 350 m from this one")
+	# Farther than 400 m from the bank nothing is by the water, road or no road.
+	assert_false(_riverside([]).is_by_water(_across(401.0)))
+	assert_true(_riverside([]).is_by_water(_across(399.0)))
+	# With some metres to spare, a street counts as if it lay that much nearer.
+	assert_false(river.is_by_water(_across(152.0)))
+	assert_true(river.is_by_water(_across(152.0), 5.0))
+	assert_false(_riverside([[20.0, 5.0]]).is_by_water(_across(64.0)))
+	assert_true(_riverside([[20.0, 5.0]]).is_by_water(_across(64.0), 5.0))
+
+func test_the_lowest_road_by_the_water_is_the_lowest_within_400_m_of_the_street() -> void:
+	var river := _riverside([[100.0, 5.0], [450.0, 2.0]])
+	assert_eq(river.lowest_road_by(_across(49.0)), 5.0, "the low road is 401 m off")
+	assert_eq(river.lowest_road_by(_across(51.0)), 2.0, "and here 399 m")
+	assert_eq(river.lowest_road_by(PackedVector2Array([Vector2(0, 20), Vector2(0, 51)])), 2.0, "any place of the street will do")
+	assert_eq(river.lowest_road_by(_across(51.0), 390.0), 5.0, "with a shorter reach")
+	# Across the water is the same river.
+	assert_eq(_riverside([[100.0, 5.0], [-300.0, 3.0]]).lowest_road_by(_across(50.0)), 3.0)
+
+func test_where_no_road_is_within_400_m_the_nearest_on_the_same_bank_count() -> void:
+	# One 700 m off on this bank, and a lower one 530 m off across the water.
+	var river := _riverside([[730.0, 7.0], [-500.0, 1.0]])
+	assert_eq(river.lowest_road_by(_across(30.0)), 7.0)
+	assert_eq(_riverside([[-500.0, 1.0]]).lowest_road_by(_across(30.0)), -INF, "none on this bank at all")
+	assert_eq(_riverside([[3500.0, 7.0]]).lowest_road_by(_across(30.0)), -INF, "nor is one that is eight times as far and more")
+
+func test_how_far_a_street_lies_below_the_lowest_road_by_the_water() -> void:
+	var river := _riverside([[100.0, 5.0]])
+	var under: Dictionary = river.below(_across(50.0), PackedFloat32Array([6.0, 3.5, 4.0]))
+	assert_eq([under["m"], under["at"], under["road_m"]], [1.5, Vector2(0, 50), 5.0])
+	assert_eq(river.below(_across(50.0), PackedFloat32Array([6.0, 5.0, 5.5]))["m"], 0.0, "as high as the road is high enough")
+	assert_eq(river.below(_across(200.0), PackedFloat32Array([0.0, 0.0, 0.0]))["m"], 0.0, "it is not by the water")
+	assert_eq(_riverside([]).below(_across(50.0), PackedFloat32Array([0.0, 0.0, 0.0]))["m"], 0.0, "there is no road to be below")
+
 # --- Paths, which climb slantwise ---
 
 ## A hillside of 40 in a hundred, between a road at its foot and one along its top.
@@ -1879,9 +1962,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1343
-const SIDE_METRES := 267427.1
-const SIDE_JOINS := 2764
+const SIDE_STREETS := 1342
+const SIDE_METRES := 267270.2
+const SIDE_JOINS := 2762
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
@@ -1904,7 +1987,11 @@ const SIDE_JOINS := 2764
 ## Renewed after the review of those landmarks: the Georgia Avenue Bridge stands at its row, 44 m from where it was, and
 ## Knoxville's streets by it are laid anew: 11 > 12 of them, 1,702 > 1,709 m. No other line moves. Grimes Avenue keeps
 ## its own, but one of them meets it elsewhere, and its heights change by up to 5 m.
-const SIDE_HASH := "b6c7dcded5aa3967dc3a5f011cb7cc54113335aea5f924f267c8f1b833d8fad4"
+## Renewed for round 4's streets by the water: none lies lower than the lowest road by the water now. The 79 that did
+## are higher, by up to 5.6 m, but for one that went, and five that join them are up to 0.5 m higher at that end. Two
+## blocks of Marshall-Shadeland, 157 m together, could not be raised and went: 19 > 18 streets, 4,450 > 4,293 m, 0.77
+## of its ground still filled. No other line moves.
+const SIDE_HASH := "aeeebbb24c7e96fe5bd091d0830b718877d7861234c00f50e5d928e825af7b1b"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -2503,6 +2590,26 @@ func test_every_street_drive_path_and_flight_can_be_reached_from_a_hand_drawn_ro
 		if reached[i] == 0:
 			cut_off.append(String(streets[i].id))
 	assert_eq(cut_off.size(), 0, "streets no road leads to: %s" % ", ".join(cut_off.slice(0, 8)))
+
+func test_no_street_by_the_water_lies_lower_than_the_lowest_road_there() -> void:
+	if not _has_layer():
+		return
+	var river := MapRiverside.of(_built)
+	var by_water := 0
+	for street in _built.streets.streets:
+		if not river.is_by_water(street.line):
+			continue
+		by_water += 1
+		var under: Dictionary = river.below(street.line, street.heights)
+		assert_lte(under["m"], MapRiverside.SPARE_M, "metres that %s lies below the lowest road by the water, which is at %.2f m" % [street.id, under["road_m"]])
+	assert_gt(by_water, 100, "streets, paths and flights by the water")
+	# What could not be raised went, and is told: no street with a name, and nothing that a flight was made of.
+	var went: Array[StringName] = []
+	for entry in _built.streets.left_out:
+		if String(entry["why"]).begins_with(MapStreetHeights.HELD_UP):
+			went.append(entry["area"])
+			assert_eq([entry["name"], entry["pin"], entry.has("pct"), entry.has("steps")], ["", &"", false, false], "%s: %s" % [entry["id"], entry["why"]])
+	assert_eq(went, [&"marshall_shadeland", &"marshall_shadeland"] as Array[StringName], "blocks left out for it")
 
 func test_between_two_joins_a_side_street_changes_slope_only_40_m_from_them_is_no_steeper_than_it_may_be_and_keeps_near_the_ground() -> void:
 	if not _has_layer():

@@ -70,6 +70,10 @@ static func make(roads: Array[MapRoads.Road], junctions: Array[MapRoads.Junction
 	out._grade()
 	return out
 
+## How far along the road each place lies at which its height is set. From one to the next it has one slope.
+func places(road: MapRoads.Road) -> PackedFloat64Array:
+	return _along[road.index]
+
 ## The road's height at any place on it.
 func height_at(road: MapRoads.Road, metres: float) -> float:
 	var along := _along[road.index]

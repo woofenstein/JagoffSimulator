@@ -7,6 +7,8 @@ extends RefCounted
 
 enum { ROAD, PIN, LAID }
 const NONE := -1
+## How the reason starts of a block left out that the roads by the water hold up.
+const HELD_UP := "no lower than the roads by the water, "
 
 var map: BuiltMap
 var out: MapStreets
@@ -49,6 +51,13 @@ var block_from := PackedInt32Array()
 var block_to := PackedInt32Array()
 var blocks_out := 0
 var ground_under: Dictionary = {}    # (line, first stop, last stop) of a block -> the ground under it
+## By the water no street lies lower than the lowest road there: see MapRiverside. A run is what is left of a line
+## from one gap to the next, which becomes a street. For each run the height it may not be under, -INF when it is not
+## by the water; the same for each block, which is that of its run; and for each node the greatest of the runs there.
+var riverside: MapRiverside
+var run_lowest: Dictionary = {}    # (line, first stop, last stop) of a run -> the height
+var block_lowest := PackedFloat32Array()
+var node_lowest := PackedFloat32Array()
 var profiles: Dictionary = {}        # the same of a block that changes slope between its joins -> its profile_over()
 
 # --- Where the lines meet ---
@@ -254,24 +263,71 @@ func _ground_under(block: int) -> PackedFloat32Array:
 ## How far a block is beyond what it may be with these heights at its ends, in metres: the rise it has more than
 ## its slope allows, and how much farther than MapStreets.CUT_M less MapStreets.CUT_SPARE_M it is above or below the ground.
 func _beyond(block: int, from_h: float, to_h: float) -> float:
-	return MapStreets.beyond_of(PackedVector2Array([Vector2(0.0, from_h), Vector2(_length(block), to_h)]), _ground_under(block), _cap(block))
+	return MapStreets.beyond_of(PackedVector2Array([Vector2(0.0, from_h), Vector2(_length(block), to_h)]), _ground_under(block), _cap(block), block_lowest[block])
+
+## The last block of the run that `block` is the first of.
+func _run_end(block: int) -> int:
+	while block + 1 < block_line.size() and block_line[block + 1] == block_line[block] and block_from[block + 1] == block_to[block]:
+		block += 1
+	return block
+
+## What the run that goes from one block to another may not be lower than: the lowest road by the water, or -INF
+## when the run is not by the water.
+func _lowest_of(first: int, last: int) -> float:
+	if map == null or map.banks_game.is_empty():
+		return -INF
+	var i := block_line[first]
+	var key := Vector3i(i, block_from[first], block_to[last])
+	if not run_lowest.has(key):
+		if riverside == null:
+			riverside = MapRiverside.of(map)
+		var line := points[i].slice(stop_point[i][block_from[first]], stop_point[i][block_to[last]] + 1)
+		run_lowest[key] = riverside.lowest_road_by(line, MapRiverside.REACH_M - MapStreets.BY_WATER_SPARE_M) \
+			if riverside.is_by_water(line, MapStreets.BY_WATER_SPARE_M) else -INF
+	return run_lowest[key]
+
+## What each block and each node may not be lower than.
+func _find_lowest() -> void:
+	node_lowest.resize(node_at.size())
+	node_lowest.fill(-INF)
+	block_lowest.resize(block_line.size())
+	var first := 0
+	while first < block_line.size():
+		var last := _run_end(first)
+		var lowest := _lowest_of(first, last)
+		for block in range(first, last + 1):
+			block_lowest[block] = lowest
+			for node: int in [_first(block), _last(block)]:
+				node_lowest[node] = maxf(node_lowest[node], lowest)
+		first = last + 1
+
+## Whether a block is held up by the roads by the water: somewhere it may not be as low as the ground is.
+func _is_held_up(block: int) -> bool:
+	for node: int in [_first(block), _last(block)]:
+		if node_road[node] == NONE and node_lowest[node] > node_ground[node] + 0.001:
+			return true
+	for ground in _ground_under(block):
+		if block_lowest[block] > ground + 0.001:
+			return true
+	return false
 
 ## The height of the road at a node that has one.
 func _road_height(node: int) -> float:
 	return map.roads.height_at(map.roads.roads[node_road[node]].id, node_road_m[node])
 
-## A join with a road is at the road's height. Any other is at the ground's. Where a block is then beyond what
-## it may be, its ends that are no joins with a road are tried MapStreets.HEIGHT_STEP_M at a time up to MapStreets.SHIFT_M above and
-## below the ground, and each takes the height nearest the ground at which the blocks that meet there are least
-## beyond it.
+## A join with a road is at the road's height. Any other is at the ground's, or by the water at the lowest it may
+## be if that is higher. Where a block is then beyond what it may be, its ends that are no joins with a road are
+## tried MapStreets.HEIGHT_STEP_M at a time up to MapStreets.SHIFT_M above and below that, never under the lowest
+## they may be, and each takes the height nearest the ground at which the blocks that meet there are least beyond it.
 func _set_heights() -> void:
+	_find_lowest()
 	var at_node: Array[PackedInt32Array] = []
 	at_node.resize(node_at.size())
 	for block in block_line.size():
 		at_node[_first(block)].append(block)
 		at_node[_last(block)].append(block)
 	for node in node_at.size():
-		node_height[node] = node_ground[node] if node_road[node] == NONE else _road_height(node)
+		node_height[node] = maxf(node_ground[node], node_lowest[node]) if node_road[node] == NONE else _road_height(node)
 	for again in MapStreets.HEIGHT_SWEEPS:
 		var changed := false
 		for block in block_line.size():
@@ -284,7 +340,9 @@ func _set_heights() -> void:
 				var least := INF
 				for step in range(0, 2 * roundi(MapStreets.SHIFT_M / MapStreets.HEIGHT_STEP_M) + 1):
 					# 0, then one step up, one down, two up and so on: the first of equals is nearest the ground.
-					var tried := node_ground[node] + ceili(step / 2.0) * MapStreets.HEIGHT_STEP_M * (1.0 if step % 2 == 1 else -1.0)
+					var tried := maxf(node_ground[node], node_lowest[node]) + ceili(step / 2.0) * MapStreets.HEIGHT_STEP_M * (1.0 if step % 2 == 1 else -1.0)
+					if tried < node_lowest[node]:
+						continue
 					var beyond := 0.0
 					for other in at_node[node]:
 						beyond += _beyond(other, tried if _first(other) == node else node_height[_first(other)],
@@ -307,21 +365,23 @@ func _drop_steep() -> bool:
 		var to_h := node_height[_last(block)]
 		if _beyond(block, from_h, to_h) <= 0.0:
 			continue
-		var profile := MapStreets.profile_over(_ground_under(block), _length(block), from_h, to_h, _cap(block))
+		var profile := MapStreets.profile_over(_ground_under(block), _length(block), from_h, to_h, _cap(block), block_lowest[block])
 		if not profile.is_empty():
 			profiles[Vector3i(block_line[block], block_from[block], block_to[block])] = profile
 			continue
 		dropped = true
+		# A block that is too steep may become a flight of steps, but not one that is so for being held up.
+		var held_up := HELD_UP if _is_held_up(block) else ""
 		var pct := absf(to_h - from_h) / _length(block) * 100.0
 		if pct > _cap(block):
-			_leave_out(block, "it rises %.1f m in %.0f m, which is %.0f in a hundred" % [absf(to_h - from_h), _length(block), pct], pct)
+			_leave_out(block, held_up + "it rises %.1f m in %.0f m, which is %.0f in a hundred" % [absf(to_h - from_h), _length(block), pct], pct if held_up == "" else -1.0)
 			continue
 		var under := _ground_under(block)
 		var worst := 0.0
 		for step in under.size():
 			var off := lerpf(from_h, to_h, float(step) / (under.size() - 1)) - under[step]
 			worst = off if absf(off) > absf(worst) else worst
-		_leave_out(block, "it would be %.1f m %s the ground" % [absf(worst), "above" if worst > 0.0 else "below"])
+		_leave_out(block, held_up + "it would be %.1f m %s the ground" % [absf(worst), "above" if worst > 0.0 else "below"])
 	return dropped
 
 func _place(line: int, metres: float) -> Vector2:

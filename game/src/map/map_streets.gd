@@ -35,6 +35,10 @@ const PIN_PCT := 35.0
 const CUT_M := 6.0
 ## It is kept with this much to spare, for the ground between the places where it is measured.
 const CUT_SPARE_M := 0.25
+## A street by the water is laid no lower than the lowest road within MapRiverside.REACH_M less this of it, and it
+## counts as by the water when it would be so this many metres from where it lies: the tidying may move a point of
+## it, though not so far.
+const BY_WATER_SPARE_M := 10.0
 ## A join of side streets alone is at the ground's height, or up to this far from it where that keeps its blocks
 ## within their slope and near enough to the ground. Heights are tried this far apart, in this many sweeps at the most.
 const SHIFT_M := 3.0
@@ -332,10 +336,11 @@ static func place_on(line: PackedVector2Array, metres: float) -> Vector2:
 ## alone when it keeps its limits at one slope, and else with places between where it changes slope, KNOT_APART_M
 ## or more from each other and from the ends. Its limits: no slope above `cap_pct` in a hundred, and nowhere
 ## farther from the ground than CUT_M less CUT_SPARE_M. `under` is the ground at places evenly along it, its ends
-## among them. Empty when no such heights are found.
-static func profile_over(under: PackedFloat32Array, length: float, from_h: float, to_h: float, cap_pct: float) -> PackedVector2Array:
+## among them. Nor is it anywhere lower than `lowest`.
+## Empty when no such heights are found.
+static func profile_over(under: PackedFloat32Array, length: float, from_h: float, to_h: float, cap_pct: float, lowest: float = -INF) -> PackedVector2Array:
 	var profile := PackedVector2Array([Vector2(0.0, from_h), Vector2(length, to_h)])
-	if beyond_of(profile, under, cap_pct) <= 0.0:
+	if beyond_of(profile, under, cap_pct, lowest) <= 0.0:
 		return profile
 	# The places are spread evenly, as few as will do.
 	for count in range(1, floori(length / KNOT_APART_M)):
@@ -355,7 +360,7 @@ static func profile_over(under: PackedFloat32Array, length: float, from_h: float
 					var tried := ground + ceili(step / 2.0) * HEIGHT_STEP_M * (1.0 if step % 2 == 1 else -1.0)
 					var before := profile[k].y
 					profile[k].y = tried
-					var beyond := beyond_of(profile, under, cap_pct)
+					var beyond := beyond_of(profile, under, cap_pct, lowest)
 					profile[k].y = before
 					if beyond < least - 0.001:
 						least = beyond
@@ -364,14 +369,18 @@ static func profile_over(under: PackedFloat32Array, length: float, from_h: float
 				profile[k].y = best
 			if not is_changed:
 				break
-		if beyond_of(profile, under, cap_pct) <= 0.0:
+		if beyond_of(profile, under, cap_pct, lowest) <= 0.0:
 			return profile
 	return PackedVector2Array()
 
 ## How far heights along a block are beyond its limits, in metres: the rise each stretch has more than its slope
 ## allows, and how much farther than CUT_M less CUT_SPARE_M the block is above or below the ground at its worst.
-static func beyond_of(profile: PackedVector2Array, under: PackedFloat32Array, cap_pct: float) -> float:
+## And what it is lower than `lowest` at its worst.
+static func beyond_of(profile: PackedVector2Array, under: PackedFloat32Array, cap_pct: float, lowest: float = -INF) -> float:
 	var length := profile[profile.size() - 1].x
+	var short := 0.0
+	for knot in profile:
+		short = maxf(short, lowest - knot.y)
 	var over := 0.0
 	for i in range(1, profile.size()):
 		over += maxf(absf(profile[i].y - profile[i - 1].y) - cap_pct / 100.0 * (profile[i].x - profile[i - 1].x), 0.0)
@@ -383,7 +392,7 @@ static func beyond_of(profile: PackedVector2Array, under: PackedFloat32Array, ca
 			at += 1
 		var height := lerpf(profile[at - 1].y, profile[at].y, clampf((metres - profile[at - 1].x) / (profile[at].x - profile[at - 1].x), 0.0, 1.0))
 		off = maxf(off, absf(height - under[step]))
-	return over + maxf(off - CUT_M + CUT_SPARE_M, 0.0)
+	return over + maxf(off - CUT_M + CUT_SPARE_M, 0.0) + short
 
 static func _ground_at(under: PackedFloat32Array, share: float) -> float:
 	var place := share * (under.size() - 1)
