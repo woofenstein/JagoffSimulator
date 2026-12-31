@@ -59,8 +59,10 @@ const LEADER_FROM = 16;    // of those, from where a line leads from the name to
 // What makes a place for the name of a landmark worse, in pixels of that gap: that it stands toward a corner, each side street
 // it lies over, that it is as near to another landmark, each way to write it that comes before, each pixel that its letters are
 // smaller, and that a road lies between. The length of its line counts times itself, over the last figure, as a short one does no
-// harm and a long one does.
-const WORSE = { corner: 10, street: 9, other: 30, writing: 4, smaller: 12, across: 10, line: 50 };
+// harm and a long one does. What is named first pays `side` for a place across a road, far more than the rest comes to, so that it
+// keeps to its own side where it can. It pays that for its smallest letters too: a place on its own side that has room for no
+// others is not worth more than one across the road, and would only take the room of the small things by it.
+const WORSE = { corner: 10, street: 9, other: 30, writing: 4, smaller: 12, across: 10, side: 1000, line: 50 };
 const LONGEST_LEADER = { sought: 2 * Math.max(...SOUGHT_GAPS), other: 70 };    // pixels, of a line to what people look for and to all else
 const LINE_ENDS_APART = 3;    // pixels between the end of such a line and any other landmark
 // The places on a ground where its name may stand: so many pixels apart at least, and so many along its longer side at most.
@@ -173,7 +175,7 @@ const roads = data.roads.map((packed) => {
 		const line = piece(road, from, to);
 		const path = new Path2D();
 		addLine(path, line, false);
-		return { kind: span.kind, name: span.name, from, to, path, line, middle: pointAt(road, (from + to) / 2) };
+		return { kind: span.kind, name: span.name, from, to, length: to - from, path, line, middle: pointAt(road, (from + to) / 2) };
 	});
 	// The road but for its tunnels, which are drawn another way.
 	road.open = new Path2D();
@@ -189,6 +191,14 @@ const isTrail = (road) => road.kind === "trail";
 const trails = roads.filter(isTrail);
 const carRoads = roads.filter((road) => !isTrail(road));
 const roadsByKind = Object.keys(KINDS).flatMap((kind) => carRoads.filter((road) => road.kind === kind));
+
+// These roads, streets or bridges in their order, but that those of one name change places with each other for the longest
+// to come first. Where only one of them can have the name, it is the one that people know by it.
+function longestFirst(some) {
+	const byName = new Map();
+	for (const one of [...some].sort((a, b) => b.length - a.length)) byName.set(one.name, [...(byName.get(one.name) || []), one]);
+	return some.map(({ name }) => byName.get(name).shift());
+}
 
 // Half the length and half the width of a landmark's footprint, in metres, and the turn from due east to its length.
 const halfSizes = (landmark) => landmark.footprint.map((metres) => metres / 2);
@@ -1135,8 +1145,10 @@ function labelsNow() {
 							if (!line || lengthOf(line) > (isSought ? LONGEST_LEADER.sought : LONGEST_LEADER.other)) continue;
 							spot.leader = { line, boxes: boxesAlong(line) };
 							if (!room.isFree(spot.leader.boxes)) continue;
-							spot.worse += lengthOf(line) ** 2 / WORSE.line + WORSE.across * isAcrossRoad(line);
+							spot.isAcross = isAcrossRoad(line);
+							spot.worse += lengthOf(line) ** 2 / WORSE.line + WORSE.across * spot.isAcross;
 						}
+						if (group.isFirst && (spot.isAcross || label.size < layout.other - 2)) spot.worse += WORSE.side;
 						spots.push(spot);
 					}
 				});
@@ -1244,20 +1256,18 @@ function labelsNow() {
 			}
 		}
 	}
-	if (layers.roads) carRoads.filter((road) => road.kind === "parkway").forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
+	if (layers.roads) longestFirst(carRoads.filter((road) => road.kind === "parkway")).forEach((road) => putRoad(road, layout.other, 600, "parkway-edge"));
 	if (layers.areas) {
 		areas.filter((area) => area.level === "full" && isWaiting(area)).forEach(putArea);
 		areas.filter((area) => area.level === "recognizable").forEach(putArea);
 		areas.filter((area) => area.level === "suburb").forEach(putArea);
 	}
 	if (layers.roads && view.scale > 0.11) {
-		for (const road of carRoads) {
-			for (const span of road.spans) putAcross(span.name, span.line, span.middle);
-		}
+		for (const span of longestFirst(carRoads.flatMap(({ spans }) => spans))) putAcross(span.name, span.line, span.middle);
 		for (const link of links) putAcross(link.name, link.line, pointAt({ line: link.line, along: [0, 1] }, 0.5));
 	}
 	if (layers.roads && view.scale > 0.09) {
-		const others = roadsByKind.filter((road) => road.kind !== "parkway").reverse();
+		const others = longestFirst(roadsByKind.filter((road) => road.kind !== "parkway").reverse());
 		others.forEach((road) => putRoad(road, layout.other, 400, "ink"));
 	}
 	if (layers.places && view.scale > 0.15) data.places.forEach(putPlace);
@@ -1284,21 +1294,20 @@ function labelsNow() {
 		putLandmarkNames([...landmarkGroups, ...unnamed]);
 	}
 	if (layers.trails) {
-		trails.forEach((trail) => putRoad(trail, layout.other, 600, "trail"));
+		const inOrder = longestFirst(trails);
+		inOrder.forEach((trail) => putRoad(trail, layout.other, 600, "trail"));
 		// One that winds too much for its name to run along it has the name beside it.
-		for (const trail of trails.filter(({ name, length }) => !spanNames.has(name) && length * view.scale > LEAST_NAMED_TRAIL)) {
+		for (const trail of inOrder.filter(({ name, length }) => !spanNames.has(name) && length * view.scale > LEAST_NAMED_TRAIL)) {
 			if (spotsNamed(trail.name).length) continue;
 			[0.5, 0.3, 0.7, 0.15, 0.85].some((share) => putAcross(trail.name, trail.line, pointAt(trail, trail.length * share), "trail"));
 		}
 		if (view.scale > 0.11) {
-			for (const trail of trails) {
-				for (const span of trail.spans) putAcross(span.name, span.line, span.middle);
-			}
+			for (const span of longestFirst(trails.flatMap(({ spans }) => spans))) putAcross(span.name, span.line, span.middle);
 		}
 		putLandmarkNames(trailheads.map((trailhead) => ({ name: trailhead.name, members: [trailhead], isStadium: false, isFirst: false, from: FULL_LANDMARKS_FROM, long: 0 })));
 	}
 	// The names of side streets and steps come after every other, and take the room of none.
-	if (view.scale > STREET_NAMES_FROM) namedStreets().forEach((street) => putRoad(street, layout.other - 1, 400, "quiet"));
+	if (view.scale > STREET_NAMES_FROM) longestFirst(namedStreets()).forEach((street) => putRoad(street, layout.other - 1, 400, "quiet"));
 	laid = { key, labels, signs, marks };
 	return labels;
 }

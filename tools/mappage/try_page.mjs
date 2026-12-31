@@ -405,10 +405,15 @@ const checks = {
 	"no name of a landmark, a park or a lake lies over a road, another lake or another landmark, or so near another name that the two read as one": () => {
 		const faults = [];
 		let named = 0;
-		const page = openPage(file, { change: addAll });
+		// Two pools of one name with it, which stand too far apart to share it and so near that the name of one could lie on the other.
+		const page = openPage(file, { change: (data) => {
+			addAll(data);
+			const [cx, cy] = aroundFirst(data).at;
+			for (const y of [100, 142]) data.landmarks.push({ name: "Try Twin Pool", kind: "pool", at: [cx + 1000, cy + y], footprint: [20, 20], bearing: 90 });
+		} });
 		const names = new Set([...page.data.landmarks, ...page.data.grounds].map(({ name }) => name));
 		const roads = page.run("carRoads.map(({ kind, line }) => ({ kind, line: Array.from(line) }))");
-		const outlines = page.run("landmarks.map((landmark) => ({ name: landmark.name, line: cornersOf(landmark, halfSizes(landmark)) })).concat(grounds.filter(({ kind }) => kind === 'basin').map(({ name, line }) => ({ name, line: Array.from(line) })))");
+		const outlines = page.run("landmarks.map((landmark) => ({ name: landmark.name, line: cornersOf(landmark, halfSizes(landmark)) })).concat(grounds.filter(({ kind }) => kind === 'basin').map(({ name, line }) => ({ name, line: Array.from(line), isLake: true })))");
 		// Places all along a line, 3 m apart.
 		const along = (line) => {
 			const out = [];
@@ -419,16 +424,19 @@ const checks = {
 			return out;
 		};
 		const roadPlaces = roads.map(({ kind, line }) => ({ kind, places: along(line) }));
-		const outlinePlaces = outlines.map(({ name, line }) => ({ name, places: along(line) }));
+		const outlinePlaces = outlines.map(({ name, line, isLake }) => ({ name, isLake, places: along(line) }));
 		const inks = ["landmark-ink", ...page.run("Object.values(GROUNDS).map(({ ink }) => ink)")];
 		for (const scale of [0.12, 0.2, 0.22, 0.31, 0.45, 0.6, 0.8, 1, 1.3, 1.8, 2.2, 4]) {
 			page.run(`view.scale = ${scale}`);
 			const labels = page.run("labelsNow().map(({ lines, x, y, width, size, ink }) => ({ ink, name: lines.join(' '), x, y, across: width / 2 / view.scale, up: (lines.length * size * 1.12) / 2 / view.scale }))").filter(({ ink }) => inks.includes(ink));
-			for (const { name, x, y, across, up } of labels.filter((label) => names.has(label.name))) {
+			for (const { name, ink, x, y, across, up } of labels.filter((label) => names.has(label.name))) {
 				named += 1;
 				const isOn = ([px, py], reach) => Math.abs(px - x) < across + reach && Math.abs(py - y) < up + reach;
 				if (roadPlaces.some(({ kind, places }) => places.some((place) => isOn(place, page.run(`roadWidth("${kind}")`) / 2 / scale)))) faults.push(`${name} is on a road at ${scale}`);
-				const on = outlinePlaces.find((outline) => outline.name !== name && outline.places.some((place) => isOn(place, 0)));
+				// The name of a lake may lie on that lake, but on no other thing that is called so. That of a landmark stands beside it.
+				const farTo = ({ places }) => Math.min(...places.map(([px, py]) => Math.hypot(px - x, py - y)));
+				const [own] = ink === "landmark-ink" ? [] : outlinePlaces.filter((outline) => outline.isLake && outline.name === name).sort((a, b) => farTo(a) - farTo(b));
+				const on = outlinePlaces.find((outline) => outline !== own && outline.places.some((place) => isOn(place, 0)));
 				if (on) faults.push(`${name} is on ${on.name} at ${scale}`);
 			}
 			const written = labels.filter(({ ink }) => ink === "landmark-ink");
@@ -523,6 +531,27 @@ const checks = {
 			const [a, b] = ["Try Shed", "Try trailhead"].map((name) => labelsOf(page).find((label) => label.name === name).boxes[0]);
 			assert(Math.max(a[0] - b[2], b[0] - a[2]) >= 13 || Math.max(a[1] - b[3], b[1] - a[3]) >= 9, `${apart} m apart`);
 		}
+	},
+	"what is named first has its name on its own side of the road where there is a place, and across it where there is none": () => {
+		// A pool with main streets close by on its right, over it and under it. On its left are side streets, which its name may lie over, or main
+		// streets, which it may not.
+		const spotBy = (kindOnLeft) => {
+			const page = openPage(file, { change: (data) => {
+				clearMap(data);
+				const { at: [cx, cy], pack, road } = aroundFirst(data);
+				data.landmarks.push({ name: "Try Pool", kind: "pool", at: [cx + 500, cy + 500], footprint: [10, 10], bearing: 90, named_first: true });
+				data.roads.push(...[[[512, 290], [512, 720]], [[300, 482], [700, 482]], [[300, 518], [700, 518]]].map((points) => road("main", "", points)));
+				for (let x = 360; x < 495; x += 4) {
+					const line = [[x, 290], [x, 720]];
+					if (kindOnLeft === "main") data.roads.push(road("main", "", line));
+					else data.streets.push({ kind: "local", line: pack(line) });
+				}
+			} });
+			page.look(...besideFirst(page, 500, 500), 1);
+			return page.run("labelsNow()").find(({ lines }) => lines.join(" ") === "Try Pool").x - besideFirst(page, 500, 0)[0];
+		};
+		const [own, across] = ["street", "main"].map(spotBy);
+		assert(own < 0 && across > 0, `${own} and ${across}`);
 	},
 	"a stadium takes no place from what is named first while that has another": () => {
 		// The one place of the stadium's name is under it, which is the nearest one to the pool below too.
@@ -729,6 +758,32 @@ const checks = {
 			}
 		}
 		assert.equal(shown.size, 2);
+	},
+	"of two roads of one name, and of two bridges, the longer has it": () => {
+		// The short one lies in line with the long one, nearer than two places of one name may be. Either may come first in the file.
+		const [long, short] = [[[200, 400], [700, 400]], [[750, 400], [950, 400]]];
+		for (const [name, kind, isBridge] of [["Try Shore Drive", "local", false], ["Try Shore Trail", "trail", false], ["Try Twin Bridge", "local", true]]) {
+			for (const both of [[long, short], [short, long]]) {
+				const page = openPage(file, { change: (data) => {
+					clearMap(data);
+					const { road } = aroundFirst(data);
+					data.roads.push(...both.map((points) => road(kind, isBridge ? "" : name, points, isBridge ? [{ kind: "bridge", name, from: 0, to: (points[1][0] - points[0][0]) / data.unit }] : [])));
+				} });
+				page.run("view.scale = 1");
+				const spots = page.run("labelsNow()").filter(({ lines }) => lines.join(" ") === name).map(({ x }) => Math.round(x - besideFirst(page, 0, 0)[0]));
+				assert(spots.length === 1 && spots[0] > 200 && spots[0] < 700, `${name}, the ${both[0] === long ? "long" : "short"} one first: ${spots}`);
+			}
+		}
+	},
+	"Lake Drive has its name on the long road past the lake, the pool and the dog park, not on the short way by the zoo": () => {
+		const page = openPage(file, { width: 1500, height: 1000 });
+		const drives = page.run("carRoads.filter(({ name }) => name === 'Lake Drive').map(({ length, line }) => ({ length, line: Array.from(line) }))").sort((a, b) => b.length - a.length);
+		if (drives.length < 2) return "there are no two roads of that name on this map";
+		for (const scale of [0.65, 1, 1.6]) {
+			page.run(`view.scale = ${scale}`);
+			const gaps = page.run("labelsNow()").filter(({ lines }) => lines.join(" ") === "Lake Drive").map(({ x, y }) => page.run("gapToLine")(drives[0].line, x, y) * scale);
+			assert(gaps.some((gap) => gap < 20), `at ${scale}: ${gaps.length ? gaps.map((gap) => Math.round(gap)).join(" and ") + " pixels off" : "no name"}`);
+		}
 	},
 	"two roads of one name are both named when a small window cannot show both": () => {
 		// 500 m apart, which at one pixel a metre is more than a phone is wide and less than SAME_NAME_APART.
