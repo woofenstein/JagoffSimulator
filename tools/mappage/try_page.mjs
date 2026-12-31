@@ -140,10 +140,10 @@ function addStreets(data) {
 	data.grounds.push({ kind: "park", name: STREET_NAMES.woods, at: [cx + 900, cy - 380], rings: [rectangle(700, -700, 1100, -350)], has_woods: true,
 		open: [rectangle(800, -650, 1000, -450), pack([[880, -570], [880, -530], [920, -530], [920, -570], [880, -570]])] });
 }
-// One landmark of each kind that a map may have, in a row, and the kinds that lie flat on the ground.
+// One landmark of each kind that a map may have, in three rows, and the kinds that lie flat on the ground.
 const FLAT_KINDS = ["court", "sand_court", "pool", "dog_park", "track", "playground", "garden", "car_park"];
 const LANDMARK_KINDS = ["building", "tower", "church", "hall", "works", "mall", "stadium", "monument", "statue", "overlook", "trailhead", ...FLAT_KINDS];
-const kindAt = (i) => [-900 + 100 * i, 1300];
+const kindAt = (i) => [100 + 100 * (i % 7), 100 + 100 * Math.floor(i / 7)];
 function addEveryKind(data) {
 	const [cx, cy] = aroundFirst(data).at;
 	LANDMARK_KINDS.forEach((kind, i) => data.landmarks.push({ name: "Try " + kind, kind, at: [cx + kindAt(i)[0], cy + kindAt(i)[1]], footprint: [24, 14], bearing: 60 }));
@@ -393,8 +393,9 @@ const checks = {
 			const pieces = drawnNow(page).filter(({ box }) => box[0] >= x - 80 && box[2] <= x + 80 && box[1] >= y - 80 && box[3] <= y + 80);
 			const isBuilt = pieces.some(({ words }) => words.startsWith("fill " + page.run("colors.landmark") + " "));
 			assert.equal(isBuilt, !FLAT_KINDS.includes(kind) && kind !== "trailhead", `${kind} is drawn as a building, or not as one`);
-			// Its look without where it is: the colors, and how many corners each piece has.
-			const look = pieces.filter(({ words }) => !words.startsWith("words Try")).map(({ words, path }) => words.split(" ").slice(0, 2).join(" ") + " " + (path?.steps.length ?? "")).join(", ");
+			// Its look without where it is: the colors, and the corners of each piece as seen from its first.
+			const shapeOf = ({ steps }) => steps.map(([kind, ...spot]) => kind + spot.map((figure, k) => Math.round(figure - steps[0][k + 1]))).join(" ");
+			const look = pieces.filter(({ words }) => !words.startsWith("words Try")).map(({ words, path }) => words.split(" ").slice(0, 2).join(" ") + " " + (path ? shapeOf(path) : "")).join(", ");
 			assert(look !== "", kind);
 			assert(!looks.has(look), `${kind} looks as ${looks.get(look)} does`);
 			looks.set(look, kind);
