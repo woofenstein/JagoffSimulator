@@ -637,6 +637,20 @@ func test_a_road_that_ends_beside_one_road_just_past_its_junction_with_another_j
 	assert_eq(laying.free[1] & 2, 2, "an end 12 m past the road it crossed meets nothing more")
 	assert_eq(laying.join_m[0].size(), 1, "and the main road has the one junction")
 
+func test_no_street_is_bent_to_a_junction_of_roads_that_has_another_just_past_it() -> void:
+	# A road leaves the main road southward, and a third leaves that one 11 m on, as Second Avenue and Route 885 meet
+	# Hazelwood Avenue. The streets that come south from a road above are bent to no junction of the main road's there:
+	# the road southward would have a street's junction 11 m from the next.
+	for shift: float in [0.0, 15.0, 30.0, 45.0, 60.0, 75.0]:
+		var main := _straight(Vector2.ZERO, 90.0)
+		var south := PackedVector2Array([Vector2.ZERO, Vector2(0.0, 290.0)])
+		var third := PackedVector2Array([Vector2(0.0, 11.0), Vector2(390.0, 200.0)])
+		var above := PackedVector2Array([Vector2(-390.0 + shift, -160.0), Vector2(390.0, -160.0)])
+		var seeds: Array[PackedVector2Array] = [main, south, third, above]
+		var streets := MapStreets.lay(_laid_on([_box(Vector2.ZERO, Vector2(800.0, 600.0))], seeds, _field(90.0, 1.0, seeds)))
+		_assert_no_faults(streets, seeds, "the road above starts %s m on" % shift)
+		assert_gt(streets.size(), 4, "and streets are laid")
+
 func test_a_half_that_came_to_nothing_does_not_stop_the_half_that_grows_the_other_way() -> void:
 	var main := _straight(Vector2.ZERO, 90.0)
 	var seeds: Array[PackedVector2Array] = [main]
@@ -1935,9 +1949,9 @@ func test_a_map_has_side_streets_only_when_they_are_asked_for() -> void:
 ## The side streets as they came out when they were last meant to change. They are fixed for what is laid after them and
 ## for the owner's notes, so whatever moves one by accident fails here. A task that means to move them renews these
 ## figures from the test's own output, and says so.
-const SIDE_STREETS := 1342
-const SIDE_METRES := 267270.2
-const SIDE_JOINS := 2762
+const SIDE_STREETS := 1351
+const SIDE_METRES := 268312.3
+const SIDE_JOINS := 2784
 ## Renewed for the owner's round 3 note 3: one street of Lincoln-Lemington-Belmar ends 9 m sooner, short of where Route 28 goes on.
 ## Renewed for round 4's Panther Hollow Bridge: the Boulevard of the Allies ends at a junction with its road and no longer
 ## free, so Oakland's first street off it starts 1 m farther along, and the next, of 256 m, no longer has room beside it.
@@ -1966,7 +1980,10 @@ const SIDE_JOINS := 2762
 ## of its ground still filled. No other line moves.
 ## Renewed for the ids that no count makes: 1,333 streets, paths and flights that have no pin are named by the middle of
 ## their lines ("st:shadyside:1840_-312"), as are the 62 blocks left out. No line, height or join changes.
-const SIDE_HASH := "82b9703e9baad2c340359dee38f637a4633e15f49219a88a2aedc82ffec2a674"
+## Renewed for round 5's landmarks at their real spots: the stand-ins they take the place of are gone, and streets are
+## laid where those stood. Mt. Oliver 4 > 8 streets, 476 > 1,126 m; Hazelwood 16 > 20, 2,639 > 3,020 m; Brookline
+## 36 > 37, 7,862 > 7,873 m; one flight of steps in Arlington lies elsewhere. No street with a name moves.
+const SIDE_HASH := "46c22322f19d822b108be24351776d2377fc2b6b51b0b919a613a7c750aa1167"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():

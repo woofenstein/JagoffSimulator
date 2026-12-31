@@ -384,6 +384,24 @@ func _to_join(index: int, metres: float) -> float:
 		least = minf(least, absf(m - metres))
 	return least
 
+## Whether a line that has a junction at `at` has another one too near it. Roads may meet so; a street that came to
+## such a junction would have part in the two.
+func _is_crowded(at: Vector2) -> bool:
+	var asked := {}
+	for stretch in _near(Rect2(at, Vector2.ZERO).grow(SAME_M)):
+		var index := line_of[stretch]
+		if index < 0 or gone[stretch] == 1 or asked.has(index):
+			continue
+		asked[index] = true
+		for i in join_m[index].size():
+			if join_at[index][i].distance_to(at) > SAME_M:
+				continue
+			for metres in join_m[index]:
+				var apart := absf(metres - join_m[index][i])
+				if apart > SAME_M and apart < JUNCTION_M:
+					return true
+	return false
+
 ## Where the seeds cross and meet each other, and which of their ends meet nothing.
 func _join_seeds() -> void:
 	var done := {}
@@ -780,7 +798,7 @@ func _meet(half: Half, crossing: Dictionary, way: Vector2, own_m: float, last_m:
 		met["how"] = ENDS
 		met["m"] = join_m[other][nearest]
 		met["at"] = join_at[other][nearest]
-		return met if _bend(half, met, own_m, last_m, way) else {}
+		return met if not _is_crowded(met["at"]) and _bend(half, met, own_m, last_m, way) else {}
 	# Past the last junction of a line with a free end, too near that end: a street is shortened to here. A seed
 	# cannot be, so the street ends on the seed's end if it can be bent to it.
 	for which: int in [1, 2]:
@@ -889,7 +907,7 @@ func _join_beside(half: Half, other: int, q: Vector2, way: Vector2, own_m: float
 	for step in range(-reach, reach + 1):
 		places.append(clampf(nearest + step * STEP_M, 0.0, _length(other)))
 	for m in join_m[other]:
-		if absf(m - nearest) <= SLANT_ALONG_M:
+		if absf(m - nearest) <= SLANT_ALONG_M and not _is_crowded(_place(other, m)):
 			places.append(m)
 	var tries: Array[Array] = []
 	for m in places:
@@ -1225,7 +1243,7 @@ func _set_out(index: int, metres: float, mask: int) -> int:
 			mask &= ~join_sides[index][i]
 	if metres <= SAME_M or metres >= _length(index) - SAME_M:
 		return 0    # from its end a line is carried on, if at all: the line it ends on has its own junctions
-	if _on_keep_out(start):
+	if _on_keep_out(start) or _is_crowded(start):
 		return 0
 	if metres < JUNCTION_M + SPARE_M or metres > _length(index) - JUNCTION_M - SPARE_M:
 		if _to_join(index, metres) > SAME_M:
