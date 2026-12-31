@@ -89,6 +89,8 @@ questions that the 2b design must settle. They are not repeated here.
   three checks of `try_page.mjs` sweep every zoom on their own.
 - **Two official names are left in the reference table:** the rows of the 62nd Street Bridge and the Homestead High Level
   Bridge. No page shows them. A `goes_by` in `road_list.json` mends each, as it did for four others.
+- **Two wordings to put right in passing:** the header of the stand-ins in `map_cli.gd` (`landmark_lines()`), and the comment
+  on a # in quotes in `test_map_street_file.gd`.
 - **`linesCross()` in `page_logic.js`** misses a crossing that falls exactly on the point where two parts of a road meet.
 - **`test_map_grades.gd`** pins three depths that come from its own output.
 - **Node 26.13 stopped with exit 139** in some runs of `try_page.mjs` on the owner's computer, with no check failed. Nothing

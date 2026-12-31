@@ -97,6 +97,7 @@ The rest of this page is in engineers' language.
 67. the Bath house may wait at 1.0 (it has its sign there, and its name from 1.85) — the owner named the road, the lake, the pool and the dog park, not the bath house — if wrong, one label.
 68. the switches check on a made-up map stands — it still fails on six pages with a broken switch — if wrong, one check.
 69. two more official names in the reference (62nd Street Bridge's row, Homestead bridge's row) and linesCross() at a joint go to 2b's record — no page shows them, and there is no second wave — if wrong, two rows and one comparison.
+70. two wordings stay as they are (the report calls all 15 stand-ins "for a landmark of the area", though five stand for one certain thing; a comment in test_map_street_file.gd says that no script has a # in quotes, and one has) — no behavior hangs on them, and a second wave is not worth it — if wrong, two lines.
 
 ## Small findings left
 
