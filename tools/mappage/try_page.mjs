@@ -402,11 +402,11 @@ const checks = {
 			assert(isNamed(labelsOf(page), "Try " + kind), `${kind} has no name`);
 		});
 	},
-	"no name of a landmark lies over a road, a lake or another landmark, or so near another name that the two read as one": () => {
+	"no name of a landmark, a park or a lake lies over a road, another lake or another landmark, or so near another name that the two read as one": () => {
 		const faults = [];
 		let named = 0;
 		const page = openPage(file, { change: addAll });
-		const names = new Set(page.data.landmarks.map(({ name }) => name));
+		const names = new Set([...page.data.landmarks, ...page.data.grounds].map(({ name }) => name));
 		const roads = page.run("carRoads.map(({ kind, line }) => ({ kind, line: Array.from(line) }))");
 		const outlines = page.run("landmarks.map((landmark) => ({ name: landmark.name, line: cornersOf(landmark, halfSizes(landmark)) })).concat(grounds.filter(({ kind }) => kind === 'basin').map(({ name, line }) => ({ name, line: Array.from(line) })))");
 		// Places all along a line, 3 m apart.
@@ -420,17 +420,19 @@ const checks = {
 		};
 		const roadPlaces = roads.map(({ kind, line }) => ({ kind, places: along(line) }));
 		const outlinePlaces = outlines.map(({ name, line }) => ({ name, places: along(line) }));
-		for (const scale of [0.12, 0.2, 0.31, 0.5, 0.8, 1.3, 2.2, 4]) {
+		const inks = ["landmark-ink", ...page.run("Object.values(GROUNDS).map(({ ink }) => ink)")];
+		for (const scale of [0.12, 0.2, 0.22, 0.31, 0.45, 0.6, 0.8, 1, 1.3, 1.8, 2.2, 4]) {
 			page.run(`view.scale = ${scale}`);
-			const labels = page.run("labelsNow().filter(({ ink }) => ink === 'landmark-ink').map(({ lines, x, y, width, size }) => ({ name: lines.join(' '), x, y, across: width / 2 / view.scale, up: (lines.length * size * 1.12) / 2 / view.scale }))");
+			const labels = page.run("labelsNow().map(({ lines, x, y, width, size, ink }) => ({ ink, name: lines.join(' '), x, y, across: width / 2 / view.scale, up: (lines.length * size * 1.12) / 2 / view.scale }))").filter(({ ink }) => inks.includes(ink));
 			for (const { name, x, y, across, up } of labels.filter((label) => names.has(label.name))) {
 				named += 1;
 				const isOn = ([px, py], reach) => Math.abs(px - x) < across + reach && Math.abs(py - y) < up + reach;
 				if (roadPlaces.some(({ kind, places }) => places.some((place) => isOn(place, page.run(`roadWidth("${kind}")`) / 2 / scale)))) faults.push(`${name} is on a road at ${scale}`);
-				const on = outlinePlaces.find((outline) => outline.places.some((place) => isOn(place, 0)));
+				const on = outlinePlaces.find((outline) => outline.name !== name && outline.places.some((place) => isOn(place, 0)));
 				if (on) faults.push(`${name} is on ${on.name} at ${scale}`);
 			}
-			labels.forEach((a, i) => labels.slice(i + 1).forEach((b) => {
+			const written = labels.filter(({ ink }) => ink === "landmark-ink");
+			written.forEach((a, i) => written.slice(i + 1).forEach((b) => {
 				const apart = Math.max(Math.abs(a.x - b.x) - a.across - b.across, Math.abs(a.y - b.y) - a.up - b.up) * scale;
 				if (apart < 7) faults.push(`${a.name} and ${b.name} are ${apart.toFixed(1)} pixels apart at ${scale}`);
 			}));
@@ -510,12 +512,133 @@ const checks = {
 		const names = Array.from(labelsOf(page), ({ name }) => name);
 		assert.deepEqual([...first].filter((name) => !names.includes(name)), []);
 	},
-	"a lake that its name does not fit on has it beside it": () => {
+	"no two names of a landmark and a trailhead side by side read as one": () => {
+		for (let apart = 60; apart <= 130; apart += 5) {
+			const page = openPage(file, { change: (data) => {
+				clearMap(data);
+				const [cx, cy] = aroundFirst(data).at;
+				for (const [name, kind, x] of [["Try Shed", "building", 400], ["Try trailhead", "trailhead", 400 + apart]]) data.landmarks.push({ name, kind, at: [cx + x, cy + 400], footprint: [10, 10], bearing: 90 });
+			} });
+			page.look(...besideFirst(page, 400, 400), 1);
+			const [a, b] = ["Try Shed", "Try trailhead"].map((name) => labelsOf(page).find((label) => label.name === name).boxes[0]);
+			assert(Math.max(a[0] - b[2], b[0] - a[2]) >= 13 || Math.max(a[1] - b[3], b[1] - a[3]) >= 9, `${apart} m apart`);
+		}
+	},
+	"a stadium takes no place from what is named first while that has another": () => {
+		// The one place of the stadium's name is under it, which is the nearest one to the pool below too.
+		const page = openPage(file, { change: (data) => {
+			clearMap(data);
+			const { at: [cx, cy], road } = aroundFirst(data);
+			data.landmarks.push({ name: "Try Pool", kind: "pool", at: [cx + 500, cy + 500], footprint: [10, 10], bearing: 90, named_first: true }, { name: "Try Bowl", kind: "stadium", at: [cx + 500, cy + 455], footprint: [20, 20], bearing: 90 });
+			data.roads.push(road("main", "", [[300, 437], [700, 437]]));
+		} });
+		page.look(...besideFirst(page, 500, 500), 1);
+		assert.deepEqual(["Try Bowl", "Try Pool"].filter((name) => !isNamed(labelsOf(page), name)), []);
+	},
+	"a line from a name does not end by another thing": () => {
+		// A pool with a court against its right side, and a street close over it, to the left of it and under it.
+		const page = openPage(file, { change: (data) => {
+			clearMap(data);
+			const { at: [cx, cy], road } = aroundFirst(data);
+			for (const [name, kind, x, footprint] of [["Try Pool", "pool", 500, [4, 10]], ["Try Court", "court", 512.5, [20, 10]]]) data.landmarks.push({ name, kind, at: [cx + x, cy + 500], footprint, bearing: 90 });
+			data.roads.push(...[[[485, 487.5], [700, 487.5]], [[490.5, 489], [490.5, 511]], ...[16, 28, 40, 52, 64].map((down) => [[300, 500 + down], [700, 500 + down]])].map((points) => road("main", "", points)));
+		} });
+		page.look(...besideFirst(page, 500, 500), 1);
+		const label = page.run("labelsNow()").find(({ lines }) => lines.join(" ") === "Try Pool");
+		assert(label && label.leader, "it stands across the street from its pool");
+		const [x, y] = besideFirst(page, 0, 0).map((figure, i) => label.leader[2 + i] - figure);
+		assert(Math.hypot(Math.max(502.5 - x, 0), Math.max(495 - y, 0, y - 505)) >= 3, `it ends at ${x}, ${y}`);
+	},
+	"a line from a name ends on what it names and by nothing else, crosses no name, and is there wherever a road lies between": () => {
+		const page = openPage(file, { change: addAll });
+		const roads = page.run("carRoads.map(({ line }) => Array.from(line))").flatMap((line) => Array.from({ length: line.length / 2 - 1 }, (_, i) => line.slice(2 * i, 2 * i + 4)));
+		const sideOf = ([x1, y1, x2, y2], x, y) => Math.sign((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1));
+		const cross = (a, b) => sideOf(a, b[0], b[1]) * sideOf(a, b[2], b[3]) < 0 && sideOf(b, a[0], a[1]) * sideOf(b, a[2], a[3]) < 0;
+		const [faults, gapToLine] = [[], page.run("gapToLine")];
+		let lines = 0;
+		for (const scale of [0.12, 0.2, 0.25, 0.31, 0.4, 0.5, 0.65, 0.8, 1, 1.3, 1.8, 2.2, 3, 4]) {
+			page.run(`view.scale = ${scale}`);
+			// All in metres: the outline of each thing as it is drawn, and of its sign.
+			const things = page.run(`(() => {
+				const names = labelsNow();
+				const drawn = [...landmarks, ...trailheads].flatMap((landmark) => {
+					const sign = laid.marks.get(landmark) || laid.signs.get(landmark);
+					const half = sign && ((isTrailhead(landmark) ? signSize() : markSize(landmark)) / 2 + 1) / view.scale;
+					const outlines = isTrailhead(landmark) && !isGroundShown(landmark) ? [] : [cornersOf(landmark, drawnHalfSizes(landmark).map((figure) => figure / view.scale))];
+					if (sign) outlines.push([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].flatMap(([x, y]) => [sign[0] + x * half, sign[1] + y * half]));
+					return outlines.map((line) => ({ name: landmark.name, line: Array.from(line), landmark }));
+				});
+				return [...drawn, ...grounds.map(({ name, line }) => ({ name, line: Array.from(line), isGround: true }))];
+			})()`);
+			const labels = page.run("labelsNow().map((label) => ({ ...label, name: label.lines.join(' '), boxes: textBoxes(label.x, label.y, label.width / view.scale, (label.lines.length * label.size * 1.12) / view.scale, label.angle) }))");
+			const inks = page.run("Object.values(GROUNDS).map(({ ink }) => ink)");
+			for (const label of labels.filter(({ ink, name }) => ink === "landmark-ink" || (inks.includes(ink) && things.some((thing) => thing.isGround && thing.name === name)))) {
+				const isGround = inks.includes(label.ink);
+				const own = things.filter((thing) => thing.name === label.name && Boolean(thing.isGround) === isGround);
+				if (label.leader) {
+					lines += 1;
+					const [x1, y1, x2, y2] = label.leader;
+					if (!own.some(({ line }) => gapToLine(line, x2, y2) * scale < 0.6)) faults.push(`the line of ${label.name} ends on nothing of it at ${scale}`);
+					const other = things.find((thing) => !thing.isGround && thing.name !== label.name && (page.run("isWithin")(thing.line, x2, y2) || gapToLine(thing.line, x2, y2) * scale < 2.9));
+					if (other) faults.push(`the line of ${label.name} ends by ${other.name} at ${scale}`);
+					const long = Math.hypot(x2 - x1, y2 - y1) * scale;
+					for (let at = 1; at < long - 5; at++) {
+						const [x, y] = [x1 + (at / long) * (x2 - x1), y1 + (at / long) * (y2 - y1)];
+						const over = labels.find((one) => one !== label && one.boxes.some((box) => meet(box, [x, y, x, y])));
+						if (!over) continue;
+						faults.push(`the line of ${label.name} crosses ${over.name} at ${scale}`);
+						break;
+					}
+				} else if (!(isGround && own.some(({ line }) => page.run("isWithin")(line, label.x, label.y)))) {
+					// The shortest way from the name to what it names.
+					const [left, top, right, bottom] = label.boxes[0];
+					let [way, least] = [null, Infinity];
+					for (const { line } of own) {
+						for (let k = 2; k < line.length; k += 2) {
+							const steps = Math.ceil((Math.hypot(line[k] - line[k - 2], line[k + 1] - line[k - 1]) * scale) / 2) || 1;
+							for (let i = 0; i <= steps; i++) {
+								const [x, y] = [0, 1].map((j) => line[k - 2 + j] + (i / steps) * (line[k + j] - line[k - 2 + j]));
+								const from = [Math.min(Math.max(x, left), right), Math.min(Math.max(y, top), bottom)];
+								const far = Math.hypot(x - from[0], y - from[1]);
+								if (far < least) [way, least] = [[...from, x, y], far];
+							}
+						}
+					}
+					if (!way) faults.push(`${label.name} is there at ${scale} with nothing to name`);
+					else if (roads.some((road) => cross(road, way))) faults.push(`a road lies between ${label.name} and its thing at ${scale}, and no line`);
+				}
+			}
+		}
+		assert(lines > 0);
+		assert.deepEqual(faults.slice(0, 15), []);
+	},
+	"the name of a park finds the clear place within it, over side streets if need be, and stands beside it where there is none": () => {
+		// A park with streets across all of it but for a corner, which is too narrow for the name in one line.
+		const spotIn = (isShut, minor = false) => {
+			const page = openPage(file, { change: (data) => {
+				clearMap(data);
+				const { at: [cx, cy], pack, road, rectangle } = aroundFirst(data);
+				data.grounds.push({ kind: "park", name: "Try Meadow Park", at: [cx + 500, cy + 500], rings: [rectangle(300, 300, 700, 700)], open: [], has_woods: false, named_first: false });
+				for (let y = 310; y < 700; y += 12) data.roads.push(road("main", "", [[300, y], [isShut || y < 610 ? 700 : 605, y]]));
+				if (minor) data.streets.push({ kind: "local", line: pack([[650, 600], [650, 700]]) });
+			} });
+			page.look(...besideFirst(page, 500, 500), 1);
+			const label = page.run("labelsNow()").find(({ lines }) => lines.join(" ") === "Try Meadow Park");
+			return label && besideFirst(page, 0, 0).map((figure, i) => [label.x, label.y][i] - figure);
+		};
+		for (const minor of [false, true]) {
+			const [x, y] = spotIn(false, minor) || [];
+			assert(x > 605 && x < 700 && y > 610 && y < 700, `${x}, ${y}`);
+		}
+		const [x, y] = spotIn(true) || [];
+		assert(x < 300 || x > 700 || y < 300 || y > 700, `${x}, ${y}`);
+	},
+	"a lake or a park that its name does not fit on has it beside it": () => {
 		const page = openPage(file, { change: (data) => {
 			clearMap(data);
 			const { at: [cx, cy], rectangle } = aroundFirst(data);
 			for (const [name, left, right] of [["Try Narrow Pond", 300, 320], ["Try Wide Pond", 700, 900]]) {
-				data.grounds.push({ kind: "basin", name, at: [cx + (left + right) / 2, cy + 340], rings: [rectangle(left, 310, right, 370)], open: [], has_woods: false, named_first: false });
+				data.grounds.push({ kind: name.includes("Narrow") ? "park" : "basin", name, at: [cx + (left + right) / 2, cy + 340], rings: [rectangle(left, 310, right, 370)], open: [], has_woods: false, named_first: false });
 			}
 		} });
 		for (const scale of [0.3, 0.6, 1]) {
@@ -578,16 +701,16 @@ const checks = {
 		const last = (name) => words.findLastIndex((text) => text.startsWith("fill " + page.run(`colors["${name}"]`)));
 		assert(last("park") < last("zoo") && last("park") < last("water"));
 	},
-	"the names of parks, landmarks and trails show as they were typed, a ground's within it or beside a lake": () => {
+	"the names of parks, landmarks and trails show as they were typed, a ground's within it or beside it": () => {
 		const page = openPage(file, { change: addOneOfEach });
 		const seen = new Set();
 		for (const at of [[500, 300], [-400, 250], [-300, -200], [300, -200], [150, 700], [150, 925]]) {
-			for (const scale of [0.15, 0.3, 0.6, 1.2]) {
+			for (const scale of [0.15, 0.3, 0.6, 1.2, 2.4]) {
 				page.look(...besideFirst(page, ...at), scale);
 				labelsOf(page).forEach(({ name }) => seen.add(name));
 				for (const label of page.run("labelsNow().map(({ lines, x, y }) => ({ name: lines.join(' '), x, y }))")) {
 					const grounds = page.run("grounds").filter(({ name }) => name === label.name && !page.data.places.some((place) => place.name === name));
-					const isAt = ({ kind, line }) => page.run("isWithin")(line, label.x, label.y) || (kind === "basin" && page.run("gapToLine")(line, label.x, label.y) * scale < 150);
+					const isAt = ({ line }) => page.run("isWithin")(line, label.x, label.y) || page.run("gapToLine")(line, label.x, label.y) * scale < 150;
 					assert(!grounds.length || grounds.some(isAt), `${label.name} at ${scale}`);
 				}
 			}

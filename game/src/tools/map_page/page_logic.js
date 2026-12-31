@@ -165,6 +165,13 @@ function lineMeetsBox(line, box) {
 	return false;
 }
 
+// Whether two straight lines cross, each given by its ends.
+function linesCross([x1, y1, x2, y2], [x3, y3, x4, y4]) {
+	const sideOf = (x, y) => (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+	const otherSideOf = (x, y) => (x4 - x3) * (y - y3) - (y4 - y3) * (x - x3);
+	return sideOf(x3, y3) * sideOf(x4, y4) < 0 && otherSideOf(x1, y1) * otherSideOf(x2, y2) < 0;
+}
+
 // A closed ring that runs round squares `side` long, as a line that bends round their corners: half way along each side
 // of a square it is where the ring is, and between two of those it cuts across the corner, never by more than half a side.
 // A corner is kept as it is when `isFree` says no of the box between it and the middle of its square, as [left, top,
@@ -313,11 +320,6 @@ class Room {
 			if (!keys) this.large.push(box);
 			else for (const key of keys) (this.cells.get(key) || this.cells.set(key, []).get(key)).push(box);
 		}
-	}
-
-	// The boxes that may meet one of these pixels.
-	near(box) {
-		return this.large.concat(this.cellsOf(box).flatMap((key) => this.cells.get(key) || []));
 	}
 
 	isFree(boxes) {
