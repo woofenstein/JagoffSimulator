@@ -50,14 +50,16 @@ const GROUNDS = {
 const LEAST_FOOTPRINT = 6;    // pixels, either way across a landmark that stands up
 const MARK = { least: 14, most: 22 };    // pixels, of the sign of such a landmark: as wide as the landmark is, between these
 const MARK_ASIDE = 0.8;    // widths of the sign that it may stand off its place, where that is no larger
+const NAMED_FROM = 8;    // pixels long that the drawing of a landmark is, for it to be named while its sign is not shown
 const SIDE_BY_SIDE = 20;    // metres between two things of one name that share it, at most
 const NAME_GAPS = [4, 9, 16, 25, 35];    // pixels between a landmark and its name
-const STADIUM_GAPS = [4, 9, 16, 20, 25, 30, 35, 42, 50, 60, 70];    // it may stand farther off a stadium
-const ENOUGH_SPOTS = 8;    // to choose from, so that none farther off is looked for
+const SOUGHT_GAPS = [4, 7, 9, 12, 16, 20, 25, 30, 35, 42, 50, 60, 75];    // it may stand farther off what people look for
+const ENOUGH_SPOTS = { first: 120, other: 8 };    // to choose from, so that none farther off is looked for
 const LEADER_FROM = 16;    // of those, from where a line leads from the name to the landmark, once side streets are named
 // What makes a place for the name of a landmark worse, in pixels of that gap: that it stands toward a corner, each side street
-// it lies over, that it is as near to another landmark, and each way to write it that comes before.
-const WORSE = { corner: 10, street: 9, other: 30, writing: 4 };
+// it lies over, that it is as near to another landmark, each way to write it that comes before, and each pixel that its letters are
+// smaller. The length of its line counts times itself, over the last figure, as a short one does no harm and a long one does.
+const WORSE = { corner: 10, street: 9, other: 30, writing: 4, smaller: 12, line: 50 };
 const NAMES_APART = 8;    // pixels between the names of two landmarks, or they would read as one
 const SIGN = { least: 11, metres: 24, most: 18 };    // of the P at a trailhead: pixels, and metres between, as for a road
 // Where a P may go from its trailhead, in widths of the P, the nearest first.
@@ -81,7 +83,7 @@ const LAYOUTS = [
 	{ full: 11, other: 10, aside: 0.5 },
 ];
 const LEAST_LETTERS = 10;    // pixels, of the smallest name
-const MOST_TRIES = 400;    // to find that room, for each of them
+const MOST_TRIES = 400;    // to find that room, for each of them, or for what is named first
 const END_DOT = { radius: 8, line: 4 };    // pixels, of the dot at an end of the drive that is shown
 const END_DOT_ACROSS = 2 * END_DOT.radius + END_DOT.line;
 const SAME_NAME_APART = 700;    // pixels between two places that show one name, or two names along one road
@@ -223,7 +225,7 @@ const grounds = data.grounds.map((ground) => {
 			addLine(woods, ring, true);
 		}
 	}
-	return { name: ground.name, kind: ground.kind, at: ground.at, line, box, width: box[2] - box[0], outline, open, woods };
+	return { name: ground.name, kind: ground.kind, isFirst: ground.named_first, at: ground.at, line, box, width: box[2] - box[0], outline, open, woods };
 });
 const isStadium = (landmark) => landmark.kind === "stadium";
 const isTrailhead = (landmark) => landmark.kind === "trailhead";
@@ -249,7 +251,8 @@ const flatThings = landmarks.filter(isFlat).map((landmark) => {
 	return { at: landmark.at, reach: Math.hypot(...halfSizes(landmark)), narrow: Math.min(...landmark.footprint), pieces };
 });
 
-// Landmarks of one name that lie side by side share it: { name, members, isStadium, from }, `from` in pixels to a metre.
+// Landmarks of one name that lie side by side share it: { name, members, isStadium, isFirst, from, long }, `from` in pixels to a
+// metre, and `long` the metres that they are drawn along. What `isFirst` is named before what lies round it.
 const landmarkGroups = [];
 for (const landmark of landmarks) {
 	const outline = cornersOf(landmark, halfSizes(landmark));
@@ -259,12 +262,18 @@ for (const landmark of landmarks) {
 	};
 	const group = landmarkGroups.find(({ name, members }) => name === landmark.name && members.some(isBeside));
 	if (group) group.members.push(landmark);
-	else landmarkGroups.push({ name: landmark.name, members: [landmark], isStadium: isStadium(landmark) });
+	else landmarkGroups.push({ name: landmark.name, members: [landmark], isStadium: isStadium(landmark), isFirst: landmark.named_first });
 }
 const fullRings = data.areas.filter((area) => area.level === "full").flatMap((area) => area.rings.map((ring) => unpack(ring, data.unit)));
 const isInFull = ([x, y]) => fullRings.some((ring) => isWithin(ring, x, y));
-for (const landmark of landmarks) landmark.from = isInFull(landmark.at) ? FULL_LANDMARKS_FROM : STREET_NAMES_FROM;
-for (const group of landmarkGroups) group.from = Math.min(...group.members.map(({ from }) => from));
+const isInPark = ([x, y]) => grounds.some(({ kind, line }) => kind === "park" && isWithin(line, x, y));
+// The small things of a park wait for the side streets, wherever it is.
+for (const landmark of landmarks) landmark.from = isInFull(landmark.at) && (isStadium(landmark) || !isInPark(landmark.at)) ? FULL_LANDMARKS_FROM : STREET_NAMES_FROM;
+for (const group of landmarkGroups) {
+	const { members } = group;
+	group.from = Math.min(...members.map(({ from }) => from));
+	group.long = Math.max(...members.flatMap((a) => members.map((b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) + Math.max(...a.footprint))));
+}
 
 // The side streets, city steps and park paths. No drive takes them, and a click never picks one.
 const streets = data.streets.map((packed) => {
@@ -976,18 +985,19 @@ function labelsNow() {
 		};
 	};
 	// On the ground it names, as near its middle as it lies over no road. Failing that a line or two higher or lower where the
-	// middle is taken, or nowhere.
+	// middle is taken, or nowhere. It says whether the name is there.
+	const groundLabel = (lines, kind) => make(lines, "italic 600 SIZE " + LETTERS, layout.other, GROUNDS[kind].ink);
 	const putGround = (ground) => {
-		if (!ground.at) return;
-		const label = make(inLines(ground.name), "italic 600 SIZE " + LETTERS, layout.other, GROUNDS[ground.kind].ink);
-		if (label.width > ground.width * view.scale * 1.5 + 14) return;
+		if (!ground.at) return false;
+		const label = groundLabel(inLines(ground.name), ground.kind);
+		if (label.width > ground.width * view.scale * 1.5 + 14) return false;
 		const elsewhere = spotsNamed(ground.name);
 		const [x, y] = ground.at.map((figure) => figure * view.scale);
 		const tryOne = (spotX, spotY) => isWithin(ground.line, spotX / view.scale, spotY / view.scale) && isFarFrom(elsewhere, spotX, spotY) && tryAt(label, spotX, spotY, 0);
 		const near = [0, -1, 1, -2, 2, -3, 3].flatMap((lines) => [0, -0.5, 0.5, -1, 1].map((share) => [share * label.width, lines * tallOf(label)]));
 		near.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 		const isClear = (box) => linesBy(box, ground)(box) === 0;
-		near.some(([right, down]) => isClear(boxesOf(label, x + right, y + down, 0)[0]) && tryOne(x + right, y + down))
+		return near.some(([right, down]) => isClear(boxesOf(label, x + right, y + down, 0)[0]) && tryOne(x + right, y + down))
 			|| [0, -1, 1, -2, 2].some((lines) => tryOne(x, y + lines * tallOf(label)));
 	};
 	// The line from the edge of a name to the nearest of the outlines, and the boxes it takes but for its end at the outline.
@@ -1027,59 +1037,78 @@ function labelsNow() {
 		if (at) marks.set(landmark, at);
 	};
 	// The names go beside them, each at the best place where it lies over no road, lake or other landmark. One that has none
-	// waits for a closer look. A landmark whose sign has no room has its name all the same, but a trailhead shows by its P
-	// alone. The one with the least choice goes first, but for the stadiums, which are what people look for: they may stand
-	// farther off as well, in letters a little smaller.
+	// waits for a closer look, and so does one with nothing there to belong to: neither its sign nor a drawing that is long
+	// enough. A trailhead shows by its P alone. The one with the least choice goes first, but for the stadiums, and after
+	// them what the map says is named first. These are what people look for: their names may stand farther off as well, in
+	// letters a little smaller. A group may be a lake too, which has its `outline` for members.
 	const putLandmarkNames = (groups) => {
 		const signOf = (landmark) => marks.get(landmark) || signs.get(landmark);
-		const shown = groups.filter(({ members, from }) => view.scale >= from && members.every((landmark) => !isTrailhead(landmark) || signOf(landmark))).map((group) => {
+		const isThere = ({ members, long }) => members.some(signOf) || long * view.scale >= NAMED_FROM;
+		const shown = groups.filter((group) => view.scale >= group.from && isThere(group)).map((group) => {
+			if (group.outline) {
+				const outline = Array.from(group.outline, (figure) => figure * view.scale);
+				return { ...group, outlines: [outline], box: boxOf(outline) };
+			}
 			// The outlines it is drawn in, its sign's among them.
 			const outlines = group.members.flatMap((landmark) => {
-				const isThere = !isTrailhead(landmark) || isGroundShown(landmark);
+				const isDrawn = !isTrailhead(landmark) || isGroundShown(landmark);
 				const outline = cornersOf(landmark, drawnHalfSizes(landmark).map((half) => half / view.scale)).map((figure) => figure * view.scale);
 				if (!signOf(landmark)) return [outline];
 				const [[x, y], half] = [signOf(landmark).map((figure) => figure * view.scale), (isTrailhead(landmark) ? signSize() : markSize(landmark)) / 2 + 1];
-				return [...(isThere ? [outline] : []), [x - half, y - half, x + half, y - half, x + half, y + half, x - half, y + half, x - half, y - half]];
+				return [...(isDrawn ? [outline] : []), [x - half, y - half, x + half, y - half, x + half, y + half, x - half, y + half, x - half, y - half]];
 			});
 			return { ...group, outlines, box: boxOf(outlines.flat()) };
 		});
+		// What is too small for a name is there to be mistaken all the same.
+		const drawn = layers.parks ? landmarks.map((landmark) => ({ landmark, box: boxOf(cornersOf(landmark, drawnHalfSizes(landmark)).map((figure, i) => landmark.at[i % 2] * view.scale + figure - landmark.at[i % 2])) })) : [];
+		const widened = (boxes, reach) => boxes.map(([left, top, right, bottom]) => [left - reach, top - reach, right + reach, bottom + reach]);
 		const waiting = shown.map((group) => {
 			const { name, box, outlines } = group;
-			const gaps = (group.isStadium ? STADIUM_GAPS : NAME_GAPS).filter((gap) => gap < LEADER_FROM || view.scale >= STREET_NAMES_FROM);
+			const isSought = group.isStadium || group.isFirst;
+			const gaps = (isSought ? SOUGHT_GAPS : NAME_GAPS).filter((gap) => gap < LEADER_FROM || view.scale >= STREET_NAMES_FROM);
 			const most = Math.max(...gaps) + 8;
-			const labels = (group.isStadium ? [0, 1, 2] : [0]).flatMap((smaller) => waysToWrite(name).map((lines) => landmarkLabel(lines, smaller)));
+			const ways = waysToWrite(name);
+			const labels = group.outline ? ways.map((lines) => groundLabel(lines, "basin"))
+				: (isSought ? [0, 1, 2, 3] : [0]).flatMap((smaller) => ways.map((lines) => landmarkLabel(lines, smaller)));
 			const [wide, tall] = [Math.max(...labels.map((label) => label.width)) + most, Math.max(...labels.map(tallOf)) + most];
 			const around = [box[0] - wide, box[1] - tall, box[2] + wide, box[3] + tall];
 			const linesUnder = linesBy(around);
 			const taken = room.near(around);
-			const others = shown.filter((other) => other !== group && boxesMeet([other.box], [around])).map((other) => other.box);
+			const others = [...shown.filter((other) => other !== group), ...drawn.filter(({ landmark }) => !group.members.includes(landmark))].map((other) => other.box).filter((other) => boxesMeet([other], [around]));
 			const spots = [];
 			for (const gap of gaps) {
-				if (spots.length >= ENOUGH_SPOTS) break;
+				if (spots.length >= (group.isFirst ? ENOUGH_SPOTS.first : ENOUGH_SPOTS.other)) break;
 				labels.forEach((label, writing) => {
-					for (const { x, y, aside } of spotsRound(box, label.width + 4, tallOf(label) + 2, gap, group.isStadium ? 6 : 3)) {
+					for (const { x, y, aside } of spotsRound(box, label.width + 4, tallOf(label) + 2, gap, isSought ? 6 : 3)) {
 						const own = boxesOf(label, x, y, 0);
 						if (boxesMeet(own, taken)) continue;
 						const over = linesUnder(own[0]);
 						if (over === Infinity) continue;
-						const isByOther = boxesMeet([[own[0][0] - gap, own[0][1] - gap, own[0][2] + gap, own[0][3] + gap]], others);
-						const spot = { label, x, y, worse: gap + WORSE.corner * aside + WORSE.street * over + WORSE.other * isByOther + WORSE.writing * writing };
+						const isNearOther = (reach) => boxesMeet(widened(own, reach), others);
+						const spot = { label, x, y, own, worse: gap + WORSE.corner * aside + WORSE.street * over + WORSE.other * isNearOther(gap) + WORSE.writing * (writing % ways.length) + WORSE.smaller * (layout.other - label.size) };
 						if (gap >= LEADER_FROM) {
+							// Where another is twice as near, it would be taken for that one's name.
+							if (!isSought && isNearOther(gap / 2)) continue;
 							spot.leader = leaderTo(own[0], outlines);
 							if (boxesMeet(spot.leader.boxes, taken)) continue;
+							const [x1, y1, x2, y2] = spot.leader.line;
+							spot.worse += ((x2 - x1) ** 2 + (y2 - y1) ** 2) / WORSE.line;
 						}
 						spots.push(spot);
 					}
 				});
 			}
-			return { isStadium: group.isStadium, spots: spots.sort((a, b) => a.worse - b.worse) };
+			return { isStadium: group.isStadium, isFirst: group.isFirst, spots: spots.sort((a, b) => a.worse - b.worse) };
 		});
-		waiting.sort((a, b) => b.isStadium - a.isStadium || a.spots.length - b.spots.length);
+		waiting.sort((a, b) => b.isStadium - a.isStadium || b.isFirst - a.isFirst || a.spots.length - b.spots.length);
+		// What is named first is laid together, so that none of it takes the only room of another.
+		const first = waiting.filter(({ isFirst }) => isFirst);
+		const areClear = (a, b) => !boxesMeet(widened(a.own, NAMES_APART), b.own) && !boxesMeet(a.leader?.boxes || [], [...b.own, ...(b.leader?.boxes || [])]) && !boxesMeet(b.leader?.boxes || [], a.own);
+		bestTogether(first.map(({ spots }) => spots), areClear, MOST_TRIES * first.length).forEach((spot, i) => { first[i].spots = spot ? [spot] : []; });
 		const named = [];    // the boxes of these names
 		for (const { spots } of waiting) {
-			spots.some(({ label, x, y, leader }) => {
-				const own = boxesOf(label, x, y, 0);
-				if (boxesMeet(own.map(([left, top, right, bottom]) => [left - NAMES_APART, top - NAMES_APART, right + NAMES_APART, bottom + NAMES_APART]), named)) return false;
+			spots.some(({ label, x, y, own, leader }) => {
+				if (boxesMeet(widened(own, NAMES_APART), named)) return false;
 				if (leader && !room.isFree(leader.boxes)) return false;
 				if (!tryAt(leader ? { ...label, leader: leader.line.map((figure) => figure / view.scale) } : label, x, y, 0)) return false;
 				if (leader) room.take(leader.boxes);
@@ -1204,8 +1233,11 @@ function labelsNow() {
 	if (layers.parks) {
 		standing.forEach(putMark);
 		takeFootprints(landmarks);
-		grounds.forEach(putGround);
-		putLandmarkNames(landmarkGroups);
+		const unnamed = grounds.filter((ground) => !putGround(ground));
+		// A lake that its name does not fit on has it beside it, as a landmark has.
+		const lakes = unnamed.filter(({ kind, name }) => kind === "basin" && !spotsNamed(name).length).map(({ name, isFirst, line, box }) => (
+			{ name, members: [], outline: line, isStadium: false, isFirst, from: STREET_NAMES_FROM, long: Math.max(box[2] - box[0], box[3] - box[1]) }));
+		putLandmarkNames([...landmarkGroups, ...lakes]);
 	}
 	if (layers.trails) {
 		trails.forEach((trail) => putRoad(trail, layout.other, 600, "trail"));
@@ -1219,7 +1251,7 @@ function labelsNow() {
 				for (const span of trail.spans) putAcross(span.name, span.line, span.middle);
 			}
 		}
-		putLandmarkNames(trailheads.map((trailhead) => ({ name: trailhead.name, members: [trailhead], isStadium: false, from: FULL_LANDMARKS_FROM })));
+		putLandmarkNames(trailheads.map((trailhead) => ({ name: trailhead.name, members: [trailhead], isStadium: false, isFirst: false, from: FULL_LANDMARKS_FROM, long: 0 })));
 	}
 	// The names of side streets and steps come after every other, and take the room of none.
 	if (view.scale > STREET_NAMES_FROM) namedStreets().forEach((street) => putRoad(street, layout.other - 1, 400, "quiet"));
@@ -1238,7 +1270,7 @@ function drawLabels() {
 	ctx.textBaseline = "middle";
 	ctx.lineJoin = "round";
 	for (const label of labelsNow()) {
-		if (!isSeen([label.x, label.y, label.x, label.y], (label.width + label.lines.length * label.size * 1.12) / 2 + (label.leader ? 2 * Math.max(...STADIUM_GAPS) : 6))) continue;
+		if (!isSeen([label.x, label.y, label.x, label.y], (label.width + label.lines.length * label.size * 1.12) / 2 + (label.leader ? 2 * Math.max(...SOUGHT_GAPS) : 6))) continue;
 		const [x, y] = toScreen(label.x, label.y);
 		if (label.leader) {
 			for (const [width, ink] of [[3.5, HALO], [1.2, colors[label.ink]]]) {

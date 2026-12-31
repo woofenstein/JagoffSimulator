@@ -387,6 +387,28 @@ function clearChoices(lists) {
 	return choices.sort((a, b) => a.back - b.back).map(({ taken }) => taken);
 }
 
+// One of each list of `spots`, or null for one that is left out, so that as few as can be are left out and the rest are the
+// least bad together. Each list has its best spot first, a spot says how bad it is as `worse`, and `areClear` whether two
+// spots may be taken both. After `most` tries it is the best found by then.
+function bestTogether(lists, areClear, most) {
+	const LEFT_OUT = 1e4;
+	let [best, least, tries] = [lists.map(() => null), Infinity, 0];
+	const fit = (taken, worse) => {
+		if (worse >= least) return;
+		if (taken.length === lists.length) {
+			[best, least] = [taken, worse];
+			return;
+		}
+		for (const spot of lists[taken.length]) {
+			if (tries++ > most || worse + spot.worse >= least) break;
+			if (taken.every((other) => !other || areClear(other, spot))) fit([...taken, spot], worse + spot.worse);
+		}
+		fit([...taken, null], worse + LEFT_OUT);
+	};
+	fit([], 0);
+	return best;
+}
+
 // One of each name's `spots`, so that no two of their boxes meet, or null when no way is found in `most` tries. The
 // name with the fewest spots left goes first, and takes the first of them that leaves room for the rest.
 function fitTogether(spots, most) {

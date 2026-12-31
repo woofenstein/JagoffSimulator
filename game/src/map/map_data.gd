@@ -80,12 +80,13 @@ const SPAN_FIELDS: Dictionary = {"kind": ID, "from": INDEX, "to": INDEX, "link":
 const RIVER_FIELDS: Dictionary = {"id": ID, "name": TEXT, "ref": ID}
 const HEIGHT_FIELDS: Dictionary = {"kind": ID, "centre_real": PLACE, "radius_real_m": POSITIVE,
 	"by_m": [POSITIVE, null], "to_m": [NUMBER, null], "reason": TEXT}
+## `named_first`, here and of a landmark: the page finds room for its name before those of what lies round it.
 const GROUND_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "ref": [ID, &""],
-	"outline_real": [OUTLINE, []], "cover": [ID, &""], "paths_m": [NUMBER, null], "paths": [LIST, []], "source": TEXT}
+	"outline_real": [OUTLINE, []], "cover": [ID, &""], "paths_m": [NUMBER, null], "paths": [LIST, []], "named_first": [FLAG, false], "source": TEXT}
 ## A foot path of a park that is drawn by hand. The paths that are laid for the park start from it.
 const PATH_FIELDS: Dictionary = {"points_real": LINE, "source": TEXT}
 const LANDMARK_FIELDS: Dictionary = {"id": ID, "name": [TEXT, ""], "parody": [ID, &""], "kind": ID, "real": PLACE,
-	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "surface": [ID, &""], "source": TEXT}
+	"footprint_m": SIZE, "bearing_deg": [NUMBER, null], "height_m": POSITIVE, "surface": [ID, &""], "named_first": [FLAG, false], "source": TEXT}
 
 ## Every fault found, each naming its file and entry, the reference table's own included.
 ## An entry with a fault is left out of the lists below, so use none of them unless this is empty.

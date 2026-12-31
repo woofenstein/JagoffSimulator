@@ -463,6 +463,86 @@ const checks = {
 		shut.look(...besideFirst(shut, 500, 500), 4);
 		assert(isNamed(labelsOf(shut), "Try Shed"), "from closer in there is room");
 	},
+	"a landmark is named only where its sign shows or its drawing is 8 pixels long": () => {
+		// The dot of the first place takes the room of the shed's sign.
+		const addShed = (data) => data.landmarks.push({ name: "Try Shed", kind: "building", at: aroundFirst(data).at, footprint: [10, 10], bearing: 90 });
+		const seen = {};
+		for (const change of [addAll, clearMap]) {
+			const page = openPage(file, { change: (data) => { change(data); addShed(data); } });
+			for (const scale of [0.12, 0.2, 0.31, 0.5, 0.7, 0.9, 1.3, 2.2, 4]) {
+				page.run(`view.scale = ${scale}`);
+				const names = labelsOf(page).map(({ name }) => name);
+				const known = page.run("(labelsNow(), landmarks.map((landmark) => ({ name: landmark.name, at: landmark.at, long: Math.max(...landmark.footprint) * view.scale, hasSign: laid.marks.has(landmark) })))");
+				for (const name of new Set(names)) {
+					const mine = known.filter((landmark) => landmark.name === name);
+					// Several side by side are one drawing.
+					const areBeside = (a, b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) < 50;
+					const isLong = mine.some((a) => a.long + Math.max(...mine.filter((b) => areBeside(a, b)).map((b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) * scale)) >= 8);
+					assert(!mine.length || isLong || mine.some(({ hasSign }) => hasSign), `${name} at ${scale}`);
+				}
+				const shed = known.find(({ name }) => name === "Try Shed");
+				seen[scale] = [shed.hasSign, names.includes("Try Shed")];
+			}
+		}
+		assert.deepEqual([seen[0.5], seen[0.7]], [[false, false], [false, false]]);
+		assert.deepEqual([seen[0.9], seen[1.3]], [[false, true], [false, true]]);
+	},
+	"what the map says is named first takes the one free place": () => {
+		for (const first of ["Try North Shed", "Try South Shed"]) {
+			const page = openPage(file, { change: (data) => {
+				clearMap(data);
+				const { at: [cx, cy], road } = aroundFirst(data);
+				// Shut in by main streets but for one place to the right.
+				for (const [name, y] of [["Try North Shed", 494], ["Try South Shed", 506]]) data.landmarks.push({ name, kind: "pool", at: [cx + 500, cy + y], footprint: [10, 10], bearing: 90, named_first: name === first });
+				const [x1, y1, x2, y2] = [484, 480, 640, 520];
+				data.roads.push(...[[[x1, y1], [x2, y1]], [[x2, y1], [x2, y2]], [[x2, y2], [x1, y2]], [[x1, y2], [x1, y1]], ...[25, 50].flatMap((off) => [[[x1 - 60, y1 - off], [x2 + 60, y1 - off]], [[x1 - 60, y2 + off], [x2 + 60, y2 + off]]]),
+					...[25, 50, 75].map((off) => [[x1 - off, y1 - 60], [x1 - off, y2 + 60]])].map((points) => road("main", "", points)));
+			} });
+			page.look(...besideFirst(page, 500, 500), 1);
+			assert.deepEqual(Array.from(labelsOf(page), ({ name }) => name).filter((name) => name.endsWith("Shed")), [first]);
+		}
+	},
+	"all that the map says is named first is named at a pixel to a metre": () => {
+		const page = openPage(file, { width: 1500, height: 1000 });
+		const first = new Set([...page.data.landmarks, ...page.data.grounds].filter((thing) => thing.named_first).map(({ name }) => name));
+		if (!first.size) return "nothing is named first on this map";
+		page.run("view.scale = 1");
+		const names = Array.from(labelsOf(page), ({ name }) => name);
+		assert.deepEqual([...first].filter((name) => !names.includes(name)), []);
+	},
+	"a lake that its name does not fit on has it beside it": () => {
+		const page = openPage(file, { change: (data) => {
+			clearMap(data);
+			const { at: [cx, cy], rectangle } = aroundFirst(data);
+			for (const [name, left, right] of [["Try Narrow Pond", 300, 320], ["Try Wide Pond", 700, 900]]) {
+				data.grounds.push({ kind: "basin", name, at: [cx + (left + right) / 2, cy + 340], rings: [rectangle(left, 310, right, 370)], open: [], has_woods: false, named_first: false });
+			}
+		} });
+		for (const scale of [0.3, 0.6, 1]) {
+			page.run(`view.scale = ${scale}`);
+			const spot = (name) => page.run("labelsNow()").find(({ lines }) => lines.join(" ") === name);
+			const [narrow, wide] = ["Try Narrow Pond", "Try Wide Pond"].map(spot);
+			const [left, right] = [300, 320].map((x) => besideFirst(page, x, 0)[0]);
+			assert(narrow, `at ${scale}`);
+			assert(narrow.x + narrow.width / 2 / scale <= left || narrow.x - narrow.width / 2 / scale >= right || Math.abs(narrow.y - besideFirst(page, 0, 340)[1]) > 30, `at ${scale}`);
+			const [x, y] = besideFirst(page, 800, 340);
+			assert(Math.abs(wide.x - x) < 100 && Math.abs(wide.y - y) < 30, `at ${scale}`);
+		}
+	},
+	"the small things of a park wait for the zoom that side streets are named from": () => {
+		const page = openPage(file, { change: (data) => {
+			clearMap(data);
+			const { at: [cx, cy], rectangle } = aroundFirst(data);
+			data.areas.push({ name: "Try Full", level: "full", at: [cx - 900, cy], rings: [rectangle(-1500, -1500, 1500, 1500)], mains: 1, outer: [], inner: [] });
+			data.grounds.push({ kind: "park", name: "Try Park", at: [cx + 600, cy + 600], rings: [rectangle(400, 400, 800, 800)], open: [], has_woods: false, named_first: false });
+			for (const [name, kind, x] of [["Try In Shed", "building", 600], ["Try Out Shed", "building", -600], ["Try In Bowl", "stadium", 480]]) data.landmarks.push({ name, kind, at: [cx + x, cy + 700], footprint: [30, 30], bearing: 90, named_first: false });
+		} });
+		const shown = (scale) => {
+			page.run(`view.scale = ${scale}`);
+			return Array.from(page.run("(labelsNow(), landmarks.filter((landmark) => laid.marks.has(landmark)).map(({ name }) => name))")).sort();
+		};
+		assert.deepEqual([shown(0.13), shown(0.2)], [["Try In Bowl", "Try Out Shed"], ["Try In Bowl", "Try In Shed", "Try Out Shed"]]);
+	},
 	"things of one name side by side share it, and those far apart have one each": () => {
 		const page = openPage(file, { change: (data) => {
 			clearMap(data);
@@ -498,7 +578,7 @@ const checks = {
 		const last = (name) => words.findLastIndex((text) => text.startsWith("fill " + page.run(`colors["${name}"]`)));
 		assert(last("park") < last("zoo") && last("park") < last("water"));
 	},
-	"the names of parks, landmarks and trails show as they were typed, a ground's within it": () => {
+	"the names of parks, landmarks and trails show as they were typed, a ground's within it or beside a lake": () => {
 		const page = openPage(file, { change: addOneOfEach });
 		const seen = new Set();
 		for (const at of [[500, 300], [-400, 250], [-300, -200], [300, -200], [150, 700], [150, 925]]) {
@@ -507,7 +587,8 @@ const checks = {
 				labelsOf(page).forEach(({ name }) => seen.add(name));
 				for (const label of page.run("labelsNow().map(({ lines, x, y }) => ({ name: lines.join(' '), x, y }))")) {
 					const grounds = page.run("grounds").filter(({ name }) => name === label.name && !page.data.places.some((place) => place.name === name));
-					assert(!grounds.length || grounds.some(({ line }) => page.run("isWithin")(line, label.x, label.y)), `${label.name} at ${scale}`);
+					const isAt = ({ kind, line }) => page.run("isWithin")(line, label.x, label.y) || (kind === "basin" && label.name !== NEW_NAMES.basin && page.run("gapToLine")(line, label.x, label.y) * scale < 150);
+					assert(!grounds.length || grounds.some(isAt), `${label.name} at ${scale}`);
 				}
 			}
 		}

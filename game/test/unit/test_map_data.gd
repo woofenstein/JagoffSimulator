@@ -482,6 +482,16 @@ func test_a_court_may_say_that_it_is_of_sand_and_nothing_else_may() -> void:
 	_landmark("bank_tower").merge({"kind": "pool", "surface": "sand"}, true)
 	_assert_one_error(["landmarks.json: landmark bank_tower: surface", "only a court", "pool"])
 
+func test_a_ground_or_a_landmark_may_say_that_it_is_named_first() -> void:
+	var data := MapData.from_tables(_files, _ref)
+	assert_eq([data.grounds[0]["named_first"], data.landmarks[0]["named_first"]], [false, false])
+	_ground("highland_park")["named_first"] = true
+	_landmark("bank_tower")["named_first"] = true
+	data = MapData.from_tables(_files, _ref)
+	assert_eq([data.errors, data.grounds[0]["named_first"], data.landmarks[0]["named_first"]], [PackedStringArray(), true, true])
+	_landmark("bank_tower")["named_first"] = "yes"
+	_assert_one_error(["landmarks.json: landmark bank_tower: named_first", "true or false"])
+
 func test_a_ground_or_a_landmark_says_what_it_was_placed_by() -> void:
 	for source: String in ["from memory", "hand:"]:
 		_ground("zoo")["source"] = source

@@ -1154,7 +1154,7 @@ const NEW_LANDMARKS: Dictionary = {
 	&"brewery_clock": [&"south_side_flats", &"tower", "The old brewery clock"],
 	&"university_tower": [&"oakland", &"tower", "University of Picksburg"],
 	&"dinosaur_museum": [&"oakland", &"hall", "Dinosaurs N'at Museum"],
-	&"soldier_statue": [&"lawrenceville", &"monument", "The soldier statue"],
+	&"soldier_statue": [&"lawrenceville", &"statue", "The soldier statue"],
 	&"forbes_murray_clock": [&"squirrel_hill", &"monument", "The clock at Forbes and Murray"],
 	&"tech_university": [&"squirrel_hill", &"hall", "Carnegie Melon"],
 	&"stone_church_shadyside": [&"shadyside", &"church", "The stone church with the square tower"],

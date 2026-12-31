@@ -233,7 +233,7 @@ static func _grounds(built: BuiltMap) -> Array[Dictionary]:
 		var ring: PackedVector2Array = built.grounds_game[ground["id"]]
 		var open: Array[PackedVector2Array] = []
 		open.assign(built.open_ground.get(ground["id"], []))
-		out.append({"name": ground["name"], "kind": ground["kind"], "rings": [_drawn(ring)], "at": _well_inside(ring),
+		out.append({"name": ground["name"], "kind": ground["kind"], "named_first": ground["named_first"], "rings": [_drawn(ring)], "at": _well_inside(ring),
 			"open": open.map(_drawn), "has_woods": ground["kind"] == &"park" and ground["cover"] != &"open"})
 	return out
 
@@ -278,7 +278,7 @@ static func _landmarks(built: BuiltMap) -> Array[Dictionary]:
 	for landmark in built.data.landmarks:
 		var at: Vector2 = built.landmarks_game[landmark["id"]]
 		var size: Vector2 = landmark["footprint_m"]
-		out.append({"name": landmark["name"], "kind": landmark_kind(landmark), "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)],
+		out.append({"name": landmark["name"], "kind": landmark_kind(landmark), "named_first": landmark["named_first"], "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)],
 			"footprint": [size.x, size.y], "bearing": landmark["bearing_deg"]})
 	return out
 

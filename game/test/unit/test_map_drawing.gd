@@ -338,11 +338,19 @@ func test_a_landmark_is_given_as_it_is_built_with_its_length_its_width_and_its_b
 		assert_eq([landmark["kind"], landmark["footprint"], landmark["bearing"]], ["stadium", [40.0, 30.0], bearing])
 	assert_eq(_named(_data["landmarks"], "The Old Gate")["bearing"], 90.0, "one that gives no bearing has its length from west to east")
 
+func test_the_page_is_told_what_is_named_first() -> void:
+	_files["landmarks"][0]["named_first"] = true
+	_files["grounds"][0]["named_first"] = true
+	var data := _data_of(_write(_built(), [], "first.html"))
+	for list: String in ["landmarks", "grounds"]:
+		assert_eq(data[list].filter(func(thing: Dictionary) -> bool: return thing["named_first"]).map(func(thing: Dictionary) -> String: return thing["name"]),
+			["Bony Melon" if list == "landmarks" else "Highland Park"])
+
 func test_the_page_holds_no_more_of_a_ground_or_a_landmark_than_it_shows() -> void:
 	for ground: Dictionary in _data["grounds"]:
-		assert_eq(ground.keys(), ["at", "has_woods", "kind", "name", "open", "rings"])
+		assert_eq(ground.keys(), ["at", "has_woods", "kind", "name", "named_first", "open", "rings"])
 	for landmark: Dictionary in _data["landmarks"]:
-		assert_eq(landmark.keys(), ["at", "bearing", "footprint", "kind", "name"])
+		assert_eq(landmark.keys(), ["at", "bearing", "footprint", "kind", "name", "named_first"])
 	for word: String in ["amusement_park", "bank_tower", "hill_cemetery", "hilltop_reservoir", "made up", "made-up"]:
 		assert_false(_page.contains(word), word)
 
