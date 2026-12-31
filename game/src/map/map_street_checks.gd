@@ -18,6 +18,7 @@ const PCT_SLACK := 0.01
 const CLEAR_SLACK_M := 0.05
 const WET_M := 0.5
 const INSIDE_SLACK_M := 0.01
+const RING_SLACK_M := 0.01
 ## Between two points a street has one slope when its heights are no farther than this from the straight line.
 const ONE_SLOPE_M := 0.03
 ## How far apart the places are at which a street is looked at: for its height above the ground, for the parkways,
@@ -153,9 +154,100 @@ static func water_of(built: BuiltMap) -> Array[MapGeo.Ring]:
 		out.append(MapGeo.Ring.new(bank))
 	return out
 
-## The first place of a street that is inside a ground or a footprint it keeps out of, as {name, at, m}: `m` how far
-## in from the edge. {} when it is in none. It may run on a road drawn along the edge, MapStreetLaying.ALONG_M in and
-## no deeper. `rings` is what MapStreets.kept_out_of() gives for it; the water among them is in_the_water()'s to find.
+## The landmarks of a map as a street meets them, for by_a_landmark(). For each its name, its footprint, the
+## footprint made smaller by RING_SLACK_M on every side, which no street enters or crosses, whether a street without
+## a name keeps the ground round it clear as well, and the box of all that.
+class Standing:
+	var name := PackedStringArray()
+	var footprint: Array[PackedVector2Array] = []
+	var tight: Array[PackedVector2Array] = []
+	var is_kept_clear := PackedByteArray()
+	var box: Array[Rect2] = []
+
+	func _init(built: BuiltMap) -> void:
+		for landmark in built.data.landmarks:
+			name.append(landmark["name"])
+			footprint.append(MapStreets.footprint_of(built, landmark))
+			tight.append(MapStreets.footprint_of(built, landmark, RING_SLACK_M))
+			is_kept_clear.append(int(MapStreets.keeps_clear_of(landmark, false)))
+			box.append(MapStreetChecks.box_of(footprint[footprint.size() - 1]).grow(LANDMARK_APART_M))
+
+## How far the line of a street without a name, of a path or of a flight of steps is from a landmark's footprint at
+## the least: what the laying keeps clear on every side of it, MapStreets.LANDMARK_CLEAR_M and its spare, less the
+## rounding. The laying keeps out of a ring with square corners, MapStreets.kept_clear(), and lets a line that goes
+## along the edge of a ring be a little inside it, as on the edge of a ground. So the ring is not what is judged
+## here but the distance itself, which holds on every side of the footprint and at its corners alike.
+const LANDMARK_APART_M := MapStreets.LANDMARK_CLEAR_M + MapStreets.LANDMARK_SPARE_M - RING_SLACK_M
+
+## Where a street is nearer to a landmark than it may be, as {name, m, clear, at}: `m` how far its line is from the
+## footprint, 0 when it is in it; `clear` whether it keeps the ground round the landmark clear as well; `at` where it
+## is nearest, or where it first is in the footprint. {} when it is so near to none.
+## A street without a name, a path and a flight of steps keep LANDMARK_APART_M from the footprint. A street with a
+## name, and any street at a trailhead's lot, keep out of the footprint alone: MapStreets.keeps_clear_of() says
+## which, as it does to the laying. The line itself is measured, not places along it, so that no landmark is too
+## small to be found.
+static func by_a_landmark(street: MapStreets.Street, standing: Standing) -> Dictionary:
+	var box := box_of(street.line)
+	var is_named := street.kind == &"local" and street.name != ""
+	var worst := {}
+	for k in standing.box.size():
+		if not standing.box[k].intersects(box, true):
+			continue
+		var keeps_clear := not is_named and standing.is_kept_clear[k] == 1
+		var entered: Variant = first_in(street.line, standing.tight[k])
+		var gap := 0.0 if entered != null else gap_to(street.line, standing.footprint[k])
+		if (entered != null or (keeps_clear and gap < LANDMARK_APART_M)) and gap < worst.get("m", INF):
+			worst = {"name": standing.name[k], "m": gap, "clear": keeps_clear, "at": entered if entered != null else nearest_to(street.line, standing.footprint[k])}
+	return worst
+
+## The first place where a line is in a closed ring or on it: its first point, or where it first crosses the ring.
+## null when it is outside all the way.
+static func first_in(line: PackedVector2Array, ring: PackedVector2Array) -> Variant:
+	if MapGeo.point_in_polygon(line[0], ring):
+		return line[0]
+	for i in range(1, line.size()):
+		var first: Variant = null
+		for k in range(1, ring.size()):
+			var crossing: Variant = MapGeo.segment_crossing(line[i - 1], line[i], ring[k - 1], ring[k])
+			if crossing != null and (first == null or line[i - 1].distance_squared_to(crossing) < line[i - 1].distance_squared_to(first)):
+				first = crossing
+		if first != null:
+			return first
+	return null
+
+## How far a line is from a closed ring at the least: 0 when it begins in it or crosses it.
+static func gap_to(line: PackedVector2Array, ring: PackedVector2Array) -> float:
+	return 0.0 if first_in(line, ring) != null else nearest_to(line, ring).distance_to(_nearest_on(nearest_to(line, ring), ring))
+
+## The place on a line that is nearest to a ring which it does not cross: two lines that do not cross are nearest
+## to each other at a point of one of them.
+static func nearest_to(line: PackedVector2Array, ring: PackedVector2Array) -> Vector2:
+	var best := line[0]
+	var least := INF
+	for p in line:
+		var apart := MapGeo.distance_to_polyline(p, ring)
+		if apart < least:
+			least = apart
+			best = p
+	for p in ring:
+		var on := _nearest_on(p, line)
+		if p.distance_to(on) < least:
+			least = p.distance_to(on)
+			best = on
+	return best
+
+static func _nearest_on(p: Vector2, line: PackedVector2Array) -> Vector2:
+	var best := line[0]
+	for i in range(1, line.size()):
+		var on := Geometry2D.get_closest_point_to_segment(p, line[i - 1], line[i])
+		if p.distance_squared_to(on) < p.distance_squared_to(best):
+			best = on
+	return best
+
+## The first place of a street that is inside a ground it keeps out of, as {name, at, m}: `m` how far in from the
+## edge. {} when it is in none. It may run on a road drawn along the edge, MapStreetLaying.ALONG_M in and no deeper.
+## `rings` is the grounds of what MapStreets.kept_out_of() gives for it: the water among the rest is in_the_water()'s
+## to find, and the landmarks are by_a_landmark()'s.
 static func inside(street: MapStreets.Street, rings: Array[Dictionary], boxes: Array[Rect2]) -> Dictionary:
 	var box := box_of(street.line)
 	var places := PackedVector2Array()
@@ -215,8 +307,9 @@ static func box_of(line: PackedVector2Array) -> Rect2:
 ## - None rises more between two points than its kind may (slope_limit()), and none is farther above or below the
 ##   ground than MapStreets.CUT_M.
 ## - None comes nearer to a parkway or a ramp on the ground than MapStreets.clear_of() says.
-## - None is in the water, and none inside a ground or a landmark's footprint that the laying keeps it out of
-##   (MapStreets.kept_out_of()).
+## - None is in the water, and none inside a ground that the laying keeps it out of (MapStreets.kept_out_of()).
+## - None enters a landmark's footprint, and none without a name comes nearer to one than the laying keeps clear
+##   round it (by_a_landmark()).
 ## - Every one can be reached from a road by way of the joins.
 ## - None that is by the water lies lower than the lowest road there (see MapRiverside).
 ## - At a join a street is as high as the road or the street it meets, which the map has, at a place on both.
@@ -236,10 +329,11 @@ static func side_streets(found: MapFindings) -> void:
 	var river := MapRiverside.of(built)
 	var bars := Bars.new(built)
 	var water := water_of(built)
-	var rings: Array[Array] = []    # what a street of an area keeps out of, and what one of a park does, the water left out
+	var standing := Standing.new(built)
+	var rings: Array[Array] = []    # the grounds that a street of an area keeps out of, and those that one of a park does
 	var boxes: Array[Array] = []
 	for in_a_park: bool in [false, true]:
-		var kept: Array[Dictionary] = MapStreets.kept_out_of(built, in_a_park).slice(built.banks_game.size())
+		var kept: Array[Dictionary] = grounds_kept_out_of(built, in_a_park)
 		var its_boxes: Array[Rect2] = []
 		for bar in kept:
 			its_boxes.append(box_of(bar["ring"]))
@@ -278,6 +372,10 @@ static func side_streets(found: MapFindings) -> void:
 		if not within.is_empty():
 			found.add_measured("%s in" % id, "%s is inside %s %s, %.1f m from its edge" % [named, within["name"], found.where(within["at"]), within["m"]],
 				within["m"], "m")
+		var by := by_a_landmark(street, standing)
+		if not by.is_empty():
+			found.add_measured("%s landmark" % id, "%s is %.1f m from %s %s, and keeps %s" % [named, by["m"], by["name"], found.where(by["at"]),
+				"%.0f m from it" % MapStreets.LANDMARK_CLEAR_M if by["clear"] else "out of it"], by["m"], "m", MapFindings.Worse.LOWER)
 		var under := river.below(street.line, street.heights)
 		if under["m"] > MapRiverside.SPARE_M:
 			found.add_measured("%s low" % id, "%s lies %.2f m lower than the lowest road by the water there, which is at %.2f m, %s" % [
@@ -309,6 +407,11 @@ static func side_streets(found: MapFindings) -> void:
 			found.add_measured(key, "%s is %.2f m %s than %s where they join, %s" % [_named(street), absf(here - there), "higher" if here > there else "lower",
 				found.road_name(join.with_road) if of_road else _named(streets[join.with_street]),
 				found.where(MapStreets.place_on(street.line, join.street_m))], absf(here - there), "m")
+
+## The grounds among what MapStreets.kept_out_of() gives, which has the water before them and the landmarks after.
+static func grounds_kept_out_of(built: BuiltMap, in_a_park: bool) -> Array[Dictionary]:
+	var all := MapStreets.kept_out_of(built, in_a_park)
+	return all.slice(built.banks_game.size(), all.size() - built.data.landmarks.size())
 
 ## Why a map has no side streets: what is wrong with their file, or that they were not asked for.
 static func no_streets(built: BuiltMap) -> String:

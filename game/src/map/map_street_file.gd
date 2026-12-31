@@ -88,7 +88,7 @@ static func with_sum(text: String) -> String:
 	return "\n".join(lines)
 
 ## Writes a layer to a file, whole or not at all: to another name beside it first, which then takes its name and
-## with it the place of the file that was there. Gives "" when it is written, and else what went wrong.
+## with it the place of the file that was there (see put_in_place()). Gives "" when it is written, and else what went wrong.
 static func save(streets: MapStreets, path: String) -> String:
 	_unwritten = 0
 	var lines := PackedStringArray()
@@ -128,10 +128,31 @@ static func save(streets: MapStreets, path: String) -> String:
 	if fault != OK:
 		DirAccess.remove_absolute(beside)
 		return "%s cannot be written (%s)" % [beside, error_string(fault)]
-	# The rename puts the new file in the place of the old one in one step, on Windows too: there is no moment
-	# without a file.
-	fault = DirAccess.rename_absolute(beside, path)
-	return "" if fault == OK else "%s cannot take the name %s (%s)" % [beside, path, error_string(fault)]
+	return put_in_place(beside, path)
+
+## Gives a newly written file the name of the file it is to stand for. Godot's rename deletes what has that name
+## before it renames, on Windows at least, so a rename that fails would leave no file at all. The old file is
+## therefore kept under another name, `.old`, until the new one stands, and is put back when it does not.
+## Gives "" when the new file stands, and else what went wrong.
+static func put_in_place(beside: String, path: String) -> String:
+	var kept := path + ".old"
+	var had_one := FileAccess.file_exists(path)
+	if had_one:
+		var aside := DirAccess.rename_absolute(path, kept)
+		if aside != OK:
+			return "%s cannot be set aside as %s (%s), and is as it was" % [path, kept, error_string(aside)]
+	var fault := DirAccess.rename_absolute(beside, path)
+	if fault == OK:
+		if had_one:
+			DirAccess.remove_absolute(kept)
+		return ""
+	var said := "%s cannot take the name %s (%s)" % [beside, path, error_string(fault)]
+	if not had_one:
+		return said
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	var back := DirAccess.rename_absolute(kept, path)
+	return "%s, and %s" % [said, "%s is as it was" % path if back == OK else "the file that was there is now %s (%s)" % [kept, error_string(back)]]
 
 ## One street as a line of the file. A flight of steps has its foot and its top beside its line: x, y and height.
 static func _street_text(street: MapStreets.Street) -> String:

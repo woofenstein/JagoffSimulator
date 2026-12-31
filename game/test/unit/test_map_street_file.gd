@@ -226,6 +226,39 @@ func test_the_real_maps_file_is_read_in_under_two_seconds() -> void:
 	assert_lt(seconds, READ_SECONDS)
 	assert_lt(_read.streets_seconds, READ_SECONDS, "and no longer with the look at whether it is out of date")
 
+func test_a_new_file_that_cannot_take_its_name_leaves_the_old_file_as_it_was() -> void:
+	var dir := OS.get_user_data_dir().path_join("street_file_in_place")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var path := dir.path_join("streets.json")
+	var old := "the old file, which must not be lost\n"
+	for name: String in ["streets.json", "streets.json.part", "streets.json.old"]:
+		DirAccess.remove_absolute(dir.path_join(name))
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(old)
+	file.close()
+	# There is no new file to rename: Godot's rename fails, and on Windows it has deleted its target by then.
+	var said := MapStreetFile.put_in_place(path + ".part", path)
+	assert_string_contains(said, "streets.json.part cannot take the name ")
+	assert_string_ends_with(said, "streets.json is as it was")
+	assert_eq(FileAccess.get_file_as_bytes(path), old.to_utf8_buffer(), "the old file, byte for byte")
+	assert_false(FileAccess.file_exists(path + ".old"), "and under its own name alone")
+	# With a new file it takes the name, and nothing is left beside it.
+	file = FileAccess.open(path + ".part", FileAccess.WRITE)
+	file.store_string("the new file\n")
+	file.close()
+	assert_eq(MapStreetFile.put_in_place(path + ".part", path), "")
+	assert_eq(FileAccess.get_file_as_string(path), "the new file\n")
+	assert_false(FileAccess.file_exists(path + ".old") or FileAccess.file_exists(path + ".part"))
+	# And where there was no file before.
+	DirAccess.remove_absolute(path)
+	assert_string_ends_with(MapStreetFile.put_in_place(path + ".part", path), ")")
+	assert_false(FileAccess.file_exists(path))
+	# A whole layer written over an old file leaves nothing beside it either.
+	assert_eq(MapStreetFile.save(_made_up(), path), "")
+	assert_eq(MapStreetFile.save(_made_up(), path), "")
+	assert_false(FileAccess.file_exists(path + ".old") or FileAccess.file_exists(path + ".part"))
+	DirAccess.remove_absolute(path)
+
 func test_one_changed_point_of_a_road_puts_the_file_out_of_date_and_the_map_then_has_no_side_streets() -> void:
 	var same := MapBuild.build(_copy(), false, true)
 	assert_eq(same.streets_fault, "", "a copy of the map has its side streets")

@@ -4,3 +4,4 @@ artifacts/
 game/.godot/
 *.tmp
 game/data/map/streets.json.part
+game/data/map/streets.json.old

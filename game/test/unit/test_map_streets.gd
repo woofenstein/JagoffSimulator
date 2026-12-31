@@ -2348,7 +2348,7 @@ func test_no_side_street_enters_a_ground_a_landmark_or_a_trailheads_lot() -> voi
 	var inside := PackedStringArray()
 	# A street of an area keeps out of every ground; a drive or a path of a park out of all but the parks with paths.
 	for in_a_park: bool in [false, true]:
-		var rings: Array[Dictionary] = MapStreets.kept_out_of(_built, in_a_park).slice(_built.banks_game.size())
+		var rings := MapStreetChecks.grounds_kept_out_of(_built, in_a_park)
 		var boxes: Array[Rect2] = []
 		for bar in rings:
 			boxes.append(_box_of(bar["ring"]))
@@ -2360,6 +2360,20 @@ func test_no_side_street_enters_a_ground_a_landmark_or_a_trailheads_lot() -> voi
 			if not within.is_empty():
 				inside.append("%s in %s at %s" % [street.id, within["name"], within["at"].round()])
 	assert_eq(inside.size(), 0, "streets inside: %s" % ", ".join(inside.slice(0, 5)))
+	# No street is in a footprint, and none without a name in the ground kept clear round a landmark. One street
+	# with a name passes nearer than that to a trailhead's lot, which the check lets through by the laying's rule.
+	var standing := MapStreetChecks.Standing.new(_built)
+	var near := PackedStringArray()
+	var nearest := INF
+	for street in _built.streets.streets:
+		var by := MapStreetChecks.by_a_landmark(street, standing)
+		if not by.is_empty():
+			near.append("%s is %.1f m from %s" % [street.id, by["m"], by["name"]])
+		for k in standing.footprint.size():
+			if standing.box[k].intersects(_box_of(street.line)):
+				nearest = minf(nearest, MapStreetChecks.gap_to(street.line, standing.footprint[k]))
+	assert_eq(near.size(), 0, "streets too near a landmark: %s" % ", ".join(near.slice(0, 5)))
+	assert_between(nearest, 0.5, MapStreets.LANDMARK_CLEAR_M - 1.0, "a street with a name is nearer to a lot than 6 m, and in none")
 
 ## The latitude and longitude of the real place that comes to `at` in the game.
 func _real_place(map: BuiltMap, at: Vector2) -> Array:
@@ -3726,6 +3740,84 @@ func test_the_check_of_the_layer_finds_a_street_by_a_parkway_in_the_water_or_in_
 	# A drive of a park may be in its park, and not in the cemetery.
 	var drive := _built.streets.streets[_later(&"local")[0]]
 	assert_has(_found_with(drive, deep, _on_the_ground(deep)), "%s in" % drive.id)
+	assert_eq(_found_in_the_layer(), [], "the layer is as it was")
+
+## The place in the map's landmarks of one that `fits` and has no other within 40 m of it, or -1.
+func _a_landmark_alone(fits: Callable) -> int:
+	var landmarks := _built.data.landmarks
+	for i in landmarks.size():
+		var at: Vector2 = _built.landmarks_game[landmarks[i]["id"]]
+		var reach: float = landmarks[i]["footprint_m"].length() * 0.5 + 40.0
+		if fits.call(landmarks[i]) and not range(landmarks.size()).any(func(k: int) -> bool:
+				return k != i and _built.landmarks_game[landmarks[k]["id"]].distance_to(at) < reach + landmarks[k]["footprint_m"].length() * 0.5):
+			return i
+	return -1
+
+## A straight line by a landmark: beside its first long side, `gap` from it and as long as the side, or with `through`
+## across the landmark from 15 m before it to 15 m beyond. A gap below zero is inside it.
+func _line_by(landmark: Dictionary, gap: float, through: bool = false) -> PackedVector2Array:
+	var ring := MapStreets.footprint_of(_built, landmark)
+	var middle := (ring[0] + ring[2]) * 0.5
+	var along := (ring[1] - ring[0]) * 0.5
+	var across := (ring[2] - ring[1]) * 0.5
+	if through:
+		return PackedVector2Array([middle - across - across.normalized() * 15.0, middle + across + across.normalized() * 15.0])
+	var off := across + across.normalized() * gap
+	return PackedVector2Array([middle + off - along * (0.5 if gap < 0.0 else 1.0), middle + off + along * (0.5 if gap < 0.0 else 1.0)])
+
+func test_the_check_of_the_layer_finds_a_street_in_or_too_near_a_landmark_however_small() -> void:
+	if not _has_layer():
+		return
+	var landmarks := _built.data.landmarks
+	var not_a_lot := func(landmark: Dictionary) -> bool: return landmark["kind"] != &"trailhead"
+	var small := _a_landmark_alone(func(landmark: Dictionary) -> bool:
+		return not_a_lot.call(landmark) and maxf(landmark["footprint_m"].x, landmark["footprint_m"].y) <= 6.0)
+	var large := _a_landmark_alone(func(landmark: Dictionary) -> bool:
+		return not_a_lot.call(landmark) and minf(landmark["footprint_m"].x, landmark["footprint_m"].y) >= 30.0)
+	var lot := _a_landmark_alone(func(landmark: Dictionary) -> bool: return landmark["kind"] == &"trailhead")
+	assert_true(small >= 0 and large >= 0 and lot >= 0, "a landmark 6 m across or less, one 30 m or more, and a trailhead's lot, each alone")
+	if small < 0 or large < 0 or lot < 0:
+		return
+	var street := _a_plain_street()
+	var drive := _built.streets.streets[_later(&"local")[0]]
+	var path := _built.streets.streets[_later(&"path")[0]]
+	var flight: MapStreets.Street = _built.streets.streets.filter(func(one: MapStreets.Street) -> bool: return one.kind == &"steps")[0]
+	assert_true(street.name == "" and drive.name != "")
+	var clear := MapStreets.LANDMARK_CLEAR_M + MapStreets.LANDMARK_SPARE_M
+	var standing := MapStreetChecks.Standing.new(_built)
+	# [the street, the landmark, the line, how far it is found from the footprint or -1 when it is let be, what it keeps]
+	for case: Array in [
+			[street, small, _line_by(landmarks[small], 0.0, true), 0.0, "keeps 6 m from it"],      # straight through one 6 m across
+			[street, small, _line_by(landmarks[small], 2.0), 2.0, "keeps 6 m from it"],             # 2 m beside it
+			[path, small, _line_by(landmarks[small], 2.0), 2.0, "keeps 6 m from it"],
+			[flight, small, _line_by(landmarks[small], 5.9), 5.9, "keeps 6 m from it"],
+			[street, large, _line_by(landmarks[large], -4.0), 0.0, "keeps 6 m from it"],            # 4 m inside a large one
+			[street, large, _line_by(landmarks[large], 2.0), 2.0, "keeps 6 m from it"],
+			[street, small, _line_by(landmarks[small], clear), -1.0, ""],                           # at the clearance
+			[street, large, _line_by(landmarks[large], clear), -1.0, ""],
+			# A street with a name keeps out of the footprint alone, and so does every street at a trailhead's lot.
+			[drive, small, _line_by(landmarks[small], 2.0), -1.0, ""],
+			[drive, small, _line_by(landmarks[small], 0.0, true), 0.0, "keeps out of it"],
+			[drive, large, _line_by(landmarks[large], -4.0), 0.0, "keeps out of it"],
+			[street, lot, _line_by(landmarks[lot], 2.0), -1.0, ""],
+			[street, lot, _line_by(landmarks[lot], 0.0, true), 0.0, "keeps out of it"]]:
+		var moved: MapStreets.Street = case[0]
+		var what := "%s by %s, to be %.1f m from it" % [moved.id, landmarks[case[1]]["id"], case[3]]
+		var was := moved.line
+		moved.line = case[2]
+		var by := MapStreetChecks.by_a_landmark(moved, standing)
+		moved.line = was
+		if case[3] < 0.0:
+			assert_eq(by, {}, what)
+			continue
+		assert_eq(by.get("name", ""), landmarks[case[1]]["name"], what)
+		assert_almost_eq(by.get("m", -1.0), case[3], 0.01, what)
+		assert_eq(by.get("clear"), case[4] == "keeps 6 m from it", what)
+		# The first, and the first of a street with a name, as the whole check says them.
+		if case[2] == _line_by(landmarks[small], 0.0, true):
+			var said: String = _found_with(moved, case[2], _on_the_ground(case[2])).get("%s landmark" % moved.id, "")
+			assert_string_contains(said, "is 0.0 m from %s " % landmarks[case[1]]["name"])
+			assert_string_ends_with(said, case[4], what)
 	assert_eq(_found_in_the_layer(), [], "the layer is as it was")
 
 func test_the_check_of_the_layer_finds_a_street_that_no_road_leads_to() -> void:

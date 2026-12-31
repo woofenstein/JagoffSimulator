@@ -332,9 +332,22 @@ func id_at(of: String, line: PackedVector2Array) -> StringName:
 	return StringName(id)
 
 ## What the side streets keep out of round a landmark: its footprint, and LANDMARK_CLEAR_M on every side of it.
+## The laying keeps out of this ring. The check of the layer measures from the footprint itself: see
+## MapStreetChecks.by_a_landmark().
 static func kept_clear(map: BuiltMap, landmark: Dictionary) -> PackedVector2Array:
 	var size: Vector2 = landmark["footprint_m"] + Vector2.ONE * 2.0 * (LANDMARK_CLEAR_M + LANDMARK_SPARE_M)
 	return MapGeo.footprint(map.landmarks_game[landmark["id"]], size, landmark["bearing_deg"])
+
+## The footprint of a landmark, which nothing of the layer enters. With `less`, the ring is that much smaller on
+## every side: for the check, which allows for rounding.
+static func footprint_of(map: BuiltMap, landmark: Dictionary, less: float = 0.0) -> PackedVector2Array:
+	return MapGeo.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"] - Vector2.ONE * 2.0 * less, landmark["bearing_deg"])
+
+## Whether a street keeps the ground round a landmark clear as well as its footprint (see kept_clear()). One with a
+## name does not: it lies where the city has it, and the map file puts no landmark nearer to one than it stands.
+## And a trailhead's lot has nothing round it for any street, as it lies beside the path it is for.
+static func keeps_clear_of(landmark: Dictionary, is_named: bool) -> bool:
+	return not is_named and landmark["kind"] != &"trailhead"
 
 ## The closed rings that nothing of the layer is laid in, each as {ring, name, ground}: the water inside its banks,
 ## the grounds, and the footprints of the landmarks, in that order. `ground` is the id of a ground, and &"" for the
@@ -352,8 +365,7 @@ static func kept_out_of(map: BuiltMap, in_a_park: bool) -> Array[Dictionary]:
 			ring.append(ring[0])
 		out.append({"ring": ring, "name": ground["name"], "ground": ground["id"]})
 	for landmark in map.data.landmarks:
-		out.append({"ring": MapGeo.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]),
-			"name": landmark["name"], "ground": &""})
+		out.append({"ring": footprint_of(map, landmark), "name": landmark["name"], "ground": &""})
 	return out
 
 ## A number as 32 bits keep it. Every number of a layer is one of these: its points and heights are kept so, and what
