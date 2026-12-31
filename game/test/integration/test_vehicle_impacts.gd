@@ -1366,8 +1366,8 @@ func test_a_fast_car_sends_what_it_strikes_on_ahead_and_how_much_is_read_live() 
 			can.free()
 	gut.p("    sent ahead 0.1, 0 and 0.3 faster: under the leading edge for %s ticks in all, the car rose %s m, fastest %s m/s" % [
 		str(under), str(rose), str(fastest)])
-	assert_lt(under[0], under[1] * 0.75, "sent ahead, it parts from the nose")
-	assert_lt(under[2], under[0] * 0.6, "and sooner with three times the share")
+	assert_lt(float(under[0]), under[1] * 0.75, "sent ahead, it parts from the nose")
+	assert_lt(float(under[2]), under[0] * 0.6, "and sooner with three times the share")
 	assert_gt(fastest[2], fastest[0] + speed * 0.1, "three times the share")
 	assert_lt(fastest[0], speed * 1.35, "fired off")
 
