@@ -197,3 +197,33 @@ The owner, 2026-12-30: "pay special attention to the layout of Highland Park. On
 - [ ] Full suite, `check --round 1` to `4`, the page tried by hand in a browser, at note places first.
 - [ ] `docs/map/round-04/map.html` and `changes.md`; the log of notes; `docs/stage2a-round4-decisions.md`; the record 2b needs (§11), marked as waiting for the owner's approval of the map.
 - [ ] Whole-branch review, one fix wave, one re-review. Scan, push, hand over.
+
+### Task 11: The owner's notes on round 4 (2026-12-31), drawn as round 5
+
+**Files:** `game/data/map/landmarks.json`, `grounds.json`, `streets.json` (by `lay`), `tools/mapref/road_list.json` and
+`reference/points.json`, `tools/mapref/SOURCES.md` if a new kind of source is used; tests in `test_map_round4.gd` (or a new
+`test_map_round5.gd` if that reads better) and `tools/mapref/tests/test_extract.py`.
+
+- [ ] **Out:** `lake_cabin`, and what only it needs in the tests.
+- [ ] **The welcome statues:** `welcome_statue_west` and `welcome_statue_east`, both named "The welcome statues", kind `statue`, one
+  on each side of North Highland Avenue where it enters the park (row `wd:Q7980652`, [40.478528, -79.916028]), the two level
+  with each other across the road. Footprint 3 x 3 m, height 17 m: a stone pier with paired columns and a bronze woman with
+  children on top, 56 feet in all.
+- [ ] **The horse tamers:** `horse_tamer_west` and `horse_tamer_east` in place of `horse_tamers`, both named "The horse tamers", one on
+  each side of the road where Lake Drive begins (row `wd:Q5905558`), level with each other. Footprint 3 x 3 m, height 8 m: a
+  bronze youth and a rearing horse on a granite base.
+- [ ] **The five real spots,** each in place of its stand-in; the stand-in's entry goes:
+  - "The old priory", kind `church`: Pressley St x Nash St, [40.452264, -79.997730].
+  - "The cannon on the Boulevard", kind `monument`: the middle of the triangle of Brookline Blvd x Queensboro Ave [40.391809,
+    -80.016710], Brookline Blvd x Chelton Ave [40.392116, -80.017738] and Queensboro Ave x Chelton Ave [40.391560, -80.017052].
+  - "The clock tower", kind `tower`: Brownsville Rd x Hays Ave, [40.414440, -79.987840].
+  - "The long mill building", kind `works`: middle at [40.4154, -79.9486], long side 17 degrees west of north; 1,500 x 110 feet in
+    reality, so the longest thing in Hazelwood on the map too. The spot was read off a public location map by hand, to some 60 m.
+  - "Friendship Park", a ground of kind `park`, cover `open`: the strip between the two sides of Friendship Avenue, corners
+    [40.462687, -79.945581], [40.462354, -79.945629], [40.462456, -79.946846], [40.462787, -79.946827]. It counts for
+    Friendship though it lies just over the line in Bloomfield.
+- [ ] **Two official names:** the reference rows `wd:Q7450061` and `wd:Q5890508` get `goes_by` "62nd Street Bridge" and "Homestead High
+  Level Bridge", as four rows have it.
+- [ ] Every rule of the round 4 landmarks holds for the new ones: clear of roads, streets, water and each other; every area has
+  a landmark, a park or a station. The 13 drives do not change. Named streets keep their lines.
+- [ ] `check --round 5` passes; `draw --round 5`; the page's own checks pass on it.

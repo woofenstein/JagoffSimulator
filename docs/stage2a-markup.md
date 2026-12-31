@@ -83,3 +83,19 @@ the jagoff name.  Approve it all." So these are settled:
 
 Drawing: [docs/map/round-04/map.html](map/round-04/map.html). What changed and what is asked:
 [changes.md](map/round-04/changes.md).
+
+| # | The owner's words | What was changed |
+|---|---|---|
+| 1 | Square V14, near Lake cabin: Remove lake cabin. | |
+| 2 | Square V14, near Highland Park: There should be the 2 The Welcome Sculptures here at the entrance. Look online for pictures. | |
+| 3 | Square V14, near The horse tamers: Horse tamers are on either side of the road.  Not clear from the map if there will be only one, so just checking. | |
+
+With the notes, on 2026-12-31, the owner said: "Disregard Schenley Bridge.  Polish Hill is fine." So both stay as they are. The
+owner also gave the corners for the five stand-ins:
+
+- The old priory in Deutschtown: "Pressley Street & Nash Street (614 Pressley St; the adjacent Grand Hall spans Pressley, Nash,
+  and Lockhart Streets)".
+- The Brookline cannon: "Brookline Boulevard, Queensboro Avenue & Chelton Avenue (on the triangular island between the three)".
+- The Mt. Oliver clock tower: "Brownsville Road & Hays Avenue".
+- The Hazelwood mill: "Lytle Street & Blair Street (just off Second Avenue)".
+- Friendship Park: "Friendship Avenue between South Millvale Avenue and South Mathilda Street".
