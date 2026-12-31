@@ -12,6 +12,8 @@ const REACH_M := 8000.0
 ## folder, and not laid, which takes longer than all the rest: when that file is missing, not whole or out of date,
 ## the map has none, and `streets_fault` says why. With `lays` they are laid anew, as `tools/map.sh lay` does to
 ## write the file, and as a folder made up for a test needs it.
+## In an exported game the scripts that the streets were laid by are not there as text, so MapStreetFile.stamp() gives
+## "", the map has no side streets, and `streets_fault` is set. MapStreetFile says what Stage 2b is to decide for it.
 static func build(dir: String, with_heights: bool = true, with_streets: bool = false, lays: bool = false) -> BuiltMap:
 	var started := Time.get_ticks_usec()
 	var ref := MapReference.load_from(dir + "/reference")

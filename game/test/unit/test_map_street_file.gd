@@ -307,13 +307,51 @@ func test_the_file_is_out_of_date_only_when_something_the_laying_reads_has_chang
 	out.close()
 	assert_false(_is_fresh(COPY), "with one height of the ground changed")
 
+func test_what_counts_of_a_script_is_its_code_without_comments_and_blank_lines() -> void:
+	var quotes := "\"\"\""
+	for case: Array in [
+		["the plain code", "var a := 1\nvar b := 2\n", "\nvar a := 1\nvar b := 2\n"],
+		["comments and blank lines", "# one\n\nvar a := 1    # two\n\t## three, don't\n  \nvar b := 2\n\n# four", "\nvar a := 1\nvar b := 2\n"],
+		["Windows' line endings", "# one\r\nvar a := 1\r\n\r\nvar b := 2\r\n", "\nvar a := 1\nvar b := 2\n"],
+		["the depth of a line", "if a:\n\t# why\n\n\tb()  \n", "\nif a:\n\tb()\n"],
+		["a # in quotes", "a(\"# no\", '#\"', &\"#n\")  # yes \"\n", "\na(\"# no\", '#\"', &\"#n\")\n"],
+		["a quote with a stroke before it", "a(\"\\\" # no\")  # yes\n", "\na(\"\\\" # no\")\n"],
+		["a stroke before the last quote", "a(\"\\\\\")  # yes\n", "\na(\"\\\\\")\n"],
+		["no text in the quotes", "a(\"\", '')  # yes\n", "\na(\"\", '')\n"],
+		["a text of several lines", "a(%s\n# no\n\n \"b\"  \n%s)  # yes\n" % [quotes, quotes], "\na(%s\n# no\n\n \"b\"  \n%s)\n" % [quotes, quotes]]]:
+		assert_eq(MapStreetFile.code_of(case[1]), case[2], case[0])
+
+## The stamp of the real map with one of the scripts changed: `from` in it becomes `to`.
+func _stamp_with(script: String, from: String, to: String) -> String:
+	_remove(COPY)
+	DirAccess.make_dir_recursive_absolute(COPY)
+	for name in MapStreetFile.SCRIPTS:
+		var text := FileAccess.get_file_as_string("%s/%s.gd" % [MapStreetFile.SCRIPT_DIR, name])
+		if name == script:
+			assert_string_contains(text, from)
+			text = text.replace(from, to)
+		var out := FileAccess.open("%s/%s.gd" % [COPY, name], FileAccess.WRITE)
+		out.store_string(text)
+		out.close()
+	return MapStreetFile.stamp(DIR, _read.ref, _laid.streets.reads, COPY)
+
+func test_a_changed_comment_of_a_script_leaves_the_stamp_and_changed_code_does_not() -> void:
+	var now := _laid.streets.made_from
+	assert_ne(now, "")
+	assert_eq(_stamp_with("map_build", "## Ground kept round what is on the map.\n", "## Ground kept round what is on the map.\n"), now, "with the scripts as they are")
+	assert_eq(_stamp_with("map_build", "## Ground kept round what is on the map.\n", "\n## Another remark.\n# And one more.\n"), now, "with another comment")
+	assert_ne(_stamp_with("map_build", "const MARGIN_M := 200.0", "const MARGIN_M := 201.0"), now, "with another figure")
+	# No script of the map has a # in quotes today: one is put there, and then changed.
+	var with_text := func(text: String) -> String: return _stamp_with("map_build", "const MARGIN_M := 200.0", "const MARGIN_M := 200.0\nconst TEXT := \"%s\"" % text)
+	assert_ne(with_text.call("a # b"), with_text.call("a # c"), "with another text after a # in quotes")
+	# What an exported game has.
+	DirAccess.remove_absolute(COPY + "/map_geo.gd")
+	assert_eq(MapStreetFile.stamp(DIR, _read.ref, _laid.streets.reads, COPY), "", "with a script that is not there as text")
+
 ## The classes that a script names outside its comments, of those that `known` has.
 func _named_in(text: String, known: Dictionary) -> Array:
-	var code := ""
-	for line in text.split("\n"):
-		code += line.get_slice("#", 0) + "\n"
 	var out := {}
-	for found in RegEx.create_from_string("\\b[A-Z][A-Za-z0-9]+\\b").search_all(code):
+	for found in RegEx.create_from_string("\\b[A-Z][A-Za-z0-9]+\\b").search_all(MapStreetFile.code_of(text)):
 		if known.has(found.get_string()):
 			out[found.get_string()] = true
 	return out.keys()

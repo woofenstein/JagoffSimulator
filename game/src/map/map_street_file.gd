@@ -13,6 +13,11 @@ extends RefCounted
 ## written with as few digits as read back as that number, so what is read is the layer that was laid, to the last
 ## digit. A layer with a number of more bits is not written: Godot does not read every long number back as it wrote
 ## it.
+##
+## An exported game has its scripts compiled and not as text, so stamp() gives "" there, the file counts as out of
+## date, and the map has no side streets, with `streets_fault` set. Stage 2b, which exports first, decides what is
+## done there: trust `sum`, skip the stamp, and name `*.json` and `*.bin` of `data/map` in the export filter, as they
+## are no resources and are packed only when a filter names them.
 
 const NAME := "streets.json"
 const OUT_OF_DATE := "the side streets are out of date: run tools/map.sh lay"
@@ -40,8 +45,9 @@ const NOT_READ: Array[String] = ["targets", "links", "exceptions", "required_pla
 
 ## A hash of all that the side streets of the map in `dir` are laid from: the files of the map, but for NOT_READ; of
 ## the reference table `ref`, which was loaded from that folder, what `asked` names (see MapReference.asked()); and
-## SCRIPTS. Line endings do not count. "" when one of them cannot be read.
-static func stamp(dir: String, ref: MapReference, asked: PackedStringArray) -> String:
+## SCRIPTS, of which only the code counts (see code_of()). Line endings do not count. "" when one of them cannot be
+## read, as none of the scripts can in an exported game. The scripts are read from `script_dir`.
+static func stamp(dir: String, ref: MapReference, asked: PackedStringArray, script_dir: String = SCRIPT_DIR) -> String:
 	var sum := HashingContext.new()
 	sum.start(HashingContext.HASH_SHA256)
 	_add(sum, "format", str(FORMAT))
@@ -62,14 +68,23 @@ static func stamp(dir: String, ref: MapReference, asked: PackedStringArray) -> S
 		_add(sum, file, text)
 	ref.add_to(sum, asked)
 	for script in SCRIPTS:
-		var path := "%s/%s.gd" % [SCRIPT_DIR, script]
+		var path := "%s/%s.gd" % [script_dir, script]
 		if not FileAccess.file_exists(path):
 			return ""
-		_add(sum, script, FileAccess.get_file_as_string(path))
+		_add(sum, script, code_of(FileAccess.get_file_as_string(path)))
 	return sum.finish().hex_encode()
 
 static func _add(sum: HashingContext, name: String, text: String) -> void:
 	sum.update(("\n%s\n%s" % [name, text.replace("\r\n", "\n")]).to_utf8_buffer())
+
+## A script without its comments, its blank lines and the spaces that end a line: what is left is all that it runs by.
+## A text in quotes stays whole, with any # and any blank line in it.
+static func code_of(script: String) -> String:
+	# A text in quotes is passed over (SKIP and F), so that nothing in it is taken for what ends a line.
+	var in_quotes := "\"\"\"(?:[^\"\\\\]|\\\\[\\s\\S]|\"(?!\"\"))*+\"\"\"|'''(?:[^'\\\\]|\\\\[\\s\\S]|'(?!''))*+'''" \
+		+ "|\"(?:[^\"\\\\]|\\\\[\\s\\S])*+\"|'(?:[^'\\\\]|\\\\[\\s\\S])*+'"
+	var line_ends := RegEx.create_from_string("(?:%s)(*SKIP)(*F)|(?:[ \\t]*+(?:#[^\\n]*+)?\\n)++" % in_quotes)
+	return line_ends.sub("\n%s\n" % script.replace("\r\n", "\n"), "\n", true)
 
 ## The hash of a file's text without the line that holds it. Line endings do not count.
 static func sum_of(text: String) -> String:
