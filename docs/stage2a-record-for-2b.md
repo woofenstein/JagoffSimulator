@@ -84,8 +84,10 @@ questions that the 2b design must settle. They are not repeated here.
 - **`MapHeights.GRID_CORNER`:** if the map grows to the east, every height may shift. Its comment says how.
 - **Widths:** 2.0 m for paths and steps is a stand-in until 2b sets it.
 - **Landmarks:** `footprint_m` and `height_m` are placeholders. That each stands clear of roads and of the others is held by
-  `test_map_round4.gd`, not by `map.sh check`: move the rule there when a landmark is next moved, with a case off a
+  `test_map_round4.gd`, not by `map.sh check`: still to do (round 5 moved nine and left it): move the rule there, with a case off a
   corner.
+- **One way in the laying has no test:** a park path that reaches a junction by a 10 m step along a road (`_join_beside` in
+  `map_street_laying.gd`). It passes the same check as the ends of roads, which are tested.
 - **Left empty:** the north of Millvale, the island in the Ohio, Highland Park's river side. Two streets of Monroeville stop
   short of the William Penn Highway.
 - **The page is not tested by `tools/test.sh`.** After a change to `game/src/tools/map_page/`, run

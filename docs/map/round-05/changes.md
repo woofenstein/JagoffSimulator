@@ -8,7 +8,7 @@ the earlier rounds'. Everything not named here is as it was in round 4, and all 
 | # | Your words | What the map shows now |
 |---|---|---|
 | 1 | Remove lake cabin. | Done. The path that ran by it is still there. |
-| 2 | There should be the 2 The Welcome Sculptures here at the entrance. Look online for pictures. | Done. There are two, one on each side of Highland Avenue just before the park: a stone pier with paired columns and a bronze woman with children on top, 56 feet tall in all. The map calls them "The welcome statues". |
+| 2 | There should be the 2 The Welcome Sculptures here at the entrance. Look online for pictures. | Done. There are two, one on each side of Highland Avenue, just south of Bunkerhill Street: a stone pier with paired columns and a bronze woman with children on top, 56 feet tall in all. The map calls them "The welcome statues". They stand 30 to 45 feet outside the park's edge, 130 to 190 feet from their real spot, as there is no room between Bunkerhill Street and Reservoir Drive. |
 | 3 | Horse tamers are on either side of the road. Not clear from the map if there will be only one, so just checking. | There will be two. Round 4 had one sign for the pair; now each has its own, one on each side of the road where Lake Drive begins. |
 
 The **Schenley Bridge** stays off the map, and **Polish Hill** stays as it was.
@@ -35,6 +35,8 @@ of 16, Mt. Oliver 8 instead of 4 and Brookline 37 instead of 36. One flight of s
 
 1. **Is the long mill in the right place?** It is the one spot I am not sure of.
 2. **Do the statues stand where you expect them?**
+
+From farther out, only one of the two welcome statues shows its sign; zoom in and both do. No need to note it.
 
 What I already knew was wrong is listed in [round 4's changes](../round-04/changes.md) and still holds, but for the lake
 cabin's name.

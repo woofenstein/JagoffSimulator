@@ -117,7 +117,9 @@ What the last review made of the small findings of each task:
 
 ## Round 5: the owner's notes on round 4
 
-Made on 2026-12-31, while the owner's three notes and five street corners were put on the map.
+Made on 2026-12-31, while the owner's three notes and five street corners were put on the map. What the owner should look at is in
+[map/round-05/changes.md](map/round-05/changes.md). No named street moved, but the last 11 of Otillia Street's 28 heights are
+up to 3.0 m lower.
 
 71. one small task (Task 11) with a review, drawn as round 5 so that its notes are kept apart — five moved landmarks and four statues need no plan of their own — if wrong, a renumbered drawing.
 72. the horse tamers stand one on each side of the road on the owner's word (no page read says so) — the owner is the authority — if wrong, one statue.
@@ -126,6 +128,6 @@ Made on 2026-12-31, while the owner's three notes and five street corners were p
 75. the welcome statues may stand up to 15 m outside the park's outline — in reality they stand on the avenue before the entrance, and there is no room between Bunkerhill Street and Reservoir Drive — if wrong, move them.
 76. the sizes of the priory (20 x 12), the cannon (4 x 4) and the clock tower (6 x 6) stay as placeholders for 2b — no source gives them — if wrong, three numbers.
 77. `named_first` on the four statues stays — the owner asked for both pairs and must see their names at 1.0 — if wrong, take the word out.
-78. the change of laying in 583e580 stays, subject to the review — the city's own rule (no two junctions under 25 m) failed without it and moving the mill did not help — if wrong, revert and lay again.
+78. the change of laying in 583e580 stays, subject to the review — the city's own rule (no two junctions under 25 m) failed without it and moving the mill did not help — if wrong, revert and lay again. The review kept it, and fc9777a completed it for park paths.
 79. minors 1 to 4 ride along; the 10 s limit on drives, paths and steps becomes 30 s, a guard against a runaway — it failed at 10.007 s on a busy PC — if wrong, one number.
 80. the east welcome statue may have no sign at zoom 0.5 — its twin and the name mark the place there, and both show from 1.0 — if wrong, a placement rule.
