@@ -86,9 +86,9 @@ Drawing: [docs/map/round-04/map.html](map/round-04/map.html). What changed and w
 
 | # | The owner's words | What was changed |
 |---|---|---|
-| 1 | Square V14, near Lake cabin: Remove lake cabin. | |
-| 2 | Square V14, near Highland Park: There should be the 2 The Welcome Sculptures here at the entrance. Look online for pictures. | |
-| 3 | Square V14, near The horse tamers: Horse tamers are on either side of the road.  Not clear from the map if there will be only one, so just checking. | |
+| 1 | Square V14, near Lake cabin: Remove lake cabin. | It is gone; the path by it stays |
+| 2 | Square V14, near Highland Park: There should be the 2 The Welcome Sculptures here at the entrance. Look online for pictures. | Two statues, one on each side of North Highland Avenue before the entrance |
+| 3 | Square V14, near The horse tamers: Horse tamers are on either side of the road.  Not clear from the map if there will be only one, so just checking. | Two landmarks in place of one, one on each side of the road where Lake Drive begins |
 
 With the notes, on 2026-12-31, the owner said: "Disregard Schenley Bridge.  Polish Hill is fine." So both stay as they are. The
 owner also gave the corners for the five stand-ins:
@@ -99,3 +99,11 @@ owner also gave the corners for the five stand-ins:
 - The Mt. Oliver clock tower: "Brownsville Road & Hays Avenue".
 - The Hazelwood mill: "Lytle Street & Blair Street (just off Second Avenue)".
 - Friendship Park: "Friendship Avenue between South Millvale Avenue and South Mathilda Street".
+
+All five are at those spots now, moved about 100 feet at the most to stand clear of the roads. The mill's spot was read off a
+location map, as the Census streets do not cross there.
+
+## Round 5
+
+Drawing: [map/round-05/map.html](map/round-05/map.html), sent on 2026-12-31. What changed:
+[map/round-05/changes.md](map/round-05/changes.md).

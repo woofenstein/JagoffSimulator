@@ -1,12 +1,12 @@
 # What stage 2a hands to stage 2b
 
-December 31, 2026. **This waits for the owner's approval of the round 4 map.** Until then the figures may still change.
+December 31, 2026. **This waits for the owner's approval of the round 5 map.** Until then the figures may still change.
 Section 11 of [the design](superpowers/specs/2026-12-26-stage2a-flat-map-design.md) asks for this page and lists the
 questions that the 2b design must settle. They are not repeated here.
 
 ## What there is
 
-- **The map file:** `game/data/map/*.json`. Its last drawing: [map/round-04/map.html](map/round-04/map.html).
+- **The map file:** `game/data/map/*.json`. Its last drawing: [map/round-05/map.html](map/round-05/map.html).
 - **The mark-up log:** [stage2a-markup.md](stage2a-markup.md), the owner's own words for every round.
 - **The interface:** `MapBuild.build(dir, true, true)` gives a `BuiltMap`: roads with their heights, bridges and tunnels,
   the ground's heights, rivers, grounds, landmarks, and `streets` (side streets, park paths, steps, and their joins).
@@ -23,11 +23,11 @@ questions that the 2b design must settle. They are not repeated here.
 | Main streets | 79.3 km, 15.0 %, 13 m |
 | Local and steep streets of the map file | 5.5 km, 28.0 % (Rialto Street), 10 m |
 | Bike trails | 13.6 km, 10.0 %, 13 m |
-| Side streets | 1,342, 267.3 km together, with 3,138 joins between them, the paths and the steps |
+| Side streets | 1,351, 268.3 km together, with 3,160 joins between them, the paths and the steps |
 | Blocks | Not counted. The report gives each area's fill instead: the share of its usable ground within 60 m of a street, 0.75 to 1.00 in the city |
 | Park paths | 10.7 km: Frick 4.6, Riverview 2.8, Schenley 2.0, Highland Park 1.4 |
 | City steps | 85 flights, 8 of them real ones |
-| Landmarks | 91, of which 15 are plain stand-ins |
+| Landmarks | 92, of which 10 are plain stand-ins |
 | Building the map | 6 to 7 s; laying the side streets about 30 s |
 
 **Drive times from Downtown, in seconds:** Highland Park by main streets 231.5, Dormont 179.5, Mt. Lebanon 226.0, Green Tree
@@ -56,10 +56,15 @@ questions that the 2b design must settle. They are not repeated here.
   100) and its ground is 13 in 100. Its heights in the file are to be replaced.
 - Heberton Street has a large steep grade: 14.5 % at its steepest here, about 11 % in reality.
 - Highland Park keeps its order and sides as laid.
+- Its statues stand in pairs, one on each side of the road. The welcome statues: a pale stone pier with a base and paired
+  Ionic columns, a dark bronze draped woman with a raised arm and children on top, 56 feet in all; bronze torch-bearers at the
+  foot. The horse tamers: a youth with a rearing horse, green bronze of about 15 feet on a granite base of about 11.
+- The five landmarks the owner placed by street corner (the priory, the cannon, the clock tower, the long mill, Friendship
+  Park) stay there. The mill's spot may be 60 m off.
 
 ## Ground to shape
 
-- **Half of the side streets are more than 3 m off the ground somewhere** (700 of 1,348 with the park drives; 34 of 71
+- **Half of the side streets are more than 3 m off the ground somewhere** (in round 4, 700 of 1,348 with the park drives; 34 of 71
   paths). None is over 6 m, and the mean is 1.3 m.
 - **Lake Carnegie lies on a slope:** the ground along its shore runs from 30.4 to 38.3 m. It needs its hollow.
 - **The pool's parking** has no drive-in.
@@ -88,8 +93,6 @@ questions that the 2b design must settle. They are not repeated here.
   next worked on.
 - **Tests that could be quicker:** twelve tests of `test_map_streets.gd` run the whole check to find one changed street, and
   three checks of `try_page.mjs` sweep every zoom on their own.
-- **Two official names are left in the reference table:** the rows of the 62nd Street Bridge and the Homestead High Level
-  Bridge. No page shows them. A `goes_by` in `road_list.json` mends each, as it did for four others.
 - **Two wordings to put right in passing:** the header of the stand-ins in `map_cli.gd` (`landmark_lines()`), and the comment
   on a # in quotes in `test_map_street_file.gd`.
 - **`linesCross()` in `page_logic.js`** misses a crossing that falls exactly on the point where two parts of a road meet.
