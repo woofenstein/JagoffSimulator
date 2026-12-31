@@ -1419,6 +1419,23 @@ func test_the_report_gives_the_streets_the_metres_and_the_fill_of_an_area() -> v
 	assert_eq(MapCli.area_line(built.data.areas[0], built.streets, {"share": 1.0, "places": 0}),
 		"The Hill: 3 streets, 1800 m, fill 1.00, as it has no usable ground")
 
+func test_the_report_counts_the_landmarks_by_kind_and_names_the_stand_ins_and_the_grounds() -> void:
+	for at: Array in [["school", "School", [39.965, -79.98]], ["fire_hall", "Fire hall", [39.95, -79.94]]]:
+		_put("dog_park", at[2])
+		_files["landmarks"].back().merge({"id": at[0], "name": at[1], "source": "hand: stands in for a landmark of its neighborhood. Made up for the test"}, true)
+	var built := _built()
+	built.grounds_game = {&"highland_park": _field_of(1000.0, 500.0), &"hilltop_reservoir": _field_of(100.0, 34.0), &"zoo": _field_of(200.0, 100.0), &"hill_cemetery": _field_of(200.0, 150.0)}
+	assert_eq(MapCli.landmark_lines(built), PackedStringArray(["", "Landmarks: 4", "  by kind: dog park 2, building 1, monument 1",
+		"  2 are plain stand-ins, each for a landmark of the area it stands in:", "    Southview: School", "    in no area: Fire hall",
+		"", "Grounds with a name: 4", "  Highland Park: park, 50.0 ha", "  Hilltop Reservoir: basin, 0.3 ha", "  Kennywouldn't: zoo, 2.0 ha", "  Hill Cemetery: cemetery, 3.0 ha"]))
+	_files["landmarks"].clear()
+	_files["grounds"].clear()
+	assert_eq(MapCli.landmark_lines(_built()), PackedStringArray(["", "Landmarks: 0", "", "Grounds with a name: 0"]))
+
+## The outline of a field of so many metres of the game.
+func _field_of(east: float, south: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(700.0, -300.0), Vector2(700.0 + east, -300.0), Vector2(700.0 + east, south - 300.0), Vector2(700.0, south - 300.0), Vector2(700.0, -300.0)])
+
 func test_the_report_puts_the_pins_that_are_not_laid_whole_in_three_groups_by_name() -> void:
 	var built := _built()
 	var layer := MapStreets.new()

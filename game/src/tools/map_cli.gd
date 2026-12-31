@@ -11,6 +11,8 @@ const USAGE := "usage: bash tools/map.sh check|fit|report|draw|lay [--dir <map f
 
 ## The report marks a pass with less room than this between the two roads.
 const PASS_ROOM_M := 5.0
+## How the `source` of a landmark begins that is a plain stand-in: nothing places a real one of its area.
+const STANDS_IN := "hand: stands in for "
 ## The report marks a level crossing where the trail and the road are more than this apart in height: a rider would
 ## meet a ledge there.
 const LEVEL_STEP_M := 0.5
@@ -208,8 +210,44 @@ func _report(dir: String) -> void:
 		var least := roads.route_length(target["from"], target["to"], target["kinds"]) / MapRoads.TOP_SPEED
 		print("  %s: cruising %s, least %s, asked %s" % [_drive(built, target), _time(built, target), _seconds(least), MapRoadChecks.time_asked(target)])
 
+	for line in landmark_lines(built):
+		print(line)
 	_report_streets(built)
 	_exit_code = 0
+
+## The landmarks in words: how many of each kind, the most first, and the stand-ins, each with the area it is for. Then
+## the grounds that have a name, with their kind and how large they are in the game.
+static func landmark_lines(built: BuiltMap) -> PackedStringArray:
+	var out := PackedStringArray(["", "Landmarks: %d" % built.data.landmarks.size()])
+	var kinds := {}    # a kind in words -> how many there are
+	var stand_ins := PackedStringArray()
+	for landmark in built.data.landmarks:
+		var kind := String(landmark["kind"]).replace("_", " ")
+		kinds[kind] = kinds.get(kind, 0) + 1
+		if landmark["source"].begins_with(STANDS_IN):
+			var at: Vector2 = built.landmarks_game[landmark["id"]]
+			var its := built.data.areas.filter(func(area: Dictionary) -> bool:
+				return built.areas_game[area["id"]].any(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(at, ring)))
+			stand_ins.append("    %s: %s" % [its[0]["name"] if not its.is_empty() else "in no area", landmark["name"]])
+	if not kinds.is_empty():
+		var in_order := kinds.keys()
+		in_order.sort_custom(func(a: String, b: String) -> bool: return kinds[a] > kinds[b] or kinds[a] == kinds[b] and a < b)
+		out.append("  by kind: %s" % ", ".join(in_order.map(func(kind: String) -> String: return "%s %d" % [kind, kinds[kind]])))
+	if not stand_ins.is_empty():
+		stand_ins.sort()
+		out.append("  %d are plain stand-ins, each for a landmark of the area it stands in:" % stand_ins.size())
+		out.append_array(stand_ins)
+	var named := built.data.grounds.filter(func(ground: Dictionary) -> bool: return ground["name"] != "")
+	out.append_array(["", "Grounds with a name: %d" % named.size()])
+	for ground in named:
+		out.append("  %s: %s, %.1f ha" % [ground["name"], ground["kind"], _hectares(built.grounds_game[ground["id"]])])
+	return out
+
+static func _hectares(ring: PackedVector2Array) -> float:
+	var twice := 0.0
+	for i in ring.size():
+		twice += (ring[i] - ring[0]).cross(ring[(i + 1) % ring.size()] - ring[0])
+	return absf(twice) / 2.0 / 10000.0
 
 func _report_streets(built: BuiltMap) -> void:
 	var layer := built.streets
