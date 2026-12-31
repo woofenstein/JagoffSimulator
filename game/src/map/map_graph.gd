@@ -3,7 +3,8 @@ extends RefCounted
 ## The quickest way through a network of roads, for MapRoads.
 ## Each junction is two stops, one on each of its roads: stop 2k and stop 2k + 1, with no time between
 ## them. The stops of one road are a chain. Every search from one place is kept, so that asking for the
-## times from it to other places costs little.
+## times from it to other places costs little. MapCitySteps.Walk holds the other search for a shortest way: that one
+## is by metres, over everything a walker can use, and gives the length alone.
 
 const NONE := -2      # no way there
 const DIRECT := -1    # from the start, by no stop

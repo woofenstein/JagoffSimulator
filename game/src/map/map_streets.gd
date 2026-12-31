@@ -4,8 +4,10 @@ extends RefCounted
 ## make() lays it on a built map: first the streets pinned by name, each where the reference table has it, then
 ## the pattern, area by area, grown from the roads, the pins and the streets laid before. Then it cuts out of them
 ## what lies nearer a parkway or a ramp than clear_of() allows, finds where they all meet, gives every join a
-## height, and leaves out each block that is too steep or too far from the ground, with what that leaves hanging. MapStreetMaking does that work. After them, and without moving any, come the drives of
-## a park, the paths of the parks that ask for them, and the city steps: MapFootWays does that.
+## height, and leaves out each block that is too steep or too far from the ground, with what that leaves hanging.
+## MapStreetMaking does that work, and MapStreetHeights the part of it that is about joins and heights. After them, and
+## without moving any, come the drives of a park and the paths of the parks that ask for them, which MapFootWays lays,
+## and the city steps, which MapCitySteps lays.
 ##
 ## lay() fills one piece of ground with streets, outward from the roads and streets that are there already, the
 ## seeds. MapStreetLaying does that work and says how.
@@ -242,16 +244,10 @@ class Filling:
 		return {"share": float(filled) / places if places > 0 else 1.0, "places": places}
 
 	func _add_road(road: MapRoads.Road) -> void:
-		var spans := road.spans.duplicate()
-		spans.sort_custom(func(a: PackedFloat64Array, b: PackedFloat64Array) -> bool: return a[0] < b[0])
-		spans.append(PackedFloat64Array([road.length(), road.length()]))
-		var from := 0.0
-		for span in spans:
-			if span[0] > from:
-				var piece := road.piece(from, span[0])
-				_roads.add(piece)
-				_ways.add(piece)
-			from = maxf(from, span[1])
+		for on_ground in road.on_ground():
+			var piece := road.piece(on_ground[0], on_ground[1])
+			_roads.add(piece)
+			_ways.add(piece)
 
 	func _is_usable(at: Vector2) -> bool:
 		return (not _is_in(at, _water) or _is_in(at, _islands)) and not _is_in(at, _taken) and _ground.rise(at).length() * 100.0 <= FILL_PCT
@@ -291,6 +287,7 @@ static func make(map: BuiltMap) -> MapStreets:
 	var out := MapStreets.new()
 	MapStreetMaking.new(map, out).run()
 	MapFootWays.new(map, out).run()
+	MapCitySteps.new(map, out).run()
 	return out
 
 ## The length and depth of the blocks of an area of the map file: what the file gives, or else what its level has.

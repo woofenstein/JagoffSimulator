@@ -112,6 +112,20 @@ class Road:
 			walked += points[i - 1].distance_to(points[i])
 		return best_m
 
+	## The stretches of the road that are on the ground, on no bridge and in no tunnel, in their order along it: each
+	## as [metres to its start, metres to its end]. One that is no longer than `least_m` is left out.
+	func on_ground(least_m: float = 0.0) -> Array[PackedFloat64Array]:
+		var ends := spans.duplicate()
+		ends.sort_custom(func(a: PackedFloat64Array, b: PackedFloat64Array) -> bool: return a[0] < b[0])
+		ends.append(PackedFloat64Array([length(), length()]))
+		var out: Array[PackedFloat64Array] = []
+		var from := 0.0
+		for span in ends:
+			if span[0] > from + least_m:
+				out.append(PackedFloat64Array([from, span[0]]))
+			from = maxf(from, span[1])
+		return out
+
 	## Whether a place is on a bridge or in a tunnel, more than `spare` metres from both its ends.
 	func in_span(metres: float, spare: float = 0.0) -> bool:
 		for span in spans:
@@ -287,37 +301,36 @@ static func radius_through(before: Vector2, at: Vector2, after: Vector2) -> floa
 	return INF
 
 ## The places where two roads meet, by a join or by a pass that the map file declares, as metres along the first.
+## A pass that is within a metre of a place already found, along the first road, is that place.
 func meetings(road_id: StringName, other_id: StringName) -> PackedFloat64Array:
+	var found := _met(road_id, other_id, func(had_m: float, _had_other_m: float, at: Vector2) -> bool: return absf(had_m - at.x) < 1.0)
+	var out := PackedFloat64Array()
+	for i in range(0, found.size(), 2):
+		out.append(found[i])
+	return out
+
+## The same places, each as (metres along the first, metres along the other). Here a pass is a place already found
+## when the two are within a metre of each other.
+func meetings_of_both(road_id: StringName, other_id: StringName) -> PackedVector2Array:
+	var found := _met(road_id, other_id, func(had_m: float, had_other_m: float, at: Vector2) -> bool:
+		return Vector2(had_m, had_other_m).distance_to(at) < 1.0)
+	var out := PackedVector2Array()
+	for i in range(0, found.size(), 2):
+		out.append(Vector2(found[i], found[i + 1]))
+	return out
+
+## The one walk over the junctions and the declared passes of two roads. Each place where they meet is two figures of
+## what it gives: the metres along the first road, then those along the other. `is_same` is asked of each pass, with a
+## place found before it, whether the two are one.
+func _met(road_id: StringName, other_id: StringName, is_same: Callable) -> PackedFloat64Array:
 	var road := roads[_index[road_id]]
 	var other := roads[_index[other_id]]
 	var out := PackedFloat64Array()
 	for junction in junctions:
 		if junction.a == road and junction.b == other:
-			out.append(junction.a_m)
+			out.append_array([junction.a_m, junction.b_m])
 		elif junction.b == road and junction.a == other:
-			out.append(junction.b_m)
-	for declared in _passes:
-		for place: Vector2 in declared["places"]:
-			var along := -1.0
-			if declared["over"] == road and declared["under"] == other:
-				along = place.x
-			elif declared["under"] == road and declared["over"] == other:
-				along = place.y
-			# One crossing is found once for each piece of line that ends in it.
-			if along >= 0.0 and not Array(out).any(func(m: float) -> bool: return absf(m - along) < 1.0):
-				out.append(along)
-	return out
-
-## The same places, each as (metres along the first, metres along the other).
-func meetings_of_both(road_id: StringName, other_id: StringName) -> PackedVector2Array:
-	var road := roads[_index[road_id]]
-	var other := roads[_index[other_id]]
-	var out := PackedVector2Array()
-	for junction in junctions:
-		if junction.a == road and junction.b == other:
-			out.append(Vector2(junction.a_m, junction.b_m))
-		elif junction.b == road and junction.a == other:
-			out.append(Vector2(junction.b_m, junction.a_m))
+			out.append_array([junction.b_m, junction.a_m])
 	for declared in _passes:
 		for place: Vector2 in declared["places"]:
 			var at := Vector2(-1.0, -1.0)
@@ -325,8 +338,12 @@ func meetings_of_both(road_id: StringName, other_id: StringName) -> PackedVector
 				at = place
 			elif declared["under"] == road and declared["over"] == other:
 				at = Vector2(place.y, place.x)
-			if at.x >= 0.0 and not Array(out).any(func(had: Vector2) -> bool: return had.distance_to(at) < 1.0):
-				out.append(at)
+			# One crossing is found once for each piece of line that ends in it.
+			var is_new := at.x >= 0.0
+			for i in range(0, out.size() if is_new else 0, 2):
+				is_new = is_new and not is_same.call(out[i], out[i + 1], at)
+			if is_new:
+				out.append_array([at.x, at.y])
 	return out
 
 ## Metres of road of every kind. A stretch that two roads share counts for both.
