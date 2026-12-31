@@ -1144,6 +1144,7 @@ func test_street_ways_gives_the_metres_of_a_way() -> void:
 
 ## The landmarks of round 4, of the list the owner approved: the area each stands in, its kind and the name it shows. What
 ## is called a fire hall, a school, a water tank or a corner church stands in for one that no row of the table places.
+## Four that had such a stand-in are at the spots that the owner gave with the notes on round 4: see test_map_round5.gd.
 const NEW_LANDMARKS: Dictionary = {
 	&"bank_tower": [&"downtown", &"tower", "Bony Melon"],
 	&"hospital_tower": [&"downtown", &"tower", "UPayMC"],
