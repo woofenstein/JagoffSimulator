@@ -498,7 +498,7 @@ func test_note_8_the_apartments_and_the_museum_stand_inside_the_square() -> void
 		assert_eq(landmark["kind"], &"building", str(landmark["id"]))
 		assert_string_starts_with(landmark["source"], "hand: the owner's round 1 note 8")
 		assert_string_contains(landmark["source"], "Its footprint and its height are placeholders")
-		var footprint := MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
+		var footprint := MapGeo.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
 		for corner in footprint:
 			assert_true(MapGeo.point_in_polygon(corner, square), "%s: its corner at (%.0f, %.0f) is inside the square" % [landmark["id"], corner.x, corner.y])
 		assert_gt(_gap(footprint, square), 5.0, "%s: metres in the game from the streets of the square" % landmark["id"])
@@ -1220,7 +1220,7 @@ func test_every_ground_and_landmark_lies_inside_the_page_s_box() -> void:
 				fail_test("%s reaches outside the box at (%.0f, %.0f)" % [ground["id"], p.x, p.y])
 				break
 	for landmark in _built.data.landmarks:
-		for p in MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]):
+		for p in MapGeo.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]):
 			assert_true(_built.extent.has_point(p), "%s is inside the box" % landmark["id"])
 
 func test_every_check_of_round_2_passes_or_is_a_listed_exception() -> void:

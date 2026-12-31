@@ -1241,7 +1241,7 @@ func _in_area(at: Vector2, area: StringName) -> bool:
 	return _built.areas_game[area].any(func(ring: PackedVector2Array) -> bool: return MapGeo.point_in_polygon(at, ring))
 
 func _footprint_of(landmark: Dictionary) -> PackedVector2Array:
-	return MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
+	return MapGeo.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
 
 ## The landmarks but the trailheads, whose lots lie beside the paths they are for.
 func _standing() -> Array[Dictionary]:

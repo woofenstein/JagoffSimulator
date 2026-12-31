@@ -6,6 +6,9 @@ extends RefCounted
 ## The file says what it was made from: stamp() is a hash of everything the laying reads. When that is no longer what
 ## is on the disk, the file is out of date and MapBuild gives no side streets, only the reason.
 ##
+## The file also holds a hash of its own text, `sum`, which load() tests: one that a hand has changed, or that lost
+## a part, is not read. The layer in it would no longer be what the laying made, and nothing else would say so.
+##
 ## The file is JSON, a street to a line. Every number of a layer is one of 32 bits (see MapStreets.single()), and is
 ## written with as few digits as read back as that number, so what is read is the layer that was laid, to the last
 ## digit. A layer with a number of more bits is not written: Godot does not read every long number back as it wrote
@@ -15,7 +18,9 @@ const NAME := "streets.json"
 const OUT_OF_DATE := "the side streets are out of date: run tools/map.sh lay"
 const RUN := "run tools/map.sh lay"
 ## The shape of the file. A reader that finds another number does not know the file.
-const FORMAT := 1
+const FORMAT := 2
+## How the line of the file begins that holds the hash of all its other lines.
+const SUM_LINE := "\"sum\": \""
 const ABOUT := "The side streets of the map, with the drives and paths of its parks and its flights of steps. " \
 	+ "This file is made by a tool, tools/map.sh lay, from the map file, the reference table and the scripts that lay the streets. " \
 	+ "It is not edited by hand: change what it is made from and run the tool again. " \
@@ -23,9 +28,10 @@ const ABOUT := "The side streets of the map, with the drives and paths of its pa
 	+ "A join names its streets by their place in the list, the first being 0, with the metres along each to where they meet."
 ## The scripts of src/map that the build of a map and the laying of its streets run: a change to one of them may move
 ## a street. They are every script that MapBuild or this one names, and every script that one of those names.
-const SCRIPTS: Array[String] = ["built_map", "map_build", "map_city_steps", "map_cover", "map_data", "map_findings", "map_foot_ways",
-	"map_geo", "map_grades", "map_graph", "map_ground_checks", "map_heights", "map_outlines", "map_reference", "map_river_floor",
-	"map_riverside", "map_road_checks", "map_roads", "map_street_field", "map_street_file", "map_street_heights", "map_street_laying",
+## No check is among them: what the laying needs of a footprint is in MapGeo and MapStreets.
+const SCRIPTS: Array[String] = ["built_map", "map_build", "map_city_steps", "map_cover", "map_data", "map_foot_ways",
+	"map_geo", "map_grades", "map_graph", "map_heights", "map_reference", "map_river_floor",
+	"map_riverside", "map_roads", "map_street_field", "map_street_file", "map_street_heights", "map_street_laying",
 	"map_street_making", "map_streets", "map_warp"]
 const SCRIPT_DIR := "res://src/map"
 ## What map.json holds for the checks alone. The laying does not read it, so a change to it leaves the streets as
@@ -65,14 +71,31 @@ static func stamp(dir: String, ref: MapReference, asked: PackedStringArray) -> S
 static func _add(sum: HashingContext, name: String, text: String) -> void:
 	sum.update(("\n%s\n%s" % [name, text.replace("\r\n", "\n")]).to_utf8_buffer())
 
-## Writes a layer to a file, whole or not at all: to another name beside it first, which then takes its name.
-## Gives "" when it is written, and else what went wrong.
+## The hash of a file's text without the line that holds it. Line endings do not count.
+static func sum_of(text: String) -> String:
+	var rest := PackedStringArray()
+	for line in text.replace("\r\n", "\n").split("\n"):
+		if not line.begins_with(SUM_LINE):
+			rest.append(line)
+	return "\n".join(rest).sha256_text()
+
+## The text with the hash of its other lines in its line for it.
+static func with_sum(text: String) -> String:
+	var lines := text.replace("\r\n", "\n").split("\n")
+	for i in lines.size():
+		if lines[i].begins_with(SUM_LINE):
+			lines[i] = "%s%s\"," % [SUM_LINE, sum_of(text)]
+	return "\n".join(lines)
+
+## Writes a layer to a file, whole or not at all: to another name beside it first, which then takes its name and
+## with it the place of the file that was there. Gives "" when it is written, and else what went wrong.
 static func save(streets: MapStreets, path: String) -> String:
 	_unwritten = 0
 	var lines := PackedStringArray()
 	lines.append("{")
 	lines.append("\"about\": %s," % JSON.stringify(ABOUT))
 	lines.append("\"format\": %d," % FORMAT)
+	lines.append(SUM_LINE + "\",")
 	lines.append("\"made_from\": %s," % JSON.stringify(streets.made_from))
 	lines.append("\"reads\": %s," % JSON.stringify(Array(streets.reads)))
 	lines.append("\"streets\": [")
@@ -99,14 +122,14 @@ static func save(streets: MapStreets, path: String) -> String:
 	var file := FileAccess.open(beside, FileAccess.WRITE)
 	if file == null:
 		return "%s cannot be written (%s)" % [beside, error_string(FileAccess.get_open_error())]
-	file.store_string("\n".join(lines) + "\n")
+	file.store_string(with_sum("\n".join(lines) + "\n"))
 	var fault := file.get_error()
 	file.close()
 	if fault != OK:
 		DirAccess.remove_absolute(beside)
 		return "%s cannot be written (%s)" % [beside, error_string(fault)]
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
+	# The rename puts the new file in the place of the old one in one step, on Windows too: there is no moment
+	# without a file.
 	fault = DirAccess.rename_absolute(beside, path)
 	return "" if fault == OK else "%s cannot take the name %s (%s)" % [beside, path, error_string(fault)]
 
@@ -215,9 +238,13 @@ static func load(path: String, faults: PackedStringArray = PackedStringArray()) 
 	if not FileAccess.file_exists(path):
 		faults.append("%s is missing: %s" % [path, RUN])
 		return null
+	var text := FileAccess.get_file_as_string(path)
 	var json := JSON.new()
-	if json.parse(FileAccess.get_file_as_string(path)) != OK:
+	if json.parse(text) != OK:
 		faults.append("%s is cut short or is not JSON (line %d: %s): %s" % [path, json.get_error_line() + 1, json.get_error_message(), RUN])
+		return null
+	if json.data is Dictionary and json.data.get("format") == FORMAT and json.data.get("sum") != sum_of(text):
+		faults.append("%s is not as the tool wrote it, so it was changed by hand or a part of it is lost: %s" % [path, RUN])
 		return null
 	var out := _layer_of(json.data)
 	if out == null:

@@ -4,9 +4,10 @@ extends GutTest
 
 const DIR := "res://data/map"
 const COPY := "user://map_street_file_test"
-## The side streets, with their drives, paths and steps, may take this long to lay. The limit was set for a build
-## that laid them every time; they are now laid by `tools/map.sh lay` and by this script alone.
-const LAYER_SECONDS := 30.0
+## The side streets, with their drives, paths and steps, may take this long to lay. Only `tools/map.sh lay` and this
+## script lay them now, and nothing waits for it as a build of the map did when the limit was 30 s. It takes about
+## 26 s, and the limit is there to catch a laying that runs away, beside another running Godot too.
+const LAYER_SECONDS := 60.0
 ## Reading them from the file may take this long.
 const READ_SECONDS := 2.0
 
@@ -154,6 +155,8 @@ func test_the_file_says_in_plain_words_that_a_tool_makes_it_and_holds_what_the_c
 	assert_string_contains(text.split("\n")[1], "made by a tool, tools/map.sh lay")
 	assert_string_contains(text.split("\n")[1], "not edited by hand")
 	var data: Dictionary = JSON.parse_string(text)
+	assert_eq(data["sum"], MapStreetFile.sum_of(text), "its hash of its own text")
+	assert_eq(data["sum"].length(), 64)
 	assert_eq(data["streets"].size(), 3)
 	for street: Dictionary in data["streets"]:
 		assert_true(street.has_all(["id", "kind", "name", "area", "ground", "width_m", "line", "heights"]), street["id"])
@@ -171,15 +174,32 @@ func test_a_file_that_is_missing_cut_short_or_not_of_side_streets_gives_none_and
 	var path := COPY + "/made_up.json"
 	assert_eq(MapStreetFile.save(_made_up(), path), "")
 	var whole := FileAccess.get_file_as_string(path)
+	# A file with a changed digit, or with a line gone, is not as the tool wrote it. One whose hash is right for what
+	# it holds, and which holds something else than a layer, is not known.
+	var signed := func(text: String) -> String: return MapStreetFile.with_sum(text)
+	var a_height := RegEx.create_from_string("\"heights\":\\[-?[0-9]+\\.[0-9]").search(whole)
+	var one_digit := whole.left(a_height.get_end() - 1) + ("1" if whole[a_height.get_end() - 1] != "1" else "2") + whole.substr(a_height.get_end())
+	assert_eq(one_digit.length(), whole.length(), "one digit of one height is another digit")
+	var a_line_less := "\n".join(whole.split("\n").slice(0, 8) + whole.split("\n").slice(9))
+	assert_eq(JSON.parse_string(a_line_less)["streets"].size(), 2, "the file without one of its streets is still JSON")
 	for case: Array in [["", "is missing"], [whole.left(whole.length() / 2), "is cut short or is not JSON"], ["These are no streets.", "is cut short or is not JSON"],
-			["[1, 2]", "does not hold the side streets"], [whole.replace("\"format\": 1,", "\"format\": 2,"), "does not hold the side streets"],
-			[whole.replace("\"with\":2", "\"with\":3"), "does not hold the side streets"], [whole.replace("\"heights\":[", "\"heights\":[1,"), "does not hold the side streets"]]:
+			[one_digit, "is not as the tool wrote it"], [a_line_less, "is not as the tool wrote it"],
+			[whole.replace("\"sum\": \"", "\"sum\": \"0"), "is not as the tool wrote it"],
+			[signed.call(one_digit).replace("\n", "\r\n"), ""],
+			["[1, 2]", "does not hold the side streets"], [signed.call(whole.replace("\"format\": 2,", "\"format\": 3,")), "does not hold the side streets"],
+			[signed.call(whole.replace("\"with\":2", "\"with\":3")), "does not hold the side streets"],
+			[signed.call(whole.replace("\"heights\":[", "\"heights\":[1,")), "does not hold the side streets"]]:
 		DirAccess.remove_absolute(path)
 		if case[0] != "":
 			var file := FileAccess.open(path, FileAccess.WRITE)
 			file.store_string(case[0])
 			file.close()
 		var faults := PackedStringArray()
+		if case[1] == "":
+			# With its hash made anew, as the tool would, the changed file is read, whatever its line endings.
+			assert_not_null(MapStreetFile.load(path, faults))
+			assert_eq(faults, PackedStringArray())
+			continue
 		assert_null(MapStreetFile.load(path, faults), case[1])
 		assert_eq(faults.size(), 1)
 		if faults.size() == 1:
@@ -187,7 +207,7 @@ func test_a_file_that_is_missing_cut_short_or_not_of_side_streets_gives_none_and
 			assert_string_contains(faults[0], case[1])
 			assert_string_ends_with(faults[0], ": run tools/map.sh lay")
 
-func test_the_real_maps_file_holds_the_layer_that_laying_it_anew_gives_and_in_no_more_than_thirty_seconds() -> void:
+func test_the_real_maps_file_holds_the_layer_that_laying_it_anew_gives_and_in_no_more_than_a_minute() -> void:
 	assert_eq(_read.streets_fault, "")
 	if _read.streets == null or _laid.streets == null:
 		fail_test("the map has no side streets: %s" % ", ".join(_laid.data.errors.slice(0, 3)))
@@ -214,6 +234,10 @@ func test_one_changed_point_of_a_road_puts_the_file_out_of_date_and_the_map_then
 	assert_eq(changed.data.errors, PackedStringArray())
 	assert_eq(changed.streets_fault, "the side streets are out of date: run tools/map.sh lay")
 	assert_null(changed.streets, "and not the old ones")
+	# One digit of one height in the file itself, by hand: the file is not read.
+	var by_hand := MapBuild.build(_copy({"streets.json": func(text: String) -> String: return _one_digit_changed(text, "\"heights\"")}), false, true)
+	assert_null(by_hand.streets)
+	assert_string_contains(by_hand.streets_fault, "streets.json is not as the tool wrote it, so it was changed by hand or a part of it is lost: run tools/map.sh lay")
 	var without := MapBuild.build(_copy({"streets.json": func(_text: String) -> String: return ""}), false, true)
 	assert_null(without.streets)
 	assert_string_contains(without.streets_fault, "streets.json is missing: run tools/map.sh lay")

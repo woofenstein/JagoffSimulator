@@ -146,3 +146,10 @@ static func distance_to_polyline(pt: Vector2, p: PackedVector2Array) -> float:
 	for i in range(1, p.size()):
 		best = minf(best, pt.distance_to(Geometry2D.get_closest_point_to_segment(pt, p[i - 1], p[i])))
 	return best
+
+## A landmark's footprint as a closed ring: size.x along its compass bearing, and size.y across that. Its first side
+## is the one on the left of someone who looks along the bearing, from its near end.
+static func footprint(middle: Vector2, size: Vector2, bearing_deg: float) -> PackedVector2Array:
+	var along := Vector2.UP.rotated(deg_to_rad(bearing_deg)) * size.x / 2.0
+	var across := Vector2.RIGHT.rotated(deg_to_rad(bearing_deg)) * size.y / 2.0
+	return PackedVector2Array([middle - along - across, middle + along - across, middle + along + across, middle - along + across, middle - along - across])

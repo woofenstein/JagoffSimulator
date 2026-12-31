@@ -65,8 +65,8 @@ func _from_top(path: String) -> String:
 
 func _check(dir: String, round_number: int) -> void:
 	var built := MapBuild.build(dir, true, MapChecks.needs_streets(round_number))
-	if not _has_its_streets(built, "FAIL     %-16s" % "side_streets"):
-		return
+	# A file of side streets that is missing or out of date stops no other check: the checks that need the streets
+	# fail and say why.
 	var counts := {}
 	for result in MapChecks.run(built, round_number):
 		counts[result["state"]] = counts.get(result["state"], 0) + 1

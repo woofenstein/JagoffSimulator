@@ -128,10 +128,14 @@ const DRAWN_TIMES := 2.0
 const DRAWN_LEAST_M := 20.0
 ## In what without_hooks() gives: a point the line did not have.
 const NO_POINT := -1
+## No side street, path or flight of steps comes nearer to a landmark's footprint than this, with so much to spare
+## for rounding.
+const LANDMARK_CLEAR_M := 6.0
+const LANDMARK_SPARE_M := 0.1
 ## A lane of a road is this wide, and a side street has one each way.
 const LANE_M := 3.0
-## How wide each kind of street is: a side street or a drive has a lane each way, and a path or a flight of steps
-## is as wide as two people side by side.
+## How wide each kind of street is: a side street or a drive has a lane each way. A path or a flight of steps is as
+## wide as two people side by side: the 2 m is our own figure, which no plan gives, until stage 2b sets it.
 const WIDTH_M: Dictionary = {&"local": 2.0 * LANE_M, &"path": 2.0, &"steps": 2.0}
 ## The shoulder and the barrier of a parkway or a ramp, between its lanes and the edge of a street beside it: as wide
 ## as a lane. Less, and a street's kerb would be the parkway's; more takes streets from the neighborhoods that lie
@@ -228,7 +232,7 @@ class Filling:
 		for ground in map.data.grounds:
 			_taken.append(MapGeo.Ring.new(map.grounds_game[ground["id"]]))
 		for landmark in map.data.landmarks:
-			_taken.append(MapGeo.Ring.new(MapGroundChecks.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])))
+			_taken.append(MapGeo.Ring.new(MapGeo.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])))
 
 	## The share of an area's usable ground, from 0 to 1, that is within FILL_NEAR_M of a road or a street, its own or
 	## a neighbor's, as {share, places}: `places` is how many places of usable ground were looked at. Usable is what
@@ -326,6 +330,31 @@ func id_at(of: String, line: PackedVector2Array) -> StringName:
 		again += 1
 	ids_given[id] = true
 	return StringName(id)
+
+## What the side streets keep out of round a landmark: its footprint, and LANDMARK_CLEAR_M on every side of it.
+static func kept_clear(map: BuiltMap, landmark: Dictionary) -> PackedVector2Array:
+	var size: Vector2 = landmark["footprint_m"] + Vector2.ONE * 2.0 * (LANDMARK_CLEAR_M + LANDMARK_SPARE_M)
+	return MapGeo.footprint(map.landmarks_game[landmark["id"]], size, landmark["bearing_deg"])
+
+## The closed rings that nothing of the layer is laid in, each as {ring, name, ground}: the water inside its banks,
+## the grounds, and the footprints of the landmarks, in that order. `ground` is the id of a ground, and &"" for the
+## rest. The streets of an area keep out of them all. A drive or a path of a park (`in_a_park`) keeps out of all
+## but the grounds that have paths. The laying takes them from here, and so does the check of the layer.
+static func kept_out_of(map: BuiltMap, in_a_park: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for bank in map.banks_game:
+		out.append({"ring": bank, "name": "the water", "ground": &""})
+	for ground in map.data.grounds:
+		if in_a_park and ground.has("paths_m"):
+			continue
+		var ring: PackedVector2Array = map.grounds_game[ground["id"]].duplicate()
+		if ring[0] != ring[ring.size() - 1]:
+			ring.append(ring[0])
+		out.append({"ring": ring, "name": ground["name"], "ground": ground["id"]})
+	for landmark in map.data.landmarks:
+		out.append({"ring": MapGeo.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]),
+			"name": landmark["name"], "ground": &""})
+	return out
 
 ## A number as 32 bits keep it. Every number of a layer is one of these: its points and heights are kept so, and what
 ## is measured along them is no finer. So the layer can be written to a file and read back as it was: see MapStreetFile.

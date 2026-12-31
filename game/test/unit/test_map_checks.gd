@@ -1070,13 +1070,13 @@ func test_a_footprint_lies_along_its_bearing() -> void:
 	var corners := {90.0: [Vector2(-20, -15), Vector2(20, -15), Vector2(20, 15), Vector2(-20, 15)],
 		0.0: [Vector2(-15, 20), Vector2(-15, -20), Vector2(15, -20), Vector2(15, 20)]}
 	for bearing: float in corners:
-		var ring := MapGroundChecks.footprint(middle, Vector2(40.0, 30.0), bearing)
+		var ring := MapGeo.footprint(middle, Vector2(40.0, 30.0), bearing)
 		assert_eq(ring.size(), 5)
 		assert_eq(ring[0], ring[4], "a closed ring")
 		for i in 4:
 			assert_almost_eq(ring[i] - middle, corners[bearing][i], Vector2(0.01, 0.01), "bearing %s, corner %d" % [bearing, i])
 	# From the south-west to the north-east.
-	var aslant := MapGroundChecks.footprint(middle, Vector2(40.0, 30.0), 45.0)
+	var aslant := MapGeo.footprint(middle, Vector2(40.0, 30.0), 45.0)
 	assert_almost_eq((aslant[1] - aslant[0]).normalized(), Vector2(1.0, -1.0).normalized(), Vector2(0.001, 0.001))
 	assert_almost_eq(aslant[0].distance_to(aslant[1]), 40.0, 0.01)
 

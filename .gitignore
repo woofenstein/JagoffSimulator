@@ -3,3 +3,4 @@ downloads/
 artifacts/
 game/.godot/
 *.tmp
+game/data/map/streets.json.part

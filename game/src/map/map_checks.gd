@@ -27,7 +27,7 @@ const TITLES: Dictionary = {
 	&"roads_apart": "No two roads for cars lie on each other or run too near side by side",
 	&"bends": "No parkway bends more sharply than a car can hold at its speed",
 	&"landmarks_each": "Every neighborhood and suburb has a landmark, a park or a station, and every full neighborhood a landmark or a ground of its own",
-	&"side_streets": "The side streets are those of their file, none by the water lies lower than the lowest road there, and each is as high at a join as what it meets",
+	&"side_streets": "Every side street, path and flight of steps keeps the rules of the layer: its slope, the ground, the parkways, the water and the grounds, a way to a road, the roads by the water, and level joins",
 }
 ## These look at the side streets, which the map has from round 3.
 const FROM_ROUND_3: Array[StringName] = [&"local_streets"]

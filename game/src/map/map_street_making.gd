@@ -149,15 +149,8 @@ static func _road_name(entry: Dictionary) -> String:
 	return entry["name"] if entry["name"] != "" else String(entry["id"])
 
 func _take_grounds() -> void:
-	for bank in map.banks_game:
-		_keep_out(bank)
-	for ground in map.data.grounds:
-		var ring: PackedVector2Array = map.grounds_game[ground["id"]].duplicate()
-		if ring[0] != ring[ring.size() - 1]:
-			ring.append(ring[0])
-		_keep_out(ring)
-	for landmark in map.data.landmarks:
-		_keep_out(MapGroundChecks.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]))
+	for bar in MapStreets.kept_out_of(map, false):
+		_keep_out(bar["ring"])
 
 ## The ground round the landmarks as well. It is taken after the streets with a name, which keep out of the footprints
 ## alone: the map file puts no landmark nearer to one. The streets without a name are laid round this too.
@@ -165,7 +158,7 @@ func _take_grounds() -> void:
 func _take_landmarks() -> void:
 	for landmark in map.data.landmarks:
 		if landmark["kind"] != &"trailhead":
-			_keep_out(MapGroundChecks.kept_clear(map, landmark))
+			_keep_out(MapStreets.kept_clear(map, landmark))
 
 func _keep_out(line: PackedVector2Array) -> void:
 	keep_out.append(line)

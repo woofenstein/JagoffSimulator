@@ -143,13 +143,8 @@ func _keep_out(line: PackedVector2Array) -> void:
 
 ## The parks with paths are open to this work. What else MapStreetMaking keeps out of, it keeps out of too.
 func _take_grounds() -> void:
-	for bank in map.banks_game:
-		_keep_out(bank)
-	for ground in map.data.grounds:
-		if not ground.has("paths_m"):
-			_keep_out(_ring_of(ground["id"]))
-	for landmark in map.data.landmarks:
-		_keep_out(MapGroundChecks.footprint(map.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]))
+	for bar in MapStreets.kept_out_of(map, true):
+		_keep_out(bar["ring"])
 
 func _ring_of(ground: StringName) -> PackedVector2Array:
 	var ring: PackedVector2Array = map.grounds_game[ground].duplicate()

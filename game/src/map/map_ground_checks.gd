@@ -10,8 +10,7 @@ const TOUCH_M := 0.01
 ## A stadium keeps this far from the line of every road, a trail among them.
 const STADIUM_CLEAR_M := 6.0
 ## No side street, path or flight of steps comes nearer to a footprint than this, with so much to spare for rounding.
-const LANDMARK_CLEAR_M := 6.0
-const LANDMARK_SPARE_M := 0.1
+const LANDMARK_CLEAR_M := MapStreets.LANDMARK_CLEAR_M
 ## What is no farther from an area than this serves it as what is in it does.
 const SERVES_M := 60.0
 
@@ -21,7 +20,7 @@ static func landmarks_dry(found: MapFindings) -> void:
 	var built := found.built
 	found.looked_at = "%s, %s" % [MapFindings.count(built.data.landmarks.size(), "landmark"), MapFindings.count(built.data.grounds.size(), "ground")]
 	for landmark in built.data.landmarks:
-		var outline := footprint(built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
+		var outline := MapGeo.footprint(built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
 		_add_if_wet(found, "landmark %s" % landmark["id"], landmark["name"], outline, FOOTPRINT_STEP_M, TOUCH_M)
 		if landmark["kind"] == &"stadium":
 			_add_if_by_a_road(found, landmark, outline)
@@ -37,7 +36,7 @@ static func landmarks_each(found: MapFindings) -> void:
 	var middles := PackedVector2Array()
 	for landmark in built.data.landmarks:
 		if landmark["kind"] != &"trailhead":
-			things.append(footprint(built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]))
+			things.append(MapGeo.footprint(built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"]))
 			middles.append(built.landmarks_game[landmark["id"]])
 	for ground in built.data.grounds:
 		things.append(built.grounds_game[ground["id"]])
@@ -72,18 +71,6 @@ static func _middle(ring: PackedVector2Array) -> Vector2:
 		sum += (a + b) * a.cross(b)
 		twice += a.cross(b)
 	return ring[0] + sum / (3.0 * twice)
-
-## What the side streets keep out of round a landmark: its footprint, and LANDMARK_CLEAR_M on every side of it.
-static func kept_clear(built: BuiltMap, landmark: Dictionary) -> PackedVector2Array:
-	var size: Vector2 = landmark["footprint_m"] + Vector2.ONE * 2.0 * (LANDMARK_CLEAR_M + LANDMARK_SPARE_M)
-	return footprint(built.landmarks_game[landmark["id"]], size, landmark["bearing_deg"])
-
-## A landmark's footprint as a closed ring: size.x along its compass bearing, and size.y across that. Its first side
-## is the one on the left of someone who looks along the bearing, from its near end.
-static func footprint(middle: Vector2, size: Vector2, bearing_deg: float) -> PackedVector2Array:
-	var along := Vector2.UP.rotated(deg_to_rad(bearing_deg)) * size.x / 2.0
-	var across := Vector2.RIGHT.rotated(deg_to_rad(bearing_deg)) * size.y / 2.0
-	return PackedVector2Array([middle - along - across, middle + along - across, middle + along + across, middle - along + across, middle - along - across])
 
 ## Names the road nearest to a stadium, when that is too near.
 static func _add_if_by_a_road(found: MapFindings, landmark: Dictionary, outline: PackedVector2Array) -> void:

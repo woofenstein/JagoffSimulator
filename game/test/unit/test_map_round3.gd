@@ -308,7 +308,7 @@ func _landmark(id: StringName) -> Dictionary:
 	return _entry(_built.data.landmarks, id, "landmark")
 
 func _footprint_of(landmark: Dictionary) -> PackedVector2Array:
-	return MapGroundChecks.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
+	return MapGeo.footprint(_built.landmarks_game[landmark["id"]], landmark["footprint_m"], landmark["bearing_deg"])
 
 ## Whether all of a footprint is on the right of someone who goes straight from one place to another, given as
 ## [latitude, longitude].
