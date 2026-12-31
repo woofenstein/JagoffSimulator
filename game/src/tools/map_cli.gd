@@ -376,6 +376,10 @@ func _draw(dir: String, round_number: int, path: String) -> void:
 	var built := MapBuild.build(dir, true, MapChecks.needs_streets(round_number))
 	if not _is_loaded(built.data) or not _has_its_streets(built):
 		return
+	var fault := MapDrawing.fault_of(built)
+	if fault != "":
+		print("No page was written. ", fault)
+		return
 	var results := MapChecks.run(built, round_number)
 	var started := Time.get_ticks_msec()
 	var today := Time.get_date_dict_from_system()

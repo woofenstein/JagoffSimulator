@@ -267,6 +267,10 @@ static func _well_inside(ring: PackedVector2Array) -> Variant:
 					best = [int(p.x), int(p.y)]
 	return best
 
+## The kind that the page draws a landmark as. A court that says what it is of has a look of its own.
+static func landmark_kind(landmark: Dictionary) -> StringName:
+	return landmark["kind"] if landmark["surface"] == &"" else StringName("%s_%s" % [landmark["surface"], landmark["kind"]])
+
 ## `at` is the middle of the footprint. That is [its length along `bearing`, its width across that] in metres, and
 ## `bearing` is in degrees clockwise from north, all as the map builds it.
 static func _landmarks(built: BuiltMap) -> Array[Dictionary]:
@@ -274,7 +278,7 @@ static func _landmarks(built: BuiltMap) -> Array[Dictionary]:
 	for landmark in built.data.landmarks:
 		var at: Vector2 = built.landmarks_game[landmark["id"]]
 		var size: Vector2 = landmark["footprint_m"]
-		out.append({"name": landmark["name"], "kind": landmark["kind"], "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)],
+		out.append({"name": landmark["name"], "kind": landmark_kind(landmark), "at": [snappedf(at.x, UNIT_M), snappedf(at.y, UNIT_M)],
 			"footprint": [size.x, size.y], "bearing": landmark["bearing_deg"]})
 	return out
 

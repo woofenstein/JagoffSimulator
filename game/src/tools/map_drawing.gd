@@ -5,13 +5,13 @@ extends RefCounted
 
 const PARTS := "res://src/tools/map_page/"
 ## In the order they run in.
-const SCRIPTS: Array[String] = ["page_logic.js", "page_notebook.js", "page_map.js", "page_picture.js", "page_drives.js",
-	"page_notes.js", "page.js"]
+const SCRIPTS: Array[String] = ["page_logic.js", "page_notebook.js", "page_looks.js", "page_map.js", "page_picture.js",
+	"page_drives.js", "page_notes.js", "page.js"]
 
 ## Writes the page, and makes its folder when there is none. `date` is shown as it is given. Nothing is written
-## for a map that did not load.
+## for a map that did not load, or one that fault_of() finds something of.
 static func write_html(built: BuiltMap, checks: Array[Dictionary], path: String, round_number: int, date: String) -> Error:
-	if not built.data.errors.is_empty():
+	if not built.data.errors.is_empty() or fault_of(built) != "":
 		return ERR_INVALID_DATA
 	var error := DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	if error != OK:
@@ -26,6 +26,20 @@ static func write_html(built: BuiltMap, checks: Array[Dictionary], path: String,
 		"data": _json(MapPageData.make(built, checks, round_number)),
 	}))
 	return file.get_error()
+
+## What is on the map that the page cannot draw, as it is of a kind that the page's legend has no line for, or "".
+static func fault_of(built: BuiltMap) -> String:
+	var legend := _part("page.html")
+	var kinds := {}    # each kind on the map -> the first thing of it
+	for ground in built.data.grounds:
+		kinds.get_or_add(ground["kind"], ground["name"])
+	for landmark in built.data.landmarks:
+		kinds.get_or_add(MapPageData.landmark_kind(landmark), landmark["name"])
+	var unknown := PackedStringArray()
+	for kind: StringName in kinds:
+		if not legend.contains("<li data-kind=\"%s\">" % kind):
+			unknown.append("%s, the kind of %s" % [kind, kinds[kind]])
+	return "" if unknown.is_empty() else "The page has no look for %s. Give it one in page_looks.js, or a ground in page_map.js, and a line in the legend of page.html." % "; ".join(unknown)
 
 static func _part(name: String) -> String:
 	return FileAccess.get_file_as_string(PARTS + name).replace("\r\n", "\n")

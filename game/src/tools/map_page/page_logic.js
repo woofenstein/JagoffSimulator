@@ -111,16 +111,23 @@ function countWords(count, one, many) {
 	return count + " " + (count === 1 ? one : many);
 }
 
-// How far a place is from a line, or from its one point.
-function gapToLine(line, x, y) {
-	let least = Math.hypot(line[0] - x, line[1] - y);
+// The place on a line that is nearest to (x, y), as [x, y].
+function nearestOn(line, x, y) {
+	let best = [line[0], line[1]];
 	for (let i = 2; i < line.length; i += 2) {
 		const [stepX, stepY] = [line[i] - line[i - 2], line[i + 1] - line[i - 1]];
 		const length = stepX * stepX + stepY * stepY;
 		const t = length > 0 ? Math.min(Math.max(((x - line[i - 2]) * stepX + (y - line[i - 1]) * stepY) / length, 0), 1) : 0;
-		least = Math.min(least, Math.hypot(line[i - 2] + t * stepX - x, line[i - 1] + t * stepY - y));
+		const spot = [line[i - 2] + t * stepX, line[i - 1] + t * stepY];
+		if (Math.hypot(spot[0] - x, spot[1] - y) < Math.hypot(best[0] - x, best[1] - y)) best = spot;
 	}
-	return least;
+	return best;
+}
+
+// How far a place is from a line, or from its one point.
+function gapToLine(line, x, y) {
+	const [nearX, nearY] = nearestOn(line, x, y);
+	return Math.hypot(nearX - x, nearY - y);
 }
 
 // Whether a place is inside a closed line.
@@ -253,6 +260,18 @@ function inLines(name) {
 	return best.lines;
 }
 
+// The ways to write a name: as inLines() has it, and then in as many lines as it takes to stand where there is little room.
+function waysToWrite(name) {
+	const words = name.split(" ");
+	const inParts = (count, from = 0) => (count === 1 ? [[words.slice(from).join(" ")]]
+		: Array.from({ length: words.length - from - count + 1 }, (_, i) => from + i + 1).flatMap((to) => inParts(count - 1, to).map((rest) => [words.slice(from, to).join(" "), ...rest])));
+	const longest = (lines) => Math.max(...lines.map((line) => line.length));
+	const usual = inLines(name);
+	const others = [1, 2, 3].filter((count) => count !== usual.length && count <= words.length && (count < 3 || name.length >= 20))
+		.map((count) => inParts(count).reduce((best, lines) => (longest(lines) < longest(best) ? lines : best)));
+	return [usual, ...others];
+}
+
 // Boxes are [left, top, right, bottom].
 function boxOf(line) {
 	const box = [line[0], line[1], line[0], line[1]];
@@ -296,9 +315,65 @@ class Room {
 		}
 	}
 
+	// The boxes that may meet one of these pixels.
+	near(box) {
+		return this.large.concat(this.cellsOf(box).flatMap((key) => this.cells.get(key) || []));
+	}
+
 	isFree(boxes) {
 		return !boxesMeet(boxes, this.large) && boxes.every((box) => this.cellsOf(box).every((key) => !boxesMeet([box], this.cells.get(key) || [])));
 	}
+}
+
+// Lines that a name should keep off, filed by where they run, so that those near a place are found without going through
+// the rest. All is in metres.
+const LINE_CELL = 100;
+class LineGrid {
+	cells = new Map();
+	asked = 0;    // how often near() was, so that it knows what it has found this time
+
+	// `of` says whose line it is.
+	add(line, of) {
+		for (let i = 2; i < line.length; i += 2) {
+			const [x, y, stepX, stepY] = [line[i - 2], line[i - 1], line[i] - line[i - 2], line[i + 1] - line[i - 1]];
+			// In parts no longer than a cell, so that a long line at a slant is filed only where it runs.
+			const parts = Math.max(1, Math.ceil(Math.max(Math.abs(stepX), Math.abs(stepY)) / LINE_CELL));
+			for (let k = 0; k < parts; k++) {
+				const part = [x + (stepX * k) / parts, y + (stepY * k) / parts, x + (stepX * (k + 1)) / parts, y + (stepY * (k + 1)) / parts];
+				const entry = { part, box: boxOf(part), of, asked: 0 };
+				this.eachCell(entry.box, (key) => (this.cells.get(key) || this.cells.set(key, []).get(key)).push(entry));
+			}
+		}
+	}
+
+	eachCell(box, does) {
+		const [x1, y1, x2, y2] = box.map((figure) => Math.floor(figure / LINE_CELL));
+		for (let x = x1; x <= x2; x++) {
+			for (let y = y1; y <= y2; y++) does(x * 1e6 + y);
+		}
+	}
+
+	// The parts of lines that may come into a box, each once, as { part, box, of }.
+	near(box) {
+		const found = [];
+		this.asked += 1;
+		this.eachCell(box, (key) => {
+			for (const entry of this.cells.get(key) || []) {
+				if (entry.asked !== this.asked) found.push(entry);
+				entry.asked = this.asked;
+			}
+		});
+		return found;
+	}
+}
+
+// The middles of a label `width` by `height` that stands clear of a box by `gap`, all the way round it, as { x, y, aside },
+// `aside` from 0 at the middle of a side to 1 at a corner, in so many steps. Over it comes before under it, and that before beside it.
+function spotsRound([left, top, right, bottom], width, height, gap, steps) {
+	const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+	const [across, up] = [(right - left + width) / 2 + gap, (bottom - top + height) / 2 + gap];
+	return Array.from({ length: steps + 1 }, (_, i) => i / steps).flatMap((aside) => (aside ? [aside, -aside] : [0]).flatMap((share) => [[x + share * across, y - up], [x + share * across, y + up],
+		...(aside < 1 ? [[x + across, y + share * up], [x - across, y + share * up]] : [])]).map((spot) => ({ x: spot[0], y: spot[1], aside })));
 }
 
 // Every way to take one spot from each of `lists` so that no two of their boxes meet, first those that take the spots
@@ -334,17 +409,18 @@ function fitTogether(spots, most) {
 	return fit(spots) ? taken : null;
 }
 
-// Boxes that cover a line of text `width` by `height` about (x, y), turned by `angle`. With few of them along the line there
-// are notches between, where a corner of another name may stand. With `closeness` times as many there are next to none.
-function textBoxes(x, y, width, height, angle, closeness = 1) {
+// Boxes that cover a line of text `width` by `height` about (x, y), turned by `angle`: one for each piece of it. The pieces
+// are short, or the boxes of a line at a slant would take in much that is beside it.
+function textBoxes(x, y, width, height, angle) {
 	if (angle === 0) return [[x - width / 2, y - height / 2, x + width / 2, y + height / 2]];
-	const count = Math.max(1, Math.ceil((closeness * width) / height));
+	const count = Math.max(1, Math.ceil((3 * width) / height));
+	const [along, down] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+	const [halfWidth, halfHeight] = [((width / count) * along + height * down) / 2, ((width / count) * down + height * along) / 2];
 	const boxes = [];
 	for (let i = 0; i < count; i++) {
 		const off = ((i + 0.5) / count - 0.5) * width;
-		const cx = x + off * Math.cos(angle);
-		const cy = y + off * Math.sin(angle);
-		boxes.push([cx - height / 2, cy - height / 2, cx + height / 2, cy + height / 2]);
+		const [middleX, middleY] = [x + off * Math.cos(angle), y + off * Math.sin(angle)];
+		boxes.push([middleX - halfWidth, middleY - halfHeight, middleX + halfWidth, middleY + halfHeight]);
 	}
 	return boxes;
 }

@@ -131,6 +131,31 @@ func test_a_map_that_did_not_load_gives_an_error_and_no_page() -> void:
 	assert_eq(MapDrawing.write_html(built, [], DIR + "/none.html", 1, DATE), ERR_INVALID_DATA)
 	assert_false(FileAccess.file_exists(DIR + "/none.html"))
 
+func test_the_page_knows_every_kind_of_landmark_and_of_ground_that_a_map_may_have() -> void:
+	for kind in MapData.LANDMARK_KINDS:
+		_files["landmarks"][0].merge({"kind": String(kind), "bearing_deg": 30.0}, true)
+		assert_eq(MapDrawing.fault_of(_built()), "", kind)
+	for kind in MapData.GROUND_KINDS:
+		_files["grounds"][2]["kind"] = String(kind)
+		assert_eq(MapDrawing.fault_of(_built()), "", kind)
+	for surface in MapData.SURFACES:
+		_files["landmarks"][0].merge({"kind": "court", "surface": String(surface)}, true)
+		assert_eq(MapDrawing.fault_of(_built()), "", surface)
+
+func test_a_kind_that_the_page_does_not_know_gives_a_plain_error_and_no_page() -> void:
+	for wanted: Array in [["landmarks", "windmill, the kind of Bony Melon"], ["grounds", "swamp, the kind of Highland Park"]]:
+		var built := _built()
+		built.data.get(wanted[0])[0]["kind"] = StringName(wanted[1].get_slice(",", 0))
+		assert_string_contains(MapDrawing.fault_of(built), "The page has no look for %s." % wanted[1])
+		assert_eq(MapDrawing.write_html(built, [], DIR + "/none.html", 1, DATE), ERR_INVALID_DATA)
+		assert_false(FileAccess.file_exists(DIR + "/none.html"))
+
+func test_a_court_of_sand_is_a_kind_of_its_own_on_the_page() -> void:
+	_files["landmarks"][0].merge({"kind": "court", "bearing_deg": 30.0}, true)
+	assert_eq(_data_of(_write(_built(), [], "court.html"))["landmarks"][0]["kind"], "court")
+	_files["landmarks"][0]["surface"] = "sand"
+	assert_eq(_data_of(_write(_built(), [], "court.html"))["landmarks"][0]["kind"], "sand_court")
+
 func test_a_place_that_cannot_be_written_to_gives_an_error() -> void:
 	assert_ne(MapDrawing.write_html(_small, [], DIR + "/small.html/map.html", 1, DATE), OK)
 
@@ -675,8 +700,8 @@ func test_the_legend_gives_feet_too() -> void:
 	assert_string_contains(_page, "500 m (1640 ft)")
 
 func test_the_legend_says_in_plain_words_what_the_new_marks_are() -> void:
-	for wanted: Array in [["park", "Park: open ground"], ["woods", "Park: woods"], ["zoo", "Zoo"], ["cemetery", "Cemetery"], ["basin", "Reservoir"],
-			["footprint", "Landmark building or monument"], ["stadium", "Stadium, at its size on the map"], ["trail", "Bike trail. Cars cannot use it."],
+	for wanted: Array in [["park", "Park: open ground"], ["woods", "Park: woods"], ["zoo", "Zoo"], ["cemetery", "Cemetery"], ["basin", "Lake or reservoir"],
+			["church", "Church"], ["court", "Tennis court"], ["sand_court", "Sand volleyball court"], ["stadium", "Stadium or arena"], ["trail", "Bike trail. Cars cannot use it."],
 			["trailhead", "Parking where a bike trail starts"], ["street", "Side street. The drive times do not use it."],
 			["steps", "City steps, for walking"], ["path", "Park path, for walking and bikes"]]:
 		var found := RegEx.create_from_string("<li data-kind=\"%s\">.*</svg>(.*)</li>" % wanted[0]).search_all(_page)

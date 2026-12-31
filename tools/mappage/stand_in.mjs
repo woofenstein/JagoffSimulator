@@ -159,6 +159,7 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 		visibilityState: "visible",
 		documentElement: new Element("html"),
 		createElement: (tag) => makeElement(tag),
+		createElementNS: (space, tag) => makeElement(tag),
 		getElementById: (id) => elements[id] ?? null,
 		querySelectorAll: (selector) => (selector.startsWith("#layers") ? layers : legend),
 		addEventListener: (...args) => listeners.document.addEventListener(...args),
@@ -189,7 +190,8 @@ export function openPage(file, { width = 1280, height = 720, isTouch = false, do
 	}
 	elements.when.textContent = between(html, 'id="when">', "<");
 	const layers = Object.values(elements).filter((element) => element.id.startsWith("layer-"));
-	const legend = [...markup.matchAll(/<li data-kind="([^"]+)"/g)].map((found) => Object.assign(new Element("li"), { dataset: { kind: found[1] } }));
+	const legend = [...markup.matchAll(/<li data-kind="([^"]+)"/g)].map((found) => Object.assign(new Element("li"), { dataset: { kind: found[1] }, drawing: new Element("svg") }));
+	for (const item of legend) item.querySelector = (selector) => (selector === "svg" ? item.drawing : null);
 
 	const colors = Object.fromEntries([...between(html, ":root {", "}").matchAll(/--([\w-]+):\s*([^;]+);/g)].map((found) => [found[1], found[2]]));
 	const { tab, storage } = store.newTab((event) => listeners.window.fire("storage", { ...event, storageArea: storage }));

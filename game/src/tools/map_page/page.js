@@ -85,6 +85,20 @@ function trimStreets() {
 	byId("switch-foot_ways").hidden = footWays.length === 0;
 }
 
+// Draws the landmarks of the legend as the map does.
+function drawLegend() {
+	for (const item of document.querySelectorAll("#legend li[data-kind]")) {
+		const { kind } = item.dataset;
+		if (!(kind in SIGNS || kind in GROUND_LOOKS)) continue;
+		const drawing = item.querySelector("svg");
+		for (const attributes of lookAsPaths(kind)) {
+			const path = document.createElementNS(drawing.namespaceURI, "path");
+			for (const [name, value] of Object.entries(attributes)) path.setAttribute(name, value);
+			drawing.append(path);
+		}
+	}
+}
+
 // Leaves out of the legend what is not on this map, and the side streets, steps and paths while they are switched off.
 function trimLegend() {
 	const there = new Set(data.areas.map((area) => area.level));
@@ -96,7 +110,7 @@ function trimLegend() {
 		if (ground.has_woods) there.add("woods");
 		if (!ground.has_woods || ground.open.length) there.add(ground.kind);
 	}
-	for (const landmark of data.landmarks) there.add(["stadium", "trailhead"].includes(landmark.kind) ? landmark.kind : "footprint");
+	for (const landmark of data.landmarks) there.add(landmark.kind);
 	if (layers.streets && sideStreets.length) there.add("street");
 	if (layers.foot_ways) footWays.forEach(({ kind }) => there.add(kind));
 	if (links.length) there.add("incline");
@@ -241,6 +255,7 @@ document.addEventListener("visibilitychange", shareNotes);
 // --- Start ---
 
 if (isTouch) byId("how").textContent = "Tap two places to see the drive between them. Use Add a note, then tap a spot, to say what is wrong there.";
+drawLegend();
 trimStreets();
 listTargets();
 listChecks();

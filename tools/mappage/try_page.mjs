@@ -140,6 +140,20 @@ function addStreets(data) {
 	data.grounds.push({ kind: "park", name: STREET_NAMES.woods, at: [cx + 900, cy - 380], rings: [rectangle(700, -700, 1100, -350)], has_woods: true,
 		open: [rectangle(800, -650, 1000, -450), pack([[880, -570], [880, -530], [920, -530], [920, -570], [880, -570]])] });
 }
+// One landmark of each kind that a map may have, in a row, and the kinds that lie flat on the ground.
+const FLAT_KINDS = ["court", "sand_court", "pool", "dog_park", "track", "playground", "garden", "car_park"];
+const LANDMARK_KINDS = ["building", "tower", "church", "hall", "works", "mall", "stadium", "monument", "statue", "overlook", "trailhead", ...FLAT_KINDS];
+const kindAt = (i) => [-900 + 100 * i, 1300];
+function addEveryKind(data) {
+	const [cx, cy] = aroundFirst(data).at;
+	LANDMARK_KINDS.forEach((kind, i) => data.landmarks.push({ name: "Try " + kind, kind, at: [cx + kindAt(i)[0], cy + kindAt(i)[1]], footprint: [24, 14], bearing: 60 }));
+}
+// Leaves nothing on the map but its first place, so that a check has it to itself.
+function clearMap(data) {
+	data.places = data.places.filter((place) => place.is_stop).slice(0, 1);
+	Object.assign(data, { targets: [], roads: [], grounds: [], landmarks: [], streets: [], areas: [], links: [], rivers: [] });
+}
+
 const addAll = (data) => { addOneOfEach(data); addStreets(data); };
 const withoutStreets = (data) => Object.assign(data, { streets: [] });
 
@@ -369,6 +383,108 @@ const checks = {
 			}
 		}
 	},
+	"each kind of landmark is drawn in a way of its own, what lies flat as ground and the rest with a sign": () => {
+		const page = openPage(file, { change: (data) => { clearMap(data); addEveryKind(data); } });
+		const looks = new Map();
+		LANDMARK_KINDS.forEach((kind, i) => {
+			const at = besideFirst(page, ...kindAt(i));
+			page.look(...at, 3);
+			const [x, y] = page.run(`toScreen(${at})`);
+			const pieces = drawnNow(page).filter(({ box }) => box[0] >= x - 80 && box[2] <= x + 80 && box[1] >= y - 80 && box[3] <= y + 80);
+			const isBuilt = pieces.some(({ words }) => words.startsWith("fill " + page.run("colors.landmark") + " "));
+			assert.equal(isBuilt, !FLAT_KINDS.includes(kind) && kind !== "trailhead", `${kind} is drawn as a building, or not as one`);
+			// Its look without where it is: the colors, and how many corners each piece has.
+			const look = pieces.filter(({ words }) => !words.startsWith("words Try")).map(({ words, path }) => words.split(" ").slice(0, 2).join(" ") + " " + (path?.steps.length ?? "")).join(", ");
+			assert(look !== "", kind);
+			assert(!looks.has(look), `${kind} looks as ${looks.get(look)} does`);
+			looks.set(look, kind);
+			assert(isNamed(labelsOf(page), "Try " + kind), `${kind} has no name`);
+		});
+	},
+	"no name of a landmark lies over a road, a lake or another landmark": () => {
+		const faults = [];
+		let named = 0;
+		const page = openPage(file, { change: addAll });
+		const names = new Set(page.data.landmarks.map(({ name }) => name));
+		const roads = page.run("carRoads.map(({ kind, line }) => ({ kind, line: Array.from(line) }))");
+		const outlines = page.run("landmarks.map((landmark) => ({ name: landmark.name, line: cornersOf(landmark, halfSizes(landmark)) })).concat(grounds.filter(({ kind }) => kind === 'basin').map(({ name, line }) => ({ name, line: Array.from(line) })))");
+		// Places all along a line, 3 m apart.
+		const along = (line) => {
+			const out = [];
+			for (let k = 2; k < line.length; k += 2) {
+				const steps = Math.ceil(Math.hypot(line[k] - line[k - 2], line[k + 1] - line[k - 1]) / 3);
+				for (let i = 0; i <= steps; i++) out.push([0, 1].map((j) => line[k - 2 + j] + (i / (steps || 1)) * (line[k + j] - line[k - 2 + j])));
+			}
+			return out;
+		};
+		const roadPlaces = roads.map(({ kind, line }) => ({ kind, places: along(line) }));
+		const outlinePlaces = outlines.map(({ name, line }) => ({ name, places: along(line) }));
+		for (const scale of [0.12, 0.2, 0.31, 0.5, 0.8, 1.3, 2.2, 4]) {
+			page.run(`view.scale = ${scale}`);
+			const labels = page.run("labelsNow().filter(({ ink }) => ink === 'landmark-ink').map(({ lines, x, y, width, size }) => ({ name: lines.join(' '), x, y, across: width / 2 / view.scale, up: (lines.length * size * 1.12) / 2 / view.scale }))");
+			for (const { name, x, y, across, up } of labels.filter((label) => names.has(label.name))) {
+				named += 1;
+				const isOn = ([px, py], reach) => Math.abs(px - x) < across + reach && Math.abs(py - y) < up + reach;
+				if (roadPlaces.some(({ kind, places }) => places.some((place) => isOn(place, page.run(`roadWidth("${kind}")`) / 2 / scale)))) faults.push(`${name} is on a road at ${scale}`);
+				const on = outlinePlaces.find((outline) => outline.places.some((place) => isOn(place, 0)));
+				if (on) faults.push(`${name} is on ${on.name} at ${scale}`);
+			}
+		}
+		assert(named > 0);
+		assert.deepEqual(faults.slice(0, 12), []);
+	},
+	"the name of a landmark takes the one side that is free, and waits where none is": () => {
+		// A shed with a main street close by on every side, each wide of it by so many metres.
+		const between = ([left, top, right, bottom]) => openPage(file, { change: (data) => {
+			clearMap(data);
+			const { at: [cx, cy], road } = aroundFirst(data);
+			data.landmarks.push({ name: "Try Shed", kind: "building", at: [cx + 500, cy + 500], footprint: [10, 10], bearing: 90 });
+			const [x1, y1, x2, y2] = [500 - left, 500 - top, 500 + right, 500 + bottom];
+			data.roads.push(...[[[x1, y1], [x2, y1]], [[x2, y1], [x2, y2]], [[x2, y2], [x1, y2]], [[x1, y2], [x1, y1]], [[x1 - 60, y1 - 25], [x2 + 60, y1 - 25]], [[x1 - 60, y2 + 25], [x2 + 60, y2 + 25]],
+				[[x1 - 25, y1 - 60], [x1 - 25, y2 + 60]], [[x2 + 25, y1 - 60], [x2 + 25, y2 + 60]]].map((points) => road("main", "", points)));
+		} });
+		const spot = (page) => {
+			page.look(...besideFirst(page, 500, 500), 1);
+			const label = page.run("labelsNow()").find(({ lines }) => lines.join(" ") === "Try Shed");
+			return label && besideFirst(page, 0, 0).map((figure, i) => [label.x, label.y][i] - figure - 500);
+		};
+		assert.equal(spot(between([22, 22, 22, 22])), undefined, "shut in");
+		for (const [sides, isThere] of [[[22, 22, 130, 22], ([x]) => x > 20], [[130, 22, 22, 22], ([x]) => x < -20], [[60, 60, 60, 22], ([, y]) => y < 0], [[60, 22, 60, 60], ([, y]) => y > 0]]) {
+			const page = between(sides);
+			const at = spot(page);
+			assert(at && isThere(at), `${sides}: ${at}`);
+		}
+		const shut = between([22, 22, 22, 22]);
+		shut.look(...besideFirst(shut, 500, 500), 4);
+		assert(isNamed(labelsOf(shut), "Try Shed"), "from closer in there is room");
+	},
+	"things of one name side by side share it, and those far apart have one each": () => {
+		const page = openPage(file, { change: (data) => {
+			clearMap(data);
+			const [cx, cy] = aroundFirst(data).at;
+			for (const [x, y] of [[300, 300], [300, 330], [300, 360], [900, 900]]) data.landmarks.push({ name: "Try Courts", kind: "court", at: [cx + x, cy + y], footprint: [24, 11], bearing: 90 });
+		} });
+		for (const scale of [0.5, 1, 2, 4]) {
+			page.run(`view.scale = ${scale}`);
+			const spots = page.run("labelsNow()").filter(({ lines }) => lines.join(" ") === "Try Courts").map(({ x, y }) => besideFirst(page, 0, 0).map((figure, i) => [x, y][i] - figure));
+			assert.equal(spots.length, 2, `at ${scale}`);
+			assert.equal(spots.filter(([x]) => x > 600).length, 1, `at ${scale}`);
+		}
+	},
+	"a side street that goes on as a road has its name on both, and a side street beside another of its name does not": () => {
+		const page = openPage(file, { change: (data) => {
+			clearMap(data);
+			const { pack, road } = aroundFirst(data);
+			data.roads.push(road("local", "Try Heber Street", [[200, 400], [500, 400]]));
+			data.streets.push({ kind: "local", name: "Try Heber Street", line: pack([[500, 400], [800, 400]]) });
+			for (const y of [700, 760]) data.streets.push({ kind: "local", name: "Try Twin Lanes", line: pack([[200, y], [500, y]]) });
+		} });
+		for (const scale of [0.6, 1]) {
+			page.look(...besideFirst(page, 500, 400), scale);
+			const count = (name) => labelsOf(page).filter((label) => label.name === name).length;
+			assert.deepEqual([count("Try Heber Street"), count("Try Twin Lanes")], [2, 1], `at ${scale}`);
+		}
+	},
 	"what lies within a park is drawn over it": () => {
 		const page = openPage(file, { change: addOneOfEach });
 		page.look(...besideFirst(page, 400, 300), 0.5);
@@ -509,9 +625,13 @@ const checks = {
 		assertNotesSayWhere(page, wanted);
 	},
 	"the legend explains the marks that are on the map, and no others": () => {
-		const kinds = ["park", "woods", "zoo", "cemetery", "basin", "footprint", "stadium", "trail", "trailhead"];
+		const kinds = ["park", "woods", "zoo", "cemetery", "basin", "trail", ...LANDMARK_KINDS];
 		const shownIn = (page) => page.legend.filter((item) => kinds.includes(item.dataset.kind) && !item.hidden).map((item) => item.dataset.kind).sort();
-		assert.deepEqual(shownIn(openPage(file, { change: addAll })), [...kinds].sort());
+		const all = openPage(file, { change: (data) => { addAll(data); addEveryKind(data); } });
+		assert.deepEqual(shownIn(all), [...kinds].sort());
+		for (const { dataset, drawing } of all.legend.filter((item) => LANDMARK_KINDS.includes(item.dataset.kind) && item.dataset.kind !== "trailhead")) {
+			assert(drawing.children.length > 0, `${dataset.kind} has no picture`);
+		}
 		const none = openPage(file, { change: (data) => Object.assign(data, { grounds: [], landmarks: [] }) });
 		assert.deepEqual(shownIn(none), none.data.roads.some((road) => road.kind === "trail") ? ["trail"] : []);
 	},
