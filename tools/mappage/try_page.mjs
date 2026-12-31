@@ -402,7 +402,7 @@ const checks = {
 			assert(isNamed(labelsOf(page), "Try " + kind), `${kind} has no name`);
 		});
 	},
-	"no name of a landmark lies over a road, a lake or another landmark": () => {
+	"no name of a landmark lies over a road, a lake or another landmark, or so near another name that the two read as one": () => {
 		const faults = [];
 		let named = 0;
 		const page = openPage(file, { change: addAll });
@@ -430,6 +430,10 @@ const checks = {
 				const on = outlinePlaces.find((outline) => outline.places.some((place) => isOn(place, 0)));
 				if (on) faults.push(`${name} is on ${on.name} at ${scale}`);
 			}
+			labels.forEach((a, i) => labels.slice(i + 1).forEach((b) => {
+				const apart = Math.max(Math.abs(a.x - b.x) - a.across - b.across, Math.abs(a.y - b.y) - a.up - b.up) * scale;
+				if (apart < 7) faults.push(`${a.name} and ${b.name} are ${apart.toFixed(1)} pixels apart at ${scale}`);
+			}));
 		}
 		assert(named > 0);
 		assert.deepEqual(faults.slice(0, 12), []);

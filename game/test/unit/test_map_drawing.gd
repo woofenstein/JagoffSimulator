@@ -142,6 +142,12 @@ func test_the_page_knows_every_kind_of_landmark_and_of_ground_that_a_map_may_hav
 		_files["landmarks"][0].merge({"kind": "court", "surface": String(surface)}, true)
 		assert_eq(MapDrawing.fault_of(_built()), "", surface)
 
+func test_every_kind_of_landmark_in_the_legend_has_a_look() -> void:
+	var looks := FileAccess.get_file_as_string("res://src/tools/map_page/page_looks.js")
+	for kind: StringName in MapData.LANDMARK_KINDS + ([&"sand_court"] as Array[StringName]):
+		if kind != &"trailhead":    # that has its P
+			assert_true(looks.contains("\n\t%s: " % kind), kind)
+
 func test_a_kind_that_the_page_does_not_know_gives_a_plain_error_and_no_page() -> void:
 	for wanted: Array in [["landmarks", "windmill, the kind of Bony Melon"], ["grounds", "swamp, the kind of Highland Park"]]:
 		var built := _built()

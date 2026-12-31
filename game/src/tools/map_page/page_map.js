@@ -58,6 +58,7 @@ const LEADER_FROM = 16;    // of those, from where a line leads from the name to
 // What makes a place for the name of a landmark worse, in pixels of that gap: that it stands toward a corner, each side street
 // it lies over, that it is as near to another landmark, and each way to write it that comes before.
 const WORSE = { corner: 10, street: 9, other: 30, writing: 4 };
+const NAMES_APART = 8;    // pixels between the names of two landmarks, or they would read as one
 const SIGN = { least: 11, metres: 24, most: 18 };    // of the P at a trailhead: pixels, and metres between, as for a road
 // Where a P may go from its trailhead, in widths of the P, the nearest first.
 const SIGN_SPOTS = [[0, 0], ...[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5].flatMap((far) =>
@@ -1026,12 +1027,12 @@ function labelsNow() {
 		if (at) marks.set(landmark, at);
 	};
 	// The names go beside them, each at the best place where it lies over no road, lake or other landmark. One that has none
-	// waits for a closer look, and so does one whose sign has no room, but for a stadium, which shows without. The one with
-	// the least choice goes first, but for the stadiums, which are what people look for: they may stand farther off as well,
-	// in letters a little smaller.
+	// waits for a closer look. A landmark whose sign has no room has its name all the same, but a trailhead shows by its P
+	// alone. The one with the least choice goes first, but for the stadiums, which are what people look for: they may stand
+	// farther off as well, in letters a little smaller.
 	const putLandmarkNames = (groups) => {
 		const signOf = (landmark) => marks.get(landmark) || signs.get(landmark);
-		const shown = groups.filter(({ members, from }) => view.scale >= from && members.every((landmark) => isFlat(landmark) || isStadium(landmark) || signOf(landmark))).map((group) => {
+		const shown = groups.filter(({ members, from }) => view.scale >= from && members.every((landmark) => !isTrailhead(landmark) || signOf(landmark))).map((group) => {
 			// The outlines it is drawn in, its sign's among them.
 			const outlines = group.members.flatMap((landmark) => {
 				const isThere = !isTrailhead(landmark) || isGroundShown(landmark);
@@ -1074,11 +1075,15 @@ function labelsNow() {
 			return { isStadium: group.isStadium, spots: spots.sort((a, b) => a.worse - b.worse) };
 		});
 		waiting.sort((a, b) => b.isStadium - a.isStadium || a.spots.length - b.spots.length);
+		const named = [];    // the boxes of these names
 		for (const { spots } of waiting) {
 			spots.some(({ label, x, y, leader }) => {
+				const own = boxesOf(label, x, y, 0);
+				if (boxesMeet(own.map(([left, top, right, bottom]) => [left - NAMES_APART, top - NAMES_APART, right + NAMES_APART, bottom + NAMES_APART]), named)) return false;
 				if (leader && !room.isFree(leader.boxes)) return false;
 				if (!tryAt(leader ? { ...label, leader: leader.line.map((figure) => figure / view.scale) } : label, x, y, 0)) return false;
 				if (leader) room.take(leader.boxes);
+				named.push(...own);
 				return true;
 			});
 		}
