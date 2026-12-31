@@ -1989,7 +1989,9 @@ const SIDE_JOINS := 2762
 ## are higher, by up to 5.6 m, but for one that went, and five that join them are up to 0.5 m higher at that end. Two
 ## blocks of Marshall-Shadeland, 157 m together, could not be raised and went: 19 > 18 streets, 4,450 > 4,293 m, 0.77
 ## of its ground still filled. No other line moves.
-const SIDE_HASH := "aeeebbb24c7e96fe5bd091d0830b718877d7861234c00f50e5d928e825af7b1b"
+## Renewed for the ids that no count makes: 1,333 streets, paths and flights that have no pin are named by the middle of
+## their lines ("st:shadyside:1840_-312"), as are the 62 blocks left out. No line, height or join changes.
+const SIDE_HASH := "82b9703e9baad2c340359dee38f637a4633e15f49219a88a2aedc82ffec2a674"
 
 func test_the_side_streets_their_heights_and_their_joins_are_those_that_were_last_meant() -> void:
 	if not _has_layer():
@@ -3466,9 +3468,9 @@ func test_of_more_blocks_than_an_area_asks_for_the_steepest_are_made_into_steps(
 	for entry in layer.left_out:
 		if entry.has("steps"):
 			made[entry["id"]] = entry["steps"]
-	assert_eq(made, {&"out:500": &"steps:hill:0", &"out:400": &"steps:hill:1", &"out:300": &"steps:hill:2", &"out:150": &"steps:flats:0"})
+	assert_eq(made, {&"out:500": &"steps:hill:500_25", &"out:400": &"steps:hill:400_25", &"out:300": &"steps:hill:300_25", &"out:150": &"steps:flats:150_25"})
 	assert_eq(layer.streets.slice(3).map(func(street: MapStreets.Street) -> StringName: return street.id),
-		[&"steps:hill:0", &"steps:hill:1", &"steps:hill:2", &"steps:flats:0"])
+		[&"steps:hill:500_25", &"steps:hill:400_25", &"steps:hill:300_25", &"steps:flats:150_25"])
 
 func test_a_block_left_out_for_its_slope_that_became_steps_tells_of_them() -> void:
 	if not _has_layer():
@@ -3519,7 +3521,7 @@ func test_of_the_flights_that_could_be_made_the_one_that_saves_the_most_way_come
 	var ways := _two_streets_on_a_hill(2)
 	ways._make_steps_that_save_way()
 	var made := ways.out.streets.slice(3)
-	assert_eq(made.map(func(steps: MapStreets.Street) -> StringName: return steps.id), [&"steps:hill:0", &"steps:hill:1"])
+	assert_eq(made.map(func(steps: MapStreets.Street) -> StringName: return steps.id), [&"steps:hill:600_30", &"steps:hill:300_30"])
 	if made.size() != 2:
 		return
 	# At the far ends, where the way round is 1,260 m; and then in the middle, where it is 660 m by either end.
@@ -3648,3 +3650,78 @@ func test_the_same_map_gets_the_same_side_streets() -> void:
 		assert_eq(first.streets.streets[i].heights, second.streets.streets[i].heights, "the heights of street %d" % i)
 	assert_eq(first.streets.joins.size(), second.streets.joins.size())
 	gut.p("the small map has %d side streets" % first.streets.streets.size())
+
+func test_an_id_is_made_of_what_the_line_is_its_area_and_the_middle_of_it_and_of_no_count() -> void:
+	var layer := MapStreets.new()
+	# 400 m long: its middle is the corner, which rounds to 300 m east and 40 m north.
+	var line := PackedVector2Array([Vector2(100.0, -40.4), Vector2(300.0, -40.4), Vector2(300.0, 159.6)])
+	assert_eq(layer.id_at("st:the_hill", line), &"st:the_hill:300_-40")
+	assert_eq(layer.id_at("steps:the_hill", line), &"steps:the_hill:300_-40", "a flight of steps there is another thing")
+	assert_eq(layer.id_at("st:downtown", PackedVector2Array([Vector2(-0.2, 0.0), Vector2(0.6, 0.0)])), &"st:downtown:0_0")
+	assert_eq(layer.id_at("pin:the-hill-long-street", PackedVector2Array([Vector2(0, 0), Vector2(0, 99)])), &"pin:the-hill-long-street:0_50",
+		"a later piece of a pin begins with the pin's id")
+	# Whatever was named before it, a line gets the id that its place gives it. Only one with the same middle is told apart.
+	line.reverse()
+	assert_eq(layer.id_at("st:the_hill", line), &"st:the_hill:300_-40:2")
+	assert_eq(MapStreets.new().id_at("st:the_hill", line), &"st:the_hill:300_-40")
+
+## The id of everything in a layer that lies somewhere, by its line: streets, paths, steps and the blocks left out.
+func _ids_by_line(layer: MapStreets) -> Dictionary:
+	var out := {}
+	for street in layer.streets:
+		out[var_to_str(street.line)] = street.id
+	for entry in layer.left_out:
+		if entry["what"] == &"block":
+			out["out " + var_to_str(entry["line"])] = entry["id"]
+	return out
+
+func test_laying_after_a_change_to_one_area_leaves_the_ids_of_what_lies_as_it_lay() -> void:
+	var before := MapStreets.make(_small(func(_files: Dictionary) -> void: pass))
+	# The Hill gets other blocks, so its streets are other streets, more or fewer than before.
+	var after := MapStreets.make(_small(func(files: Dictionary) -> void: files["areas"][1]["streets"] = {"block_m": [130.0, 90.0], "why": "It is tried here."}))
+	var was := _ids_by_line(before)
+	var now := _ids_by_line(after)
+	var kept := {}    # an area -> how many of its streets lie as they lay
+	var all := {}
+	for street in after.streets:
+		all[street.id] = all.get(street.id, 0) + 1
+		if was.has(var_to_str(street.line)):
+			assert_eq(street.id, was[var_to_str(street.line)], "a street of %s that lies as it lay" % street.area)
+			kept[street.area] = kept.get(street.area, 0) + 1
+	for line: String in now:
+		if line.begins_with("out ") and was.has(line):
+			assert_eq(now[line], was[line], "a block left out that lies as it lay")
+	assert_eq(all.values().max(), 1, "no two streets have one id")
+	var hill_before := before.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == &"the_hill").size()
+	var hill_after := after.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == &"the_hill").size()
+	gut.p("the Hill had %d streets and has %d; streets that lie as they lay: %s" % [hill_before, hill_after, kept])
+	assert_ne(hill_before, hill_after, "the Hill has another number of streets, so a count would have gone on differently")
+	# Highland Park is laid after the Hill and from its streets, so it is laid anew. The other two are not touched, but
+	# for one street of Downtown that comes out otherwise.
+	for area: StringName in [&"downtown", &"southview"]:
+		var there := before.streets.filter(func(street: MapStreets.Street) -> bool: return street.area == area).size()
+		assert_gt(there, 8, "%s has streets" % area)
+		assert_gte(kept.get(area, 0), there - 1, "the streets of %s lie as they lay, and have the ids they had" % area)
+
+func test_every_id_of_the_real_map_is_a_pins_or_says_where_its_line_lies_and_no_two_are_the_same() -> void:
+	if not _has_layer():
+		return
+	var seen := {}
+	var wrong := PackedStringArray()
+	var places := RegEx.create_from_string("^(st|path|steps|out|pin):[a-z0-9_-]+:(-?[0-9]+)_(-?[0-9]+)$")
+	var lines: Array = _side.streets.map(func(street: MapStreets.Street) -> Array: return [street.id, street.line])
+	for entry in _side.left_out:
+		if entry["what"] == &"block":
+			lines.append([entry["id"], entry["line"]])
+	for one: Array in lines:
+		var id := String(one[0])
+		if seen.has(id):
+			wrong.append("%s is there twice" % id)
+		seen[id] = true
+		if id.begins_with("pin:") and id.count(":") == 1:
+			continue
+		var found := places.search(id)
+		var middle := MapStreets.place_on(one[1], MapGeo.polyline_length(one[1]) * 0.5).round()
+		if found == null or Vector2(int(found.get_string(2)), int(found.get_string(3))) != middle:
+			wrong.append("%s, whose middle is at %s" % [id, middle])
+	assert_eq(wrong, PackedStringArray())

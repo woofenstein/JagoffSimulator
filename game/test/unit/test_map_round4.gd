@@ -1049,13 +1049,13 @@ const FIRST_FLIGHTS: Dictionary = {
 	&"pin:beechview-belasco-avenue-steps": [Vector2(-459.7, 1515.1), Vector2(-463.3, 1540.9), 40.4],
 	&"pin:south-side-slopes-lauer-way-steps": [Vector2(881.6, 830.8), Vector2(908.5, 768.5), 69.3],
 	&"pin:south-side-slopes-mary-street-steps": [Vector2(1576.5, 869.8), Vector2(1635.5, 852.5), 74.5],
-	&"steps:lincoln_lemington_belmar:0": [Vector2(2891.8, -1066.0), Vector2(2947.5, -1074.8), 56.4],
-	&"steps:mount_washington:0": [Vector2(-153.6, 911.9), Vector2(-201.6, 964.5), 71.2],
-	&"steps:overbrook:0": [Vector2(578.7, 2142.4), Vector2(541.8, 2160.1), 40.9],
-	&"steps:mount_washington:1": [Vector2(-137.2, 794.3), Vector2(-100.3, 817.0), 43.5],
-	&"steps:mount_washington:2": [Vector2(-32.4, 1094.1), Vector2(-96.4, 1114.2), 67.4],
-	&"steps:perry_north:0": [Vector2(-359.2, -1978.3), Vector2(-307.2, -2019.9), 67.1],
-	&"steps:west_mifflin:0": [Vector2(2646.2, 3021.1), Vector2(2662.6, 3118.0), 100.0]}
+	&"steps:lincoln_lemington_belmar:2920_-1070": [Vector2(2891.8, -1066.0), Vector2(2947.5, -1074.8), 56.4],
+	&"steps:mount_washington:-178_938": [Vector2(-153.6, 911.9), Vector2(-201.6, 964.5), 71.2],
+	&"steps:overbrook:560_2151": [Vector2(578.7, 2142.4), Vector2(541.8, 2160.1), 40.9],
+	&"steps:mount_washington:-118_805": [Vector2(-137.2, 794.3), Vector2(-100.3, 817.0), 43.5],
+	&"steps:mount_washington:-65_1104": [Vector2(-32.4, 1094.1), Vector2(-96.4, 1114.2), 67.4],
+	&"steps:perry_north:-335_-2001": [Vector2(-359.2, -1978.3), Vector2(-307.2, -2019.9), 67.1],
+	&"steps:west_mifflin:2649_3071": [Vector2(2646.2, 3021.1), Vector2(2662.6, 3118.0), 100.0]}
 ## How many flights an area has at least.
 const FLIGHTS_IN: Dictionary = {&"south_side_slopes": 8, &"troy_hill": 3, &"fineview": 3, &"polish_hill": 3, &"beechview": 3, &"mount_washington": 3, &"spring_hill": 3}
 ## A flight is worth taking when the way round by street is so many times as long, or there is none.

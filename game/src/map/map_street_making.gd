@@ -1114,7 +1114,7 @@ func _tell_cut(id: StringName, its_name: String, where: StringName, note: String
 
 ## Makes a street of each run of blocks that is left of a line, and the joins.
 func _file() -> void:
-	var count := {}    # area -> how many streets of the pattern it has
+	var count := {}    # a pin -> how many streets it has
 	var at_node: Array[Array] = []    # for each node, [street, which of its points] for each street there
 	at_node.resize(node_at.size())
 	var first_street := out.streets.size()
@@ -1122,6 +1122,7 @@ func _file() -> void:
 	var stubs_of: Array[Vector2i] = []           # for each street made here, what may be done with a stub at each end
 	var cap_of := PackedFloat32Array()           # for each street made here, how steep it may be
 	var lowest_of := PackedFloat32Array()        # for each street made here, what it may not be lower than
+	var named_by := PackedStringArray()          # for each street made here, what its id begins with, or "" when it has its id
 	for block in block_line.size():
 		var i := block_line[block]
 		var is_first := block_from[block] == 0 or alive[i][block_from[block] - 1] == 0
@@ -1132,10 +1133,11 @@ func _file() -> void:
 			street.name = pin_name[i] if kind[i] == PIN else ""
 			if kind[i] == PIN:
 				count[pin_id[i]] = count.get(pin_id[i], 0) + 1
-				street.id = pin_id[i] if count[pin_id[i]] == 1 else StringName("%s:%d" % [pin_id[i], count[pin_id[i]]])
+				# The first street of a pin has the pin's id. Every other street gets its id when its line is whole.
+				street.id = pin_id[i] if count[pin_id[i]] == 1 else &""
+				named_by.append("" if count[pin_id[i]] == 1 else String(pin_id[i]))
 			else:
-				street.id = StringName("%s:%s:%d" % ["st" if street.kind == &"local" else String(street.kind), area[i], count.get(area[i], 0)])
-				count[area[i]] = count.get(area[i], 0) + 1
+				named_by.append("%s:%s" % ["st" if street.kind == &"local" else String(street.kind), area[i]])
 			street.line.append(points[i][stop_point[i][block_from[block]]])
 			street.heights.append(node_height[_first(block)])
 			out.streets.append(street)
@@ -1170,6 +1172,8 @@ func _file() -> void:
 	var metres_of: Array[Dictionary] = []    # for each street made here: each of those points -> how far along it lies
 	for k in ends_of.size():
 		metres_of.append(_tidy(out.streets[first_street + k], ends_of[k], stubs_of[k], cap_of[k], lowest_of[k]))
+		if named_by[k] != "":
+			out.streets[first_street + k].id = out.id_at(named_by[k], out.streets[first_street + k].line)
 		_tell_by_a_trail(out.streets[first_street + k])
 	for node in node_at.size():
 		for here: Array in at_node[node]:

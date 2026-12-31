@@ -152,7 +152,7 @@ const CUT_STEP_M := 1.0
 
 ## One side street of the built map.
 class Street:
-	## "st:<area>:<n>", "path:<ground>:<n>", "steps:<area>:<n>", or the pin's id
+	## The pin's id, or "st:<area>:<x>_<y>", "path:<ground>:<x>_<y>", "steps:<area>:<x>_<y>": see MapStreets.id_at()
 	var id: StringName
 	## Who may use it. &"local": cars, bikes and feet, a side street or a drive of a park. &"path": bikes and feet.
 	## &"steps": feet alone, and a bike that is carried.
@@ -270,6 +270,8 @@ class Filling:
 ## are empty for a layer that was not laid from a folder.
 var made_from := ""
 var reads := PackedStringArray()
+## The ids that id_at() has given in this layer.
+var ids_given: Dictionary = {}
 var streets: Array[Street] = []
 ## Each place where a street meets a road, once, and each where two streets meet, once: with the earlier street as
 ## `street`. Where several lines meet at one place there is one for each street with the road, and one for each two
@@ -278,7 +280,7 @@ var joins: Array[Join] = []
 ## What was not laid, as {id, name, area, why, what}. `what` is &"pin" for a pin of the reference table of which
 ## nothing is laid, with its id and name: one that could not be laid, or one that was laid and then lost every
 ## block. Or it is &"block": a stretch of a street between two joins that was laid and then left out, with an
-## id of its own ("out:<area>:<n>"), and with the name of its pin and that pin's id as `pin` ("" and &"" for a
+## id of its own ("out:<area>:<x>_<y>", see id_at()), and with the name of its pin and that pin's id as `pin` ("" and &"" for a
 ## street of the pattern). A block also has `line`, `length_m`, and `is_joined`: whether both its ends lie on a
 ## road or on a street that is left. One left out for its slope has `pct`, its rise in metres to the hundred
 ## between the heights of its ends, and has `steps`, the id of the steps, when it was made into steps.
@@ -308,6 +310,22 @@ static func make(map: BuiltMap) -> MapStreets:
 			if entry[key] is float:
 				entry[key] = single(entry[key])
 	return out
+
+## An id for a line of this layer that has none from the reference table: `of`, which says what it is and the area
+## or ground it is in ("st:shadyside", "steps:troy_hill", "out:a_park"; for a later piece of a pin, the pin's id), and
+## the middle of the line in whole metres east and south, as in "st:shadyside:1840_-312". So a line keeps its id for
+## as long as it lies where it lies, whatever is laid or left out elsewhere, and no id is made by counting. Should
+## two lines of one area have their middles in the same metre, the later gets ":2" behind it, which the real map
+## does not need.
+func id_at(of: String, line: PackedVector2Array) -> StringName:
+	var middle := place_on(line, MapGeo.polyline_length(line) * 0.5).round()
+	var id := "%s:%d_%d" % [of, int(middle.x), int(middle.y)]
+	var again := 2
+	while ids_given.has(id):
+		id = "%s:%d_%d:%d" % [of, int(middle.x), int(middle.y), again]
+		again += 1
+	ids_given[id] = true
+	return StringName(id)
 
 ## A number as 32 bits keep it. Every number of a layer is one of these: its points and heights are kept so, and what
 ## is measured along them is no finer. So the layer can be written to a file and read back as it was: see MapStreetFile.

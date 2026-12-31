@@ -38,7 +38,6 @@ var ways := Net.new()
 var way_road := PackedInt32Array()      # or NONE
 var way_street := PackedInt32Array()    # or NONE
 var way_m := PackedFloat32Array()
-var made: Dictionary = {}    # an area -> how many flights were made in it
 ## Why an end of a flight reached no street or road when _with_end() last failed.
 var not_reached := Others.NONE_NEAR
 
@@ -326,8 +325,7 @@ func _flights_lacking() -> Dictionary:
 
 ## Files a flight that was made, and gives its id.
 func _file_made(line: PackedVector2Array, its_name: String, where: StringName) -> StringName:
-	var id := StringName("steps:%s:%d" % [where, made.get(where, 0)])
-	made[where] = made.get(where, 0) + 1
+	var id := out.id_at("steps:%s" % where, line)
 	_file_steps(line, id, its_name, where)
 	return id
 

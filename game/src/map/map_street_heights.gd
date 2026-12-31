@@ -49,7 +49,6 @@ var is_join := PackedByteArray()
 var block_line := PackedInt32Array()
 var block_from := PackedInt32Array()
 var block_to := PackedInt32Array()
-var blocks_out := 0
 var ground_under: Dictionary = {}    # (line, first stop, last stop) of a block -> the ground under it
 ## By the water no street lies lower than the lowest road there: see MapRiverside. A run is what is left of a line
 ## from one gap to the next, which becomes a street. For each run the height it may not be under, -INF when it is not
@@ -394,13 +393,13 @@ func _leave_out(block: int, why: String, pct: float = -1.0) -> void:
 	var i := block_line[block]
 	for k in range(block_from[block], block_to[block]):
 		alive[i][k] = 0
-	var entry := {"id": StringName("out:%s:%d" % [area[i], blocks_out]), "name": pin_name[i] if kind[i] == PIN else "", "area": area[i], "what": &"block", "why": why,
+	var line := points[i].slice(stop_point[i][block_from[block]], stop_point[i][block_to[block]] + 1)
+	var entry := {"id": out.id_at("out:%s" % area[i], line), "name": pin_name[i] if kind[i] == PIN else "", "area": area[i], "what": &"block", "why": why,
 		"pin": pin_id[i] if kind[i] == PIN else &"",
-		"line": points[i].slice(stop_point[i][block_from[block]], stop_point[i][block_to[block]] + 1), "length_m": _length(block),
+		"line": line, "length_m": _length(block),
 		"ends": Vector2i(_first(block), _last(block))}
 	if pct >= 0.0:
 		entry["pct"] = pct
-	blocks_out += 1
 	out.left_out.append(entry)
 
 ## Whether a line of the net is still part of the layer at a place along it: a road is, and a street where its
