@@ -1,6 +1,6 @@
 # What stage 2a hands to stage 2b
 
-December 31, 2026. **This waits for the owner's approval of the round 5 map.** Until then the figures may still change.
+December 31, 2026. **The owner approved the round 5 map on 2026-12-31** ("Looks right"). It is the map that 2b builds.
 Section 11 of [the design](superpowers/specs/2026-12-26-stage2a-flat-map-design.md) asks for this page and lists the
 questions that the 2b design must settle. They are not repeated here.
 

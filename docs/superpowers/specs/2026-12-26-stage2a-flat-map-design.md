@@ -1,7 +1,7 @@
 # Jagoff Simulator — Stage 2a design: the map on paper
 
 Date: 2026-12-26
-Status: approved by the owner on 2026-12-26
+Status: approved by the owner on 2026-12-26; built, and the map approved by the owner on 2026-12-31 (round 5)
 Parent: `docs/superpowers/specs/2026-12-24-jagoff-simulator-design.md` (Part A is the direction
 for the whole game and still binds this stage)
 Stage 1 record: `docs/stage1-metrics.md`

@@ -107,3 +107,6 @@ location map, as the Census streets do not cross there.
 
 Drawing: [map/round-05/map.html](map/round-05/map.html), sent on 2026-12-31. What changed:
 [map/round-05/changes.md](map/round-05/changes.md).
+
+The owner, on 2026-12-31: "Looks right". The flat map is approved, and stage 2a is done. The mill's spot was named as the one to
+check, and the owner had no note on it.
